@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Automated verifier for all runnable `.pons` and `.infal` code blocks in `docs/tutorial/`.
+Automated verifier for both Infal syntaxes in `docs/tutorial/`.
 
-Extracts every fenced code block tagged `pons` or `infal` (skipping `syntax-only`,
+Extracts every fenced code block tagged `infal` or legacy `pons` (skipping `syntax-only`,
 `skip-run`, or `expect-error` annotated fences), writes it to a temporary directory,
 and executes:
   1. `infal check <file>` (static types, effects, taint, bounded symbolic proof)
@@ -21,7 +21,7 @@ import tempfile
 from pathlib import Path
 
 FENCE_RE = re.compile(
-    r"^```(?P<lang>pons|infal)(?P<meta>[^\n]*)\r?\n(?P<body>.*?)^```",
+    r"^```(?P<lang>infal|pons)(?P<meta>[^\n]*)\r?\n(?P<body>.*?)^```",
     re.MULTILINE | re.DOTALL,
 )
 
@@ -62,10 +62,9 @@ def run_cmd(cmd: list[str], cwd: Path) -> tuple[int, str]:
     return proc.returncode, out.strip()
 
 
-def has_tests(lang: str, body: str) -> bool:
-    if lang == "pons":
-        return ("#测试" in body) or ("#性质" in body)
-    return bool(re.search(r"^\s*(test|property)\s+", body, re.MULTILINE))
+def has_tests(body: str) -> bool:
+    pattern = r"^\s*(?:#(?:测试|性质|test|property)|test|property)(?:\s|:|：)"
+    return bool(re.search(pattern, body, re.MULTILINE | re.IGNORECASE))
 
 
 def main() -> int:
@@ -109,10 +108,9 @@ def main() -> int:
                     continue
 
                 total += 1
-                ext = ".pons" if lang == "pons" else ".infal"
                 sample_dir = tmp_path / f"{md.stem}_blk{idx}"
                 sample_dir.mkdir(parents=True, exist_ok=True)
-                src_file = sample_dir / f"example{ext}"
+                src_file = sample_dir / "example.infal"
                 src_file.write_text(body, encoding="utf-8")
 
                 label = f"{md.name}#{idx} ({lang})"
@@ -122,7 +120,8 @@ def main() -> int:
                     print(f"  FAIL  {label} (check)")
                     continue
 
-                if has_tests(lang, body):
+                run_tests = has_tests(body)
+                if run_tests:
                     rc_tst, out_tst = run_cmd([str(infal_bin), "test", str(src_file)], sample_dir)
                     if rc_tst != 0:
                         failures.append(f"[FAIL test] {label}\n{out_tst}")
@@ -136,7 +135,7 @@ def main() -> int:
                     continue
 
                 passed += 1
-                print(f"  PASS  {label} (check + {'test + ' if has_tests(lang, body) else ''}run)")
+                print(f"  PASS  {label} (check + {'test + ' if run_tests else ''}run)")
 
     print(
         f"\nSummary: {passed}/{total} runnable tutorial examples passed ({skipped} syntax-only skipped)."

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run all 3 Infal public showcase demos end-to-end in isolated temp directories.
+"""Run all 4 Infal public showcase demos end-to-end in isolated temp directories.
 
 Usage:
     python scripts/run-demos.py --infal /path/to/infal
@@ -66,73 +66,106 @@ def main() -> int:
     print(f"Using binary: {exe} ({ver.stdout.strip()})\n")
 
     # ------------------------------------------------------------------
-    # Demo 01: Anti-Self-Deception (Buggy Code + Weak Tests)
+    # Demo 01: One-Line Natural-Language Requirements (Cross-Module Math + DB/HTTP Effects)
     # ------------------------------------------------------------------
-    print("=== [Demo 1/3] Anti-Weak-Test Mutation Gate (01-anti-weak-test) ===")
+    print("=== [Demo 1/4] Natural-Language Requirement & Effect Verification (01-nl-requirement-guard) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
-        shutil.copytree(examples_dir / "01-anti-weak-test", w / "d1")
+        shutil.copytree(examples_dir / "01-nl-requirement-guard", w / "d1")
         d1 = w / "d1"
 
-        t_weak = run_cmd([str(exe), "test", "fees_weak.pons", "--json"], d1)
-        tj = parse_json_stdout(t_weak, "demo1 test weak")
-        assert tj.get("allPassed") is True, f"expected weak unit test to pass: {tj}"
-        print(f"  1) Ordinary `infal test fees_weak.pons`: PASSED ({tj['passed']}/{tj['total']}) — bug hidden!")
+        c_ok = run_cmd([str(exe), "check", "main.infal", "--no-ai", "--json"], d1)
+        coj = parse_json_stdout(c_ok, "demo1 check clean")
+        assert c_ok.returncode == 0 and coj.get("ok") is True, coj
+        oblig = coj.get("contractVerification", {}).get("obligations", [])
+        tested_n = oblig[0].get("testedInputs", 0) if oblig else 0
+        eff_ok = coj.get("effectVerification", {}).get("allPassed") is True
+        assert tested_n >= 100 and eff_ok, coj
+        print(
+            f"  1) Clean `infal check main.infal --no-ai`: PASSED "
+            f"(3-param cross-module formula probed {tested_n} inputs + DB/HTTP order/forbid scenarios all passed)"
+        )
 
-        p_weak = run_cmd([str(exe), "progress", "fees_weak.pons", "--json"], d1)
-        pj = parse_json_stdout(p_weak, "demo1 progress weak")
+        c_bad = run_cmd([str(exe), "check", "main_buggy.infal", "--no-ai", "--json"], d1)
+        cbj = parse_json_stdout(c_bad, "demo1 check buggy")
+        assert c_bad.returncode != 0 and cbj.get("ok") is False, cbj
+        bad_oblig = cbj.get("contractVerification", {}).get("obligations", [])
+        has_math_ce = any(o.get("status") == "COUNTEREXAMPLE_FOUND" for o in bad_oblig)
+        eff_bad = cbj.get("effectVerification", {}).get("allPassed") is False
+        assert has_math_ce and eff_bad, cbj
+        print(
+            "  2) Buggy `infal check main_buggy.infal --no-ai`: CAUGHT BOTH defects in one pass "
+            "(cross-module math counterexample + forbidden duplicate `net.post` call)!\n"
+        )
+
+    # ------------------------------------------------------------------
+    # Demo 02: Anti-Self-Deception (Buggy Code + Weak Tests)
+    # ------------------------------------------------------------------
+    print("=== [Demo 2/4] Anti-Weak-Test Mutation Gate (02-anti-weak-test) ===")
+    with tempfile.TemporaryDirectory() as td:
+        w = Path(td)
+        shutil.copytree(examples_dir / "02-anti-weak-test", w / "d2")
+        d2 = w / "d2"
+
+        t_weak = run_cmd([str(exe), "test", "fees_weak.infal", "--no-ai", "--json"], d2)
+        tj = parse_json_stdout(t_weak, "demo2 test weak")
+        assert tj.get("allPassed") is True, f"expected weak unit test to pass: {tj}"
+        print(f"  1) Ordinary `infal test fees_weak.infal`: PASSED ({tj['passed']}/{tj['total']}) — bug hidden!")
+
+        p_weak = run_cmd([str(exe), "progress", "fees_weak.infal", "--no-ai", "--json"], d2)
+        pj = parse_json_stdout(p_weak, "demo2 progress weak")
         assert pj.get("verdict") == "BLOCKED" and pj.get("readyToShip") is False, pj
         ta = pj.get("testAdequacy", {})
         assert ta.get("verdict") == "WEAK", pj
         print(
-            f"  2) `infal progress fees_weak.pons`: verdict={pj['verdict']}, "
+            f"  2) `infal progress fees_weak.infal`: verdict={pj['verdict']}, "
             f"completionPct={pj['completionPct']}%, testAdequacy={ta['verdict']} "
             f"(killed={ta.get('killedByTests')}/{ta.get('effectiveMutants')}) -> CAUGHT!"
         )
 
-        p_fixed = run_cmd([str(exe), "progress", "fees_fixed.pons", "--json"], d1)
-        pfj = parse_json_stdout(p_fixed, "demo1 progress fixed")
+        p_fixed = run_cmd([str(exe), "progress", "fees_fixed.infal", "--no-ai", "--json"], d2)
+        pfj = parse_json_stdout(p_fixed, "demo2 progress fixed")
         tfa = pfj.get("testAdequacy", {})
         assert tfa.get("verdict") == "STRONG" and pfj.get("implementationComplete") is True, pfj
         print(
-            f"  3) `infal progress fees_fixed.pons`: testAdequacy={tfa['verdict']}, "
+            f"  3) `infal progress fees_fixed.infal`: testAdequacy={tfa['verdict']}, "
             f"implementationComplete={pfj['implementationComplete']}, verdict={pfj['verdict']} (unsigned)\n"
         )
 
     # ------------------------------------------------------------------
-    # Demo 02: Deep 5-Level Cross-File Patch Regression Guard
+    # Demo 03: Deep 5-Level Cross-File Patch Regression Guard
     # ------------------------------------------------------------------
-    print("=== [Demo 2/3] Deep 5-Level Cross-File Patch Guard (02-deep-patch-guard) ===")
+    print("=== [Demo 3/4] Deep 5-Level Cross-File Patch Guard (03-deep-patch-guard) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
-        shutil.copytree(examples_dir / "02-deep-patch-guard", w / "d2")
-        d2 = w / "d2"
-        orig_lib = (d2 / "duration.pons").read_text(encoding="utf-8")
+        shutil.copytree(examples_dir / "03-deep-patch-guard", w / "d3")
+        d3 = w / "d3"
+        orig_lib = (d3 / "duration.infal").read_text(encoding="utf-8")
 
         pv = run_cmd(
-            [str(exe), "verify-patch", "duration.pons", "--patch", "bad_patch.json", "--apply", "--json"],
-            d2,
+            [str(exe), "verify-patch", "duration.infal", "--patch", "bad_patch.json", "--apply", "--no-ai", "--json"],
+            d3,
         )
-        pvj = parse_json_stdout(pv, "demo2 verify-patch")
-        after_lib = (d2 / "duration.pons").read_text(encoding="utf-8")
+        pvj = parse_json_stdout(pv, "demo3 verify-patch")
+        after_lib = (d3 / "duration.infal").read_text(encoding="utf-8")
         assert pv.returncode != 0 and pvj.get("ok") is False, pvj
         assert pvj.get("applied") is False and after_lib == orig_lib, pvj
         assert "form" in json.dumps(pvj, ensure_ascii=False), pvj
         print(
-            f"  1) `infal verify-patch duration.pons --patch bad_patch.json --apply`: "
+            f"  1) `infal verify-patch duration.infal --patch bad_patch.json --apply`: "
             f"ok={pvj['ok']}, applied={pvj['applied']}, rolledBack={pvj.get('rolledBack')}"
         )
-        print("  2) Deep 5-level `web/src/views/time/form/app.pons` regression caught; disk untouched!\n")
+        print("  2) Deep 5-level `web/src/views/time/form/app.infal` regression caught; disk untouched!\n")
 
     # ------------------------------------------------------------------
-    # Demo 03: Native MCP Client Bridge + TAINT_UNTRUSTED Firewall
+    # Demo 04: Native MCP Client Bridge + TAINT_UNTRUSTED Firewall
     # ------------------------------------------------------------------
-    print("=== [Demo 3/3] Native MCP Client Bridge + Taint Firewall (03-mcp-taint-firewall) ===")
+    print("=== [Demo 4/4] Native MCP Client Bridge + Taint Firewall (04-mcp-taint-firewall) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
-        shutil.copytree(examples_dir / "03-mcp-taint-firewall", w / "d3")
-        d3 = w / "d3"
-        (d3 / "mcp_plugin.json").write_text(
+        shutil.copytree(examples_dir / "04-mcp-taint-firewall", w / "d4")
+        d4 = w / "d4"
+        (d4 / "mcp_plugin.json").write_text(
             json.dumps(
                 {
                     "name": "@demo/local-mcp",
@@ -146,29 +179,29 @@ def main() -> int:
             encoding="utf-8",
         )
 
-        disc = run_cmd([str(exe), "caps", "discover", "--plugin", "mcp_plugin.json", "--json"], d3)
-        dj = parse_json_stdout(disc, "demo3 caps discover")
+        disc = run_cmd([str(exe), "caps", "discover", "--plugin", "mcp_plugin.json", "--json"], d4)
+        dj = parse_json_stdout(disc, "demo4 caps discover")
         assert disc.returncode == 0 and "mcp.demo.infal_describe" in disc.stdout, disc.stdout + disc.stderr
         print(
             f"  1) `infal caps discover --plugin mcp_plugin.json`: discovered "
             f"{dj.get('externalCapabilityCount')} live MCP capabilities"
         )
 
-        run_ok = run_cmd([str(exe), "run", "safe_mcp_call.pons", "--plugin", "mcp_plugin.json"], d3)
+        run_ok = run_cmd([str(exe), "run", "safe_mcp_call.infal", "--plugin", "mcp_plugin.json", "--no-ai"], d4)
         assert run_ok.returncode == 0, run_ok.stdout + run_ok.stderr
         assert "MCP_MAP:" in run_ok.stdout and "str.split" in run_ok.stdout, run_ok.stdout
         assert "MCP_POS:" in run_ok.stdout and "str.trim" in run_ok.stdout, run_ok.stdout
-        print("  2) `infal run safe_mcp_call.pons --plugin mcp_plugin.json`: LIVE MCP map + positional calls PASSED")
+        print("  2) `infal run safe_mcp_call.infal --plugin mcp_plugin.json`: LIVE MCP map + positional calls PASSED")
 
-        run_bad = run_cmd([str(exe), "run", "unsafe_mcp_sql.pons", "--plugin", "mcp_plugin.json"], d3)
+        run_bad = run_cmd([str(exe), "run", "unsafe_mcp_sql.infal", "--plugin", "mcp_plugin.json", "--no-ai"], d4)
         combined = run_bad.stdout + "\n" + run_bad.stderr
         assert run_bad.returncode != 0 and "PLUGIN_TAINT_BLOCK" in combined and "UNTRUSTED" in combined, combined
         print(
-            "  3) `infal run unsafe_mcp_sql.pons --plugin mcp_plugin.json`: "
+            "  3) `infal run unsafe_mcp_sql.infal --plugin mcp_plugin.json`: "
             "BLOCKED at runtime (`PLUGIN_TAINT_BLOCK` forbids `[UNTRUSTED]` in `db.exec` sql)!\n"
         )
 
-    print("ALL 3/3 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
+    print("ALL 4/4 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
     return 0
 
 

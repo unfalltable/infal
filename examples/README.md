@@ -1,6 +1,6 @@
-# Infal 30-Second Runnable Showcase Demos
+# Infal 30-Second Runnable Showcase Demos (`v0.43.0`)
 
-Run all three live demos in isolated temporary directories (without modifying this repo):
+Run all four live demos in isolated temporary directories (without modifying this repository):
 
 ```bash
 python scripts/run-demos.py --infal /path/to/infal
@@ -8,6 +8,7 @@ python scripts/run-demos.py --infal /path/to/infal
 
 | Demo | What It Proves Live |
 |---|---|
-| [`01-anti-weak-test`](01-anti-weak-test/) | Buggy code (`* 3` instead of `* 2`) passes weak unit tests `2/2`, yet `infal progress` & `infal review` catch escaping mutants and block delivery (`BLOCKED`, `80%`, `WEAK`). |
-| [`02-deep-patch-guard`](02-deep-patch-guard/) | Semantic AST patch on a shared library passes shallow `mobile/app.pons`, yet `infal verify-patch --apply` auto-discovers 5-level deep `web/src/views/time/form/app.pons`, rejects the patch, and leaves disk untouched. |
-| [`03-mcp-taint-firewall`](03-mcp-taint-firewall/) | Mounts a live stdio MCP server via `--plugin`, invokes real MCP tools in `.pons` (both map & positional args), and blocks unsanitized MCP output from flowing into SQL via `TAINT_UNTRUSTED`. |
+| [`01-nl-requirement-guard`](01-nl-requirement-guard/) | One-line Chinese `#需求` declarations automatically verify a 3-parameter cross-module formula AND cross-module DB/HTTP call count, order, and prohibition rules — catching BOTH a formula bug AND an unintended duplicate HTTP call in a single check even with `--no-ai`. |
+| [`02-anti-weak-test`](02-anti-weak-test/) | Buggy billing logic (`* 3` instead of `* 2`) passes weak unit tests `100%`, yet `infal progress` & `infal review` catch escaping mutants and block delivery (`BLOCKED`, `80%`, `WEAK`). |
+| [`03-deep-patch-guard`](03-deep-patch-guard/) | Semantic AST patch on a shared library passes shallow `mobile/app.infal`, yet `infal verify-patch --apply` auto-discovers 5-level deep `web/src/views/time/form/app.infal`, rejects the patch, and leaves disk untouched. |
+| [`04-mcp-taint-firewall`](04-mcp-taint-firewall/) | Mounts a live stdio MCP server via `--plugin`, invokes real MCP tools in `.infal` (both map & positional args), and blocks unsanitized `[UNTRUSTED]` MCP output before `db.exec(...)` can run (`PLUGIN_TAINT_BLOCK`). |

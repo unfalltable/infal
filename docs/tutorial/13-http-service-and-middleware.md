@@ -3,15 +3,15 @@
 # 第 13 章：HTTP 微服务、TLS 1.3 与生产中间件
 
 ## 本节学什么
-- 用 `infal serve` 一键把 `.pons` 导出方法启动为多线程异步 Tokio HTTP/1.1 + 原生 TLS 1.3 微服务（共享 Cranelift JIT 加速）。
+- 用 `infal serve` 一键把 `.infal` 导出方法启动为多线程异步 Tokio HTTP/1.1 + 原生 TLS 1.3 微服务（共享 Cranelift JIT 加速）。
 - 配置内置生产中间件：`--cors`、`--auth-bearer`（恒定时间校验）、`--rate-limit`（令牌桶限流 HTTP 429）、`--access-log`（JSON 访问日志）与全链路 `X-Request-Id`。
-- 编写可编程 `.pons` **`请求前拦截`**（或 `before_request`）业务中间件钩子。
+- 编写可编程 `.infal` **`请求前拦截`**（或 `before_request`）业务中间件钩子。
 
 ---
 
 ## 1. 带 `请求前拦截` 中间件的微服务完整代码
 
-```pons
+```infal
 #底线：最大步数 100000
 
 // 导出名为 `请求前拦截`（或 `before_request`）的方法时，
@@ -48,7 +48,7 @@
 
 ```bash
 # 启动 HTTP 服务 + 生产中间件（也支持环境变量 INFAL_SERVE_AUTH_BEARER）
-infal serve service.pons \
+infal serve service.infal \
   --port 4320 \
   --cors "https://console.example.com" \
   --auth-bearer "prod-secret-token" \
@@ -56,7 +56,7 @@ infal serve service.pons \
   --access-log
 
 # 一键开启纯 Rust TLS 1.3 自签名 HTTPS（或传 --tls-cert / --tls-key）
-infal serve service.pons --port 4443 --tls-self-signed --auth-bearer "prod-secret-token"
+infal serve service.infal --port 4443 --tls-self-signed --auth-bearer "prod-secret-token"
 ```
 
 ### 内置运维与自省端点

@@ -3,7 +3,7 @@
 # 第 14 章：项目脚手架与官方组合套件（Kits）
 
 ## 本节学什么
-- 用 `infal new <项目名> --template <skill|api|cli|worker>` 一键生成开箱即用的 `.pons` 工程。
+- 用 `infal new <项目名> --template <skill|api|cli|worker>` 一键生成开箱即用的 `.infal` 工程。
 - 理解为什么 Infal 选择**薄组合套件（`packages/web_kit`、`data_kit`、`agent_kit`）**而不是反射重型框架。
 - 在业务代码中直接 `#引入` 并组合多个官方套件。
 
@@ -18,7 +18,7 @@ infal new my_cli --template cli         # CLI 工具：std.csv + std.set + std.p
 infal new my_worker --template worker   # 并发任务：通道 + 启动任务 + 分片汇总
 ```
 
-每个模板都会生成 `main.pons`、`infal.mod.json` 与 `README.md`，并且**生成即可直接通过 `infal check`、`infal test` 与 `infal run`**。
+每个模板都会生成 `main.infal`、`infal.mod.json` 与 `README.md`，并且**生成即可直接通过 `infal check`、`infal test` 与 `infal run`**。
 
 ---
 
@@ -26,11 +26,11 @@ infal new my_worker --template worker   # 并发任务：通道 + 启动任务 +
 
 下面的示例直接展示如何组合 `web_kit`（路由匹配 + 错误信封）、`data_kit`（分页 + CSV 汇总）与 `agent_kit`（技能信封 + 确定性任务键）的典型模式：
 
-```pons
+```infal
 #底线：最大步数 100000
 
 // 演示与 packages/web_kit、data_kit、agent_kit 完全一致的薄组合写法
-// （在工程中可直接 `#引入 "./packages/web_kit/mod.pons"` 复用）
+// （在工程中可直接 `#引入 "./packages/web_kit/mod.infal"` 复用）
 #方法 生成技能任务报告，纯函数，参数（租户: 文本，csv原文: 文本），返回 字典<文本, 任意>
   #令 记录们 = 解析CSV记录(csv原文)
   #可变 总额: 整数 = 0
@@ -73,6 +73,6 @@ infal new my_worker --template worker   # 并发任务：通道 + 启动任务 +
 | 上下文成本 | AI 必须背诵庞大框架约定，易产生版本幻觉 | 按需 `#引入` 单个模块，`infal context` 仅提取最小切片 |
 
 ## 课后练习
-1. 运行 `infal test packages/web_kit/mod.pons`、`packages/data_kit/mod.pons` 和 `packages/agent_kit/mod.pons`，阅读每个模块源码并挑一个导出函数引入你自己的 `.pons` 文件。
+1. 运行 `infal test packages/web_kit/mod.infal`、`packages/data_kit/mod.infal` 和 `packages/agent_kit/mod.infal`，阅读每个模块源码并挑一个导出函数引入你自己的 `.infal` 文件。
 
 [← 上一章：HTTP 微服务、TLS 与中间件](13-http-service-and-middleware.md) | [返回目录](README.md) | [下一章：AI 自主编程与防退化闭环 →](15-ai-native-workflow.md)

@@ -1,7 +1,7 @@
 # Trademark & Brand Guidelines
 
-`Infal`, `脑桥` (Pons), and associated logos and release identifiers are
-trademarks or brand identifiers of `unfalltable` (Infal Author).
+`Infal` and associated logos and release identifiers are trademarks or brand
+identifiers of `unfalltable` (Infal Author).
 
 ## Permitted Referential Use
 You may use the name "Infal" truthfully to:
@@ -11,7 +11,7 @@ You may use the name "Infal" truthfully to:
 
 ## Prohibited Use Without Written Permission
 You may NOT:
-- Use "Infal" or "脑桥" as the primary name of a competing programming language,
+- Use "Infal" as the primary name of a competing programming language,
   compiler, runtime, or hosted execution platform;
 - Imply official endorsement, certification, or partnership where none exists;
 - Distribute unofficial or modified binaries labeled as official Infal releases.

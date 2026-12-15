@@ -14,7 +14,7 @@ https://github.com/unfalltable/infal/security/advisories/new
 
 Please include:
 1. Infal version (`infal --version`) and OS (`Windows x86_64` / `Linux x86_64`);
-2. Minimal `.pons` / `.infal` reproduction program and exact CLI/MCP command;
+2. Minimal `.infal` reproduction program and exact CLI/MCP command;
 3. Observed vs. expected security boundary behavior.
 
 We aim to acknowledge reports within 72 hours and credit reporters in release

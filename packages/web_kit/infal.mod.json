@@ -1,6 +1,6 @@
 {
   "name": "web_kit",
   "version": "0.35.0",
-  "entry": "mod.pons",
+  "entry": "mod.infal",
   "description": "Composable pure-Infal HTTP routing, query decoding, payload validation, and middleware response envelopes"
 }

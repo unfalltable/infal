@@ -11,7 +11,7 @@
 
 ## 1. 完整可运行实例（单测 + 性质 + Mock）
 
-```pons
+```infal
 #底线：最大步数 50000
 
 #方法 计算配送费，纯函数，参数（重量克: 整数），返回 整数
@@ -59,7 +59,7 @@
 ## 2. 变异测试（防止测试流于形式）
 
 ```bash
-infal mutate shipping.pons --json
+infal mutate shipping.infal --json
 ```
 
 `infal mutate` 会自动把源码中的 `<=` 改成 `<`、`+` 改成 `-`、反转条件分支，并重新跑你的 `#测试` 与 `#性质`：

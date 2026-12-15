@@ -3,7 +3,7 @@
 # 第 16 章：JIT 性能剖析、确定性回放与免 Rust 单文件打包
 
 ## 本节学什么
-- 编写能命中 **Cranelift 原生机器码 JIT** 的纯数值 / 切片循环（`.pons` 与 `.infal` 性能一致）。
+- 编写能命中 **Cranelift 原生机器码 JIT** 的纯数值 / 切片循环（两种语法共享 JIT 后端）。
 - 用 `infal bench`、`infal profile --svg flame.svg` 定位热点函数与 JIT 加速比。
 - 用 `infal run --record trace.json` + `infal replay trace.json` 实现零外网确定性黑匣子复现。
 - 用 `infal pack` 在**完全不安装 Rust / rustc 的机器上**打包独立原生可执行文件（支持 Windows→Linux 跨平台打包）。
@@ -12,7 +12,7 @@
 
 ## 1. Cranelift JIT 热点数值计算示例
 
-```pons
+```infal
 #底线：最大步数 500000
 
 // 纯函数 + 范围计数循环 + 局部数值运算，自动命中 Cranelift 原生机器码 JIT
@@ -50,21 +50,21 @@
 
 ```bash
 # 1. 查看 Cranelift JIT 热点编译与加速比
-infal jit sensor.pons --json
-infal bench sensor.pons --iters 10 --json
+infal jit sensor.infal --json
+infal bench sensor.infal --iters 10 --json
 
 # 2. 生成纯 Rust SVG 火焰图（支持 --no-jit 对照关闭 JIT 的纯解释器耗时）
-infal profile sensor.pons --svg flame.svg
+infal profile sensor.infal --svg flame.svg
 
 # 3. 录制黑匣子轨迹并离线零外网 100% 确定性回放（逐位校验 stateHash）
-infal run sensor.pons --record run.trace.json
+infal run sensor.infal --record run.trace.json
 infal trace run.trace.json --md
 infal replay run.trace.json --json
 
 # 4. 免 rustc 打包单文件原生可执行程序（目标机器无需安装 Infal / Python / Node / Rust）
-infal pack sensor.pons -o dist/sensor_app.exe
+infal pack sensor.infal -o dist/sensor_app.exe
 # 跨平台在 Windows 上直接打 Linux x86_64 ELF（需存在 .infal/stubs/infal-stub-linux-x86_64）
-infal pack sensor.pons --target linux-x86_64 -o dist/sensor_app_linux
+infal pack sensor.infal --target linux-x86_64 -o dist/sensor_app_linux
 ```
 
 ---
