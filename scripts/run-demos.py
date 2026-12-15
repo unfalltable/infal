@@ -158,47 +158,50 @@ def main() -> int:
         print("  2) Deep 5-level `web/src/views/time/form/app.infal` regression caught; disk untouched!\n")
 
     # ------------------------------------------------------------------
-    # Demo 04: Native MCP Client Bridge + TAINT_UNTRUSTED Firewall
+    # Demo 04: Zero-Flag Workspace `infal.mcp.json` + Compile-Time & Runtime Taint Firewall
     # ------------------------------------------------------------------
-    print("=== [Demo 4/4] Native MCP Client Bridge + Taint Firewall (04-mcp-taint-firewall) ===")
+    print("=== [Demo 4/4] Workspace infal.mcp.json + Static/Runtime Taint Firewall (04-mcp-taint-firewall) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "04-mcp-taint-firewall", w / "d4")
         d4 = w / "d4"
-        (d4 / "mcp_plugin.json").write_text(
+        # Standard Claude/Cursor-compatible `mcpServers` format in `infal.mcp.json` (ZERO `--plugin` flags!)
+        (d4 / "infal.mcp.json").write_text(
             json.dumps(
                 {
-                    "name": "@demo/local-mcp",
-                    "version": "1.0.0",
-                    "runtime": "mcp",
-                    "capPrefix": "mcp.demo",
-                    "command": [str(exe), "mcp"],
+                    "mcpServers": {
+                        "demo": {
+                            "command": str(exe),
+                            "args": ["mcp"],
+                            "capPrefix": "mcp.demo",
+                        }
+                    }
                 },
                 indent=2,
             ),
             encoding="utf-8",
         )
 
-        disc = run_cmd([str(exe), "caps", "discover", "--plugin", "mcp_plugin.json", "--json"], d4)
+        disc = run_cmd([str(exe), "caps", "discover", "--json"], d4)
         dj = parse_json_stdout(disc, "demo4 caps discover")
         assert disc.returncode == 0 and "mcp.demo.infal_describe" in disc.stdout, disc.stdout + disc.stderr
         print(
-            f"  1) `infal caps discover --plugin mcp_plugin.json`: discovered "
+            f"  1) `infal caps discover --json` (zero flags via infal.mcp.json): discovered "
             f"{dj.get('externalCapabilityCount')} live MCP capabilities"
         )
 
-        run_ok = run_cmd([str(exe), "run", "safe_mcp_call.infal", "--plugin", "mcp_plugin.json", "--no-ai"], d4)
+        run_ok = run_cmd([str(exe), "run", "safe_mcp_call.infal", "--no-ai"], d4)
         assert run_ok.returncode == 0, run_ok.stdout + run_ok.stderr
         assert "MCP_MAP:" in run_ok.stdout and "str.split" in run_ok.stdout, run_ok.stdout
         assert "MCP_POS:" in run_ok.stdout and "str.trim" in run_ok.stdout, run_ok.stdout
-        print("  2) `infal run safe_mcp_call.infal --plugin mcp_plugin.json`: LIVE MCP map + positional calls PASSED")
+        print("  2) `infal run safe_mcp_call.infal`: LIVE MCP map + positional calls PASSED")
 
-        run_bad = run_cmd([str(exe), "run", "unsafe_mcp_sql.infal", "--plugin", "mcp_plugin.json", "--no-ai"], d4)
-        combined = run_bad.stdout + "\n" + run_bad.stderr
-        assert run_bad.returncode != 0 and "PLUGIN_TAINT_BLOCK" in combined and "UNTRUSTED" in combined, combined
+        chk_bad = run_cmd([str(exe), "check", "unsafe_mcp_sql.infal", "--no-ai", "--json"], d4)
+        combined = chk_bad.stdout + "\n" + chk_bad.stderr
+        assert chk_bad.returncode != 0 and "TAINT_LEAK" in combined and "UNTRUSTED" in combined, combined
         print(
-            "  3) `infal run unsafe_mcp_sql.infal --plugin mcp_plugin.json`: "
-            "BLOCKED at runtime (`PLUGIN_TAINT_BLOCK` forbids `[UNTRUSTED]` in `db.exec` sql)!\n"
+            "  3) `infal check unsafe_mcp_sql.infal`: "
+            "BLOCKED at compile time (`TAINT_LEAK` forbids `[UNTRUSTED]` MCP output in `db.exec` sql)!\n"
         )
 
     print("ALL 4/4 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
