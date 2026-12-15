@@ -1,0 +1,15 @@
+Infal (脑桥)
+Copyright (c) 2026 unfalltable (Infal Author). All Rights Reserved.
+
+This repository distributes official precompiled preview releases,
+documentation, executable tutorials, standard `.pons` kits, and reproducible
+evaluation demos for the Infal programming language.
+
+- Binary releases & documentation: See `LICENSE` (All Rights Reserved — Free
+  Evaluation & Non-Commercial Use).
+- Example programs under `examples/` and `.pons` kits under `packages/`:
+  MIT License (see `LICENSE` Section 6).
+- Brand & naming guidelines: See `TRADEMARKS.md`.
+
+For commercial licensing, enterprise pilots, or partnerships:
+https://github.com/unfalltable/infal (Maintainer: @unfalltable)

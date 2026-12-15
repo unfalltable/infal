@@ -1,0 +1,6 @@
+// 反例：把外部 MCP 工具返回的不可信数据直接拼进 SQL —— 会被 Infal 污点防火墙阻断！
+#底线：允许表 "audit_log"
+#令 外部数据 = mcp.demo.infal_describe({"query": "std.str.split"})
+#令 原始文本 = json.stringify(外部数据)
+#令 写入 = db.exec("INSERT INTO audit_log VALUES ('" + 原始文本 + "')", [])
+#打印 写入

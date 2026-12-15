@@ -1,0 +1,59 @@
+Infal Software Evaluation & Distribution License
+Copyright (c) 2026 unfalltable (Infal Author). All Rights Reserved.
+
+1. SCOPE
+This license governs the precompiled Infal binaries, toolchain artifacts,
+specification schemas, and official documentation ("Infal Distribution")
+published via this repository and its GitHub Releases.
+
+Separate Example & Kit Carve-Out:
+Source code files located strictly under `examples/` and `packages/` (`.pons`,
+`.infal`, and demo scripts) are licensed under the MIT License (see Section 6)
+so you may freely copy, adapt, and run them in your own projects.
+
+2. PERMITTED USES (FREE EVALUATION, LEARNING & BENCHMARKING)
+Subject to the terms below, the Copyright Holder grants you a non-exclusive,
+non-transferable, revocable, royalty-free license to:
+  (a) Download, install, and execute the official Infal binaries on machines
+      you own or control for personal learning, technical evaluation, research,
+      and internal non-commercial prototyping;
+  (b) Write, compile, test, and run your own `.pons` / `.infal` programs using
+      the Infal binaries (you retain 100% ownership of the programs you write);
+  (c) Publish fair, reproducible benchmarks, reviews, tutorials, and execution
+      results referencing Infal, provided attribution is given to Infal and
+      official links are preserved.
+
+3. RESTRICTIONS (PROHIBITED WITHOUT PRIOR WRITTEN LICENSE)
+You may NOT, directly or indirectly:
+  (a) Redistribute, mirror, resell, sublicense, rent, lease, or bundle the
+      Infal binaries into another product, SDK, cloud platform, or hosted
+      execution service;
+  (b) Reverse engineer, decompile, disassemble, or attempt to reconstruct the
+      underlying proprietary compiler, verifier, VM, or JIT source code of
+      the Infal binaries, except to the minimal extent explicitly permitted by
+      mandatory applicable law;
+  (c) Remove, alter, or obscure any copyright, trademark, or attribution notices
+      embedded in the software or documentation;
+  (d) Misrepresent modified derivatives or third-party tools as official Infal
+      releases.
+
+4. COMMERCIAL & ENTERPRISE LICENSING
+Production commercial deployment, hosted multi-tenant execution, OEM embedding,
+or source-code access requires a separate written commercial license.
+Contact: https://github.com/unfalltable/infal (Discussions / Maintainer @unfalltable)
+
+5. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
+THE SOFTWARE AND DOCUMENTATION ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO
+EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
+LIABILITY ARISING FROM OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+6. MIT LICENSE FOR `examples/` AND `packages/` ONLY
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+the example scripts and `.pons` kits located strictly under `examples/` and
+`packages/` in this repository, to deal in those example files without
+restriction, including without limitation the rights to use, copy, modify,
+merge, publish, distribute, sublicense, and/or sell copies of those example
+files, subject to including the copyright notice above in all copies or
+substantial portions of those files.

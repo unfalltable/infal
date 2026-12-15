@@ -1,0 +1,5 @@
+// 通过 --plugin 挂载标准 stdio MCP Server，支持对象 Map 与位置参数双调用风格
+#令 说明1 = mcp.demo.infal_describe({"query": "std.str.split"})
+#令 说明2 = mcp.demo.infal_describe("std.str.trim")
+#打印 "MCP_MAP:" + json.stringify(说明1)
+#打印 "MCP_POS:" + json.stringify(说明2)

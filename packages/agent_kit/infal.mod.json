@@ -1,0 +1,6 @@
+{
+  "name": "agent_kit",
+  "version": "0.35.0",
+  "entry": "mod.pons",
+  "description": "Composable AI-agent skill envelopes, non-destructive boundary validators, deterministic job keys, and budget telemetry"
+}

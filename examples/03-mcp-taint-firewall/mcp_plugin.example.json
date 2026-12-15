@@ -1,0 +1,7 @@
+{
+  "name": "@demo/local-mcp",
+  "version": "1.0.0",
+  "runtime": "mcp",
+  "capPrefix": "mcp.demo",
+  "command": ["infal", "mcp"]
+}

@@ -1,0 +1,14 @@
+# Never commit compiled binaries, caches, or local staging artifacts to Git
+release-staging/
+dist/
+*.exe
+*.pbc.json
+*.ibc.json
+.infal-cache/
+.pons-cache/
+.pons_cache/
+data/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
