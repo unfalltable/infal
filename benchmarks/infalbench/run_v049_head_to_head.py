@@ -27,13 +27,15 @@ PKG_ROOT = Path(__file__).resolve().parent
 DEFAULT_TASKS_ROOT = PKG_ROOT / "tasks"
 DEFAULT_TARGETS = ["infal-nl", "infal-en", "python-strict", "typescript"]
 
-_WIN_USER_RE = re.compile(r"[A-Za-z]:\\Users\\[^\\\"\s]+", re.IGNORECASE)
+_WIN_USER_RE = re.compile(r"[A-Za-z]:\\{1,4}Users\\{1,4}[^\\\"/\s]+", re.IGNORECASE)
+_WIN_USER_FWD_RE = re.compile(r"[A-Za-z]:/Users/[^\"/\s]+", re.IGNORECASE)
 _POSIX_USER_RE = re.compile(r"/(?:Users|home)/[^/\"\s]+")
 
 
 def _sanitize_value(obj: Any) -> Any:
     if isinstance(obj, str):
         s = _WIN_USER_RE.sub("<user_home>", obj)
+        s = _WIN_USER_FWD_RE.sub("<user_home>", s)
         s = _POSIX_USER_RE.sub("<user_home>", s)
         return s
     if isinstance(obj, list):

@@ -73,7 +73,7 @@ python scripts/run-demos.py --infal /path/to/infal
 - 9 目标子集 DP 巡检规划（`v0.47+` JIT 列表/切片布尔档）：**`26.20 ms`**（比 Python `116 ms` 快 **4.4×**，比 Node `157 ms` 快 **6.0×**）。
 - 90 秒 `infal serve` + SQLite 并发耐压（`v0.53.0`，16 并发）：**110,132 请求**（73,416 写 + 36,716 读），**`0` 错误**，**`1,221.4 req/s`**，P50 **`3.60 ms`**，P95 **`44.17 ms`**，全租户 SQLite 精确一致。
 
-> **透明披露**：上方大模型盲测主表来自 `v0.49.0` 实跑（第 11–12 题受云端测试账户余额截断）；`v0.51` 紧凑 Primer 与 `repairPatch` 对真实大模型首次通过率/Token 成本的提升尚待外部 API 充值后复跑实测。
+> **透明披露**：上方 9 任务配对基线表来自 `v0.49.0`（Primer `2,766–2,910` Token）。在 **`v0.53.0` 三模型最新实跑**（`doubao` 48/48、`glm` 48/48、`deepseek-chat` 39/48 + 9 次尾部 HTTP 429/402 并发/余额报错；完整脱敏报告见 [`results/v053_head_to_head/report.md`](benchmarks/infalbench/results/v053_head_to_head/report.md)）中，实测验证了 `v0.52` 运行期提速（`jobs_32k` **`0.391–0.478 ms`**、`orders_8k` **`3.861–4.686 ms`** 且 `40.2–40.8 ms` 端到端壁钟快于 Python/Node、`sensor_200k` DeepSeek **`1.083 ms`**）、**`100%`（各 27/27）**能力越界拦截（Python/TS 为 `0%`）、DeepSeek `infal-en` **`90.0%`** 终局通过（`0%` 隐性错误）以及 `doubao/infal-nl` 攻克 5 模块 `tier_c_01`（全部 Python 组均失败）；同时也**如实暴露了 `v0.51` 紧凑 Primer 过度压缩回退**：将 Primer 压至 `613–861` Token 并移除可变容器完整范例后，`IMMUTABILITY_ERROR`（误用 `#令`/`#let` 声明需修改的列表/字典）占全部 Infal 首轮失败的 **58.7%（37/63）**，`#end`/`#file:` 误触发 `NEEDS_CLARIFICATION` 占 **12.7%（8/63）**，导致首轮 Pass@1 降至 `5.9%–8.8%` 且额外修复轮反推高了总 Token（已列入 `v0.54.0` 定向修复）。`typescript` 组在无 `tsc` 的 Node 24 原生 TS 环境下运行。
 
 ---
 
