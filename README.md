@@ -1,10 +1,10 @@
-# Infal (`v0.55.0` — V1.0 Milestone)
+# Infal (`v0.56.0` — V2.0 Milestone)
 
 **English** | **[简体中文](README.zh-CN.md)**
 
-**Infal** is a statically verified, capability-sandboxed programming language built specifically for **AI-authored and autonomous software** — shipped as a **single ~11–14 MB zero-dependency executable** for **Windows `x86_64`, Linux `x86_64`, and Linux `ARM64`** (no Rust, LLVM, Python, or Node.js required at runtime).
+**Infal** is a statically verified, capability-sandboxed programming language built specifically for **AI-authored and autonomous software** — shipped as a **single ~13–15 MB zero-dependency executable** (plus embeddable C ABI shared library `infal_embed`) for **Windows `x86_64`, Linux `x86_64`, and Linux `ARM64`** (with 4-platform GitHub Actions CI including `macos-14` Apple Silicon; no Rust, LLVM, Python, or Node.js required at runtime).
 
-Starting with **`v0.50+`**, Infal's sole first-class syntax is **Multilingual Controlled Natural Language** (`en` `#fn`/`#let`, `zh` `#方法`/`#令`, `ja` `#関数`/`#定数`, `es` `#funcion`/`#sea`) saved directly in **`.infal`** files — readable in seconds by humans and quality-optimized for LLMs (`infal primer --core --lang en|zh|ja|es`) — backed by a **deterministic compiler that translates concise `#req` rules into JIT-accelerated cross-module contracts and DB/HTTP side-effect checks**, a **Project Goal Constitution + 6-class Anti-Drift Auditor + Live Human Outcome Showcase + Hard Stop Delivery Gate (`infal goal`)**, multi-core AST mutation adequacy gates, 32-level atomic multi-file patch verification, a superinstruction + inline-cached FastVM paired with Cranelift JIT, compile-time + runtime taint firewalls, and local (`stdio`) + remote (`Streamable HTTP / SSE`) MCP integration with offline `infal.mcp.lock.json` lockfiles and **22 built-in MCP tools**.
+Starting with **`v0.50+`**, Infal's sole first-class syntax is **Multilingual Controlled Natural Language** (`en` `#fn`/`#let`, `zh` `#方法`/`#令`, `ja` `#関数`/`#定数`, `es` `#funcion`/`#sea`) saved directly in **`.infal`** files — readable in seconds by humans and quality-optimized for LLMs (`infal primer --core --lang en|zh|ja|es`) — backed by a **deterministic `#req` verifier**, **Project Goal Constitution + 6-class Anti-Drift Auditor (`infal goal`)**, **sandboxed pure-Rust WebAssembly plugins (`wasm.call`, `47.8 µs/call`)**, **1-command Python/Node ecosystem wrapping (`infal caps wrap-py`/`wrap-node`) + reverse host embedding (`infal_embed` C/Python/Node SDKs)**, **pooled PostgreSQL / MySQL / Redis drivers**, **native RFC 6455 WebSocket server (`/ws/<fn>`)**, **columnar record-list Cranelift JIT (`orders_8k` `0.517 ms`) + pre-parse SHA-256 bytecode disk cache**, **VS Code extension + LSP + cross-module `infal pkg` SHA-256 lock**, and **22 built-in MCP tools**.
 
 ---
 
@@ -22,7 +22,16 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
 
 ---
 
-## What's New in `v0.54.0` – `v0.55.0` (V1.0 Milestone)
+## What's New in `v0.56.0` (V2.0 Milestone)
+
+- **In-Process Sandboxed WebAssembly Plugins (`infal-cap-wasm`, pure-Rust `wasmi`)**: `#policy: allow_wasm` / `#底线：允许组件`, SHA-256 `infal.wasm.json`, fuel + linear memory limits, scalar & JSON ABI, and mandatory `[UNTRUSTED]` taint floor (`47.8 µs/call` verified on bare Linux `x86_64`, Windows `x86_64`, and Linux `ARM64`).
+- **Smooth Polyglot Bridge & Reverse Host Embedding**: `infal caps wrap-py` / `wrap-node` / `add` 1-command wrapping into `infal.mcp.json` (new **Demo 6: `examples/06-polyglot-eco-bridge/`**), plus **`infal_embed` C ABI shared library** (`.dll`/`.so`) with zero-dependency C / Python (`ctypes`) / Node bindings enforcing `#policy` and PII firewalls in-process.
+- **Production Pooled PostgreSQL, MySQL/MariaDB & Redis Drivers**: Pure-Rust `pg.*` (SCRAM-SHA-256), `mysql.*` (v10 binary prepared statements), and `redis.*` with idle connection pooling (`pooled=true`), `#policy: allow_table` / `#policy: allow_redis_prefix`, DDL ban, and SQL taint firewall — verified live against Docker `postgres:16-alpine`, `mariadb:11`, and `redis:7-alpine`.
+- **Native RFC 6455 WebSocket Server & 5-Minute Endurance**: `/ws/<fn>` full-duplex upgrade (`ws://`/`wss://`) with Bearer auth, Ping→Pong, and PII `TAINT_VIOLATION` blocking; bare-Linux **5-minute (`300s`) concurrent HTTP + SQLite + WebSocket soak** passed **`141,032` ops with `0` errors** (write P50 `0.88 ms`, P95 `2.49 ms`, 100% SQLite consistency; 40s fixed-table control probe at `1,622 ops/s` confirmed flat `RssAnon` `4.66 → 5.24 MB`, zero heap leak).
+- **Columnar Record-List Cranelift JIT (`7.02×` faster `orders_8k`) & L1 Pre-Parse Bytecode Cache**: `orders_8k` dropped from `3.631 ms` (`v0.55.0`) to **`0.517 ms` 9-run median** (min **`0.468 ms`**, bit-exact `--no-jit` parity); `.infal-cache/fast/` pre-parse SHA-256 manifest cuts warm 200-fn startup `96.15 ms → 57.40 ms` (`1.68×`).
+- **VS Code Extension, Upgraded LSP, Cross-Module `infal pkg` Lock & 4-Platform CI**: Zero-dependency `editors/vscode-infal/` (EN/ZH/JA/ES highlighting + `infal lsp`), stdlib/capability hover & 1-hunk `repairPatch` CodeActions, `infal pkg add/install/lock` recursive SHA-256 lock (`LOCK_SHA256_MISMATCH`), and PyYAML-validated `.github/workflows/release.yml` (`windows-latest`, `ubuntu-latest`, `ubuntu-24.04-arm`, `macos-14`).
+
+## Earlier Highlights (`v0.54.0` – `v0.55.0` — V1.0 Milestone)
 
 - **Project Goal Constitution, 6-Class Anti-Drift Auditor & Live Human Outcome Showcase (`v0.55.0`)**:
   - Added `infal goal init`, `infal goal lock`, `infal goal status`, `infal goal drift`, and `infal goal showcase` (`--md` / `--html` / `--json`), plus **3 new native MCP tools** (`infal_goal_status`, `infal_goal_drift`, `infal_goal_showcase` — expanding the built-in MCP server to **22 tools**).
@@ -38,23 +47,24 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
 
 ## 30-Second Quickstart (Zero Toolchain Dependencies)
 
-1. Download the single binary for your platform from **[GitHub Releases](https://github.com/unfalltable/infal/releases)** (`v0.55.0`):
-   - **Windows `x86_64`**: `infal-v0.55.0-windows-x86_64.exe`
-   - **Linux `x86_64`**: `infal-v0.55.0-linux-x86_64`
-   - **Linux `ARM64` (`aarch64`)**: `infal-v0.55.0-linux-arm64`
-2. Verify the binary and run all **5 live showcase demos**:
+1. Download the single binary for your platform from **[GitHub Releases](https://github.com/unfalltable/infal/releases)** (`v0.56.0`):
+   - **Windows `x86_64`**: `infal-v0.56.0-windows-x86_64.exe` (+ `infal_embed-v0.56.0-windows-x86_64.dll`)
+   - **Linux `x86_64`**: `infal-v0.56.0-linux-x86_64` (+ `libinfal_embed-v0.56.0-linux-x86_64.so`)
+   - **Linux `ARM64` (`aarch64`)**: `infal-v0.56.0-linux-arm64` (+ `libinfal_embed-v0.56.0-linux-arm64.so`)
+2. Verify the binary and run all **6 live showcase demos**:
 
 ```bash
 infal --version
 python scripts/run-demos.py --infal /path/to/infal
 ```
 
-You will see five live demonstrations execute end-to-end on your machine:
+You will see six live demonstrations execute end-to-end on your machine:
 1. **`examples/01-nl-requirement-guard`** — One-line `#req` / `#需求` declarations (includes runnable English `main_en.infal` and Chinese `main.infal`) verify a 3-parameter cross-module formula and DB/HTTP call order/count rules; on `main_buggy.infal`, `infal check --no-ai` catches **both** the cross-module math counterexample and the forbidden duplicate `net.post` call in one pass.
 2. **`examples/02-anti-weak-test`** — A buggy `.infal` billing function whose own unit test passes `100%`, yet `infal progress` & `infal review` catch the weak test and block delivery (`BLOCKED`, `80%`, `WEAK`).
 3. **`examples/03-deep-patch-guard`** — A patch against a shared library that passes shallow checks but breaks an importer nested 5 levels deep (`web/src/views/time/form/app.infal`); `infal verify-patch --apply` catches the deep regression and leaves disk unchanged.
 4. **`examples/04-mcp-taint-firewall`** — Zero-flag discovery and invocation of an external stdio MCP server via workspace `infal.mcp.json` (`mcpServers` format), followed by Infal's compile-time taint firewall (`TAINT_LEAK`) blocking unsanitized `[UNTRUSTED]` MCP output before `db.exec(...)` can even compile!
 5. **`examples/05-goal-drift-and-progress`** — Locks a human-approved `infal.goals.json` constitution, reports exact discrete progress (`1/3`, `INCOMPLETE`), blocks 5 classes of AI requirement/scope drift (`DRIFT_BLOCKED`), and executes live VM showcase calls to emit a Human Outcome Showcase card + hard stop gate (`COMPLETE_READY_TO_STOP`, `3/3`).
+6. **`examples/06-polyglot-eco-bridge`** — Wraps an existing Python library in 1 command (`infal caps wrap-py pricing_lib.py --name pricing`), calls it with zero flags from `.infal` (`PY_SHIPPING_CENTS:2100`), and blocks unsanitized `[UNTRUSTED]` Python output from entering `db.exec(...)` at compile time (`TAINT_LEAK`).
 
 ---
 

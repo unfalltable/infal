@@ -1,0 +1,6 @@
+#方法 核算运费，公开，参数（重量: 整数），返回 整数
+  #令 运费 = mcp.pricing.calc_shipping({"weight_kg": 重量, "express": 真})
+  #打印 "PY_SHIPPING_CENTS:" + to_string(运费)
+  #返回 运费
+
+#打印 核算运费(4)

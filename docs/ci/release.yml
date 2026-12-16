@@ -1,0 +1,112 @@
+name: Infal 4-Platform Build, Verify & Release
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Release version label (e.g. v0.56.0)"
+        required: false
+        default: "v0.56.0"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-verify:
+    name: Build & Verify (${{ matrix.target_label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target_label: windows-x86_64
+            bin_ext: ".exe"
+            lib_prefix: ""
+            lib_ext: ".dll"
+          - os: ubuntu-latest
+            target_label: linux-x86_64
+            bin_ext: ""
+            lib_prefix: "lib"
+            lib_ext: ".so"
+          - os: ubuntu-24.04-arm
+            target_label: linux-arm64
+            bin_ext: ""
+            lib_prefix: "lib"
+            lib_ext: ".so"
+          - os: macos-14
+            target_label: macos-arm64
+            bin_ext: ""
+            lib_prefix: "lib"
+            lib_ext: ".dylib"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (+ wasm32 target)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Build release binaries (infal + infal-embed)
+        shell: bash
+        run: |
+          cargo build --release -p infal-cli -p infal-embed
+          mkdir -p release-out
+          cp "target/release/infal${{ matrix.bin_ext }}" "release-out/infal-${{ matrix.target_label }}${{ matrix.bin_ext }}"
+          cp "target/release/${{ matrix.lib_prefix }}infal_embed${{ matrix.lib_ext }}" "release-out/${{ matrix.lib_prefix }}infal_embed-${{ matrix.target_label }}${{ matrix.lib_ext }}"
+
+      - name: Run core V2.0 verification tests
+        shell: bash
+        run: |
+          cargo test -p infal-cap-wasm
+          cargo test -p infal-embed
+          cargo test -p infal-std mysql_mod::tests
+          cargo test -p infal-serve serve_v204_websocket
+          cargo test -p infal-jit --lib v205_
+          cargo test -p infal-compiler --lib v205_
+          cargo test -p infal-lsp --lib v206_
+          cargo test -p infal-cli --test v201_wasm_e2e
+          cargo test -p infal-cli --test v202_eco_bridge_e2e
+          cargo test -p infal-cli --test v206_pkg_add_install_lock_e2e
+
+      - name: Smoke test release binary & tutorial 21/21
+        shell: bash
+        run: |
+          BIN="release-out/infal-${{ matrix.target_label }}${{ matrix.bin_ext }}"
+          "$BIN" --version
+          python3 scripts/verify-tutorial.py --infal "$BIN"
+
+      - name: Upload platform artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: infal-${{ matrix.target_label }}
+          path: release-out/*
+
+  checksums:
+    name: Aggregate 4-Platform SHA256SUMS
+    needs: build-and-verify
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all 4 platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-all
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        shell: bash
+        run: |
+          cd dist-all
+          sha256sum * | tee SHA256SUMS.txt
+
+      - name: Upload combined checksums bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: infal-4platform-release-bundle
+          path: dist-all/*

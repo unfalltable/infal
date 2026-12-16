@@ -1,0 +1,126 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Infal",
+  "scopeName": "source.infal",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#directives-decl" },
+    { "include": "#directives-control" },
+    { "include": "#directives-policy" },
+    { "include": "#directives-var-io" },
+    { "include": "#namespaces" },
+    { "include": "#types" },
+    { "include": "#constants" },
+    { "include": "#numbers" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.infal",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.infal",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.infal",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.infal", "match": "\\\\." }
+          ]
+        },
+        {
+          "name": "string.quoted.double.cjk.infal",
+          "begin": "“",
+          "end": "”"
+        }
+      ]
+    },
+    "directives-decl": {
+      "patterns": [
+        {
+          "name": "keyword.declaration.infal",
+          "match": "#(方法|数据结构|枚举|特征|实现|引入|导出|测试|fn|struct|enum|trait|impl|import|export|test|関数|構造体|列挙|トレイト|実装|導入|公開|テスト|funcion|estructura|enumeracion|rasgo|implementar|importar|exportar|prueba)(?![\\w])"
+        }
+      ]
+    },
+    "directives-control": {
+      "patterns": [
+        {
+          "name": "keyword.control.infal",
+          "match": "#(如果|否则如果|否则|当|遍历|匹配|情况|默认|尝试|捕获|延迟|返回|继续|跳出|并行|监听|取消监听|故障兜底|待实现|if|elif|else|while|for|match|case|default|try|catch|defer|return|continue|break|par|watch|unwatch|failsafe|todo|もし|または|そうでなければ|間|反復|照合|場合|既定|試行|捕捉|遅延|返す|監視|解除|安全兜底|si|sino_si|sino|mientras|para|coincidir|caso|defecto|intentar|capturar|diferir|retornar|vigilar|dejar_vigilar|respaldo)(?![\\w])"
+        }
+      ]
+    },
+    "directives-policy": {
+      "patterns": [
+        {
+          "name": "keyword.other.policy.infal",
+          "match": "#(底线|需求|禁止|决策|前置|后置|断言|模拟|policy|req|forbid|decision|requires|ensures|assert|mock|方針|要件|事前条件|事後条件|検証|politica|requisito|prohibir|requiere|asegura|afirmar)(?![\\w])"
+        },
+        {
+          "name": "storage.modifier.qualifier.infal",
+          "match": "(?<=^|[\\s，,（(])(公开|纯函数|只读|可并发|可批量|能力预算|允许组件|允许表|允许域名|允许键前缀|允许监听|允许目录|允许外部库|最大步数|安全包络|敏感|pub|pure|readonly|concurrent|batchable|allow_wasm|allow_table|allow_domain|allow_redis_prefix|allow_listen|allow_fs|allow_ffi|max_steps|envelope|sensitive)(?=$|[\\s，,:：（(])"
+        }
+      ]
+    },
+    "directives-var-io": {
+      "patterns": [
+        {
+          "name": "keyword.other.statement.infal",
+          "match": "#(令|可变|修改|递增|递减|追加|打印|映射|筛选|汇总|let|var|set|inc|dec|push|print|map|filter|reduce|定義|可変|変更|出力|sea|asignar|imprimir)(?![\\w])"
+        }
+      ]
+    },
+    "namespaces": {
+      "patterns": [
+        {
+          "name": "support.class.namespace.infal",
+          "match": "\\b(wasm|pg|mysql|redis|ws|db|net|fs|json|str|list|map|adt|tx|store|rt|time|env|proc|crypto|regex|math|bit|ffi|mcp|chan|task|sync)\\.(?=[A-Za-z_\\u4e00-\\u9fff])"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.infal",
+          "match": "(?<=^|[\\s:：<,，(（])(整数|小数|文本|布尔|字节|列表|字典|集合|结果|可选|任意|空|i64|f64|str|bool|bytes|List|Map|Set|Result|Option|any|Any|void)(?=$|[\\s>》,，)）=])"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.infal",
+          "match": "\\b(true|false|null|None|Some|Ok|Err)\\b|(?<=^|[\\s=,(（])(真|假|空)(?=$|[\\s,，)）])"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.infal",
+          "match": "\\b\\d+(?:_\\d+)*(?:\\.\\d+(?:_\\d+)*)?\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.infal",
+          "match": "(==|!=|<=|>=|&&|\\|\\||\\+=|-=|\\*=|/=|->|=>|\\+|-|\\*|/|%|<|>|=|!|\\?)"
+        }
+      ]
+    }
+  }
+}

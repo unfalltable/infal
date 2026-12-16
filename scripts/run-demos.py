@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run all 5 Infal public showcase demos end-to-end in isolated temp directories.
+"""Run all 6 Infal public showcase demos end-to-end in isolated temp directories.
 
 Usage:
     python scripts/run-demos.py --infal /path/to/infal
@@ -68,7 +68,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 01: One-Line Natural-Language Requirements (Cross-Module Math + DB/HTTP Effects)
     # ------------------------------------------------------------------
-    print("=== [Demo 1/5] Natural-Language Requirement & Effect Verification (01-nl-requirement-guard) ===")
+    print("=== [Demo 1/6] Natural-Language Requirement & Effect Verification (01-nl-requirement-guard) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "01-nl-requirement-guard", w / "d1")
@@ -101,7 +101,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 02: Anti-Self-Deception (Buggy Code + Weak Tests)
     # ------------------------------------------------------------------
-    print("=== [Demo 2/5] Anti-Weak-Test Mutation Gate (02-anti-weak-test) ===")
+    print("=== [Demo 2/6] Anti-Weak-Test Mutation Gate (02-anti-weak-test) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "02-anti-weak-test", w / "d2")
@@ -135,7 +135,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 03: Deep 5-Level Cross-File Patch Regression Guard
     # ------------------------------------------------------------------
-    print("=== [Demo 3/5] Deep 5-Level Cross-File Patch Guard (03-deep-patch-guard) ===")
+    print("=== [Demo 3/6] Deep 5-Level Cross-File Patch Guard (03-deep-patch-guard) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "03-deep-patch-guard", w / "d3")
@@ -160,7 +160,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 04: Zero-Flag Workspace `infal.mcp.json` + Compile-Time & Runtime Taint Firewall
     # ------------------------------------------------------------------
-    print("=== [Demo 4/5] Workspace infal.mcp.json + Static/Runtime Taint Firewall (04-mcp-taint-firewall) ===")
+    print("=== [Demo 4/6] Workspace infal.mcp.json + Static/Runtime Taint Firewall (04-mcp-taint-firewall) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "04-mcp-taint-firewall", w / "d4")
@@ -207,7 +207,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 05: Project Goal Constitution, Anti-Drift & Live Human Outcome Showcase
     # ------------------------------------------------------------------
-    print("=== [Demo 5/5] Goal Constitution, Drift Audit & Live Outcome Showcase (05-goal-drift-and-progress) ===")
+    print("=== [Demo 5/6] Goal Constitution, Drift Audit & Live Outcome Showcase (05-goal-drift-and-progress) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "05-goal-drift-and-progress", w / "d5")
@@ -257,7 +257,36 @@ def main() -> int:
             f"({scj['verifiedRequiredGoals']}/{scj['totalRequiredGoals']} verified, 0 drift, all live showcase calls matched)!\n"
         )
 
-    print("ALL 5/5 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
+    # ------------------------------------------------------------------
+    # Demo 06: Smooth Cross-Language Bridge (`infal caps wrap-py` + Static Taint Firewall)
+    # ------------------------------------------------------------------
+    print("=== [Demo 6/6] Smooth Python Ecosystem Bridge & Taint Firewall (06-polyglot-eco-bridge) ===")
+    with tempfile.TemporaryDirectory() as td:
+        w = Path(td)
+        shutil.copytree(examples_dir / "06-polyglot-eco-bridge", w / "d6")
+        d6 = w / "d6"
+
+        wr = run_cmd([str(exe), "caps", "wrap-py", "pricing_lib.py", "--name", "pricing", "--json"], d6)
+        wrj = parse_json_stdout(wr, "demo6 caps wrap-py")
+        assert wr.returncode == 0 and wrj.get("ok") is True, wrj
+        print(
+            f"  1) `infal caps wrap-py pricing_lib.py --name pricing`: wrapped & discovered "
+            f"{len(wrj.get('capabilities', []))} live Python capabilities ({', '.join(wrj.get('capabilities', []))}) into infal.mcp.json"
+        )
+
+        r6 = run_cmd([str(exe), "run", "call_python.infal", "--no-ai"], d6)
+        assert r6.returncode == 0 and "PY_SHIPPING_CENTS:2100" in r6.stdout, r6.stdout + r6.stderr
+        print("  2) `infal run call_python.infal`: zero-flag call to wrapped Python PASSED (PY_SHIPPING_CENTS:2100)")
+
+        c6 = run_cmd([str(exe), "check", "unsafe_py_to_sql.infal", "--no-ai", "--json"], d6)
+        comb6 = c6.stdout + "\n" + c6.stderr
+        assert c6.returncode != 0 and "TAINT_LEAK" in comb6 and "UNTRUSTED" in comb6, comb6
+        print(
+            "  3) `infal check unsafe_py_to_sql.infal`: "
+            "BLOCKED at compile time (`TAINT_LEAK` forbids `[UNTRUSTED]` Python output in `db.exec` sql)!\n"
+        )
+
+    print("ALL 6/6 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
     return 0
 
 

@@ -1,0 +1,6 @@
+#底线：允许表 orders
+
+#方法 危险写库，公开，参数（优惠码: 文本），返回 整数
+  #令 原始券 = mcp.pricing.lookup_coupon(优惠码)
+  #令 影响 = db.exec("INSERT INTO orders(note) VALUES ('" + 原始券 + "')", [])
+  #返回 影响

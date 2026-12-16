@@ -1,0 +1,66 @@
+{
+  "name": "infal-vscode",
+  "displayName": "Infal (Controlled Natural Language for AI)",
+  "description": "4-language Controlled Natural Language syntax highlighting (EN/ZH/JA/ES) and zero-dependency Language Server (LSP) client for Infal (.infal, .infal.md, .pons).",
+  "version": "0.56.0",
+  "publisher": "infal",
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "keywords": [
+    "infal",
+    "ai",
+    "controlled-natural-language",
+    "lsp",
+    "verification",
+    "taint-analysis"
+  ],
+  "activationEvents": [
+    "onLanguage:infal"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "infal",
+        "aliases": [
+          "Infal",
+          "infal"
+        ],
+        "extensions": [
+          ".infal",
+          ".pons",
+          ".infal.md"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "infal",
+        "scopeName": "source.infal",
+        "path": "./syntaxes/infal.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Infal Language Server",
+      "properties": {
+        "infal.binaryPath": {
+          "type": "string",
+          "default": "infal",
+          "description": "Path to the Infal CLI executable (launched with `infal lsp`)."
+        },
+        "infal.enableDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable live Infal compiler, type, effect, taint, and symbolic proof diagnostics via LSP."
+        }
+      }
+    }
+  }
+}

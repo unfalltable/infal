@@ -1,10 +1,10 @@
-# Infal `v0.55.0`（V1.0 里程碑版）
+# Infal `v0.56.0`（V2.0 里程碑版）
 
 **[English](README.md)** | **简体中文**
 
-**Infal** 是一门专门面向 **AI 自主编程与受控执行** 设计的静态可验证、能力沙箱化编程语言——以**单个约 11–14 MB、零外部依赖的可执行文件**支持 **Windows `x86_64`、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 三平台发布（运行期无需安装 Rust、LLVM、Python 或 Node.js）。
+**Infal** 是一门专门面向 **AI 自主编程与受控执行** 设计的静态可验证、能力沙箱化编程语言——以**单个约 13–15 MB、零外部依赖的可执行文件**（及可反向嵌入的 C ABI 动态库 `infal_embed`）支持 **Windows `x86_64`、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 三平台发布（并附含 `macos-14` Apple Silicon 的四平台 GitHub Actions CI；运行期无需安装 Rust、LLVM、Python 或 Node.js）。
 
-自 **`v0.50+`** 起，Infal 全面收敛为**纯多语言受控自然语言**作为唯一一等对外语法（原生支持**中 / 英 / 日 / 西四语**：`#方法`/`#令`、`#fn`/`#let`、`#関数`/`#定数`、`#funcion`/`#sea`），源码统一保存为 **`.infal`** 文件——质量优先黄金 Primer（`infal primer --core --lang zh|en|ja|es`）让大模型高精度生成、人类几秒即可审阅；底层内置**确定性需求推导与 JIT 契约探测**、**项目级需求宪法 + 6 类 AI 漂移审计 + 实时成果确认单与硬停机总闸（`infal goal`）**、多核并发 AST 变异门禁、32 层深目录多文件原子补丁校验、超级指令+内联缓存 FastVM + Cranelift JIT、编译期与运行期双层污点防火墙，以及本地（`stdio`）+ 远程（`Streamable HTTP / SSE`）双模 MCP 客户端桥与 **22 个内置 MCP 工具**。
+自 **`v0.50+`** 起，Infal 全面收敛为**纯多语言受控自然语言**作为唯一一等对外语法（原生支持**中 / 英 / 日 / 西四语**），源码统一保存为 **`.infal`** 文件；`v0.56.0` 在 V1.0 需求宪法与 6 类反漂移门禁之上，进一步补齐**同进程纯 Rust WebAssembly 插件沙箱（`wasm.call`，Linux 实测 `47.8 µs/次`）**、**一键 Python/Node 包装（`infal caps wrap-py`/`wrap-node`）与反向宿主嵌入 SDK（`infal_embed` C/Python/Node）**、**纯 Rust 连接池版 PostgreSQL / MySQL / Redis 驱动**、**原生 RFC 6455 WebSocket 双向服务（`/ws/<方法>`）与 5 分钟持续高并发耐压**、**列式字典/结构体 Cranelift JIT（`orders_8k` 降至 `0.517 ms`，提速 `7.02×`）与 L1 预解析字节码磁盘缓存**，以及 **VS Code 4 语扩展 + LSP + 跨模块 `infal pkg` SHA-256 依赖锁**。
 
 ---
 
@@ -22,7 +22,16 @@
 
 ---
 
-## `v0.54.0` – `v0.55.0`（V1.0 里程碑）核心升级
+## `v0.56.0`（V2.0 里程碑）核心升级
+
+- **同进程安全 WebAssembly 插件沙箱（`V2-01`，纯 Rust `wasmi`）**：新增 `#底线：允许组件` / `#policy: allow_wasm`、`infal.wasm.json` SHA-256 验签与 `wasm.call`，强制燃料上限、线性内存上限与 `[UNTRUSTED]` 污点下限（含编译期 `TAINT_LEAK` 拦截）；Linux 实测 50 次 Rust→Wasm 同进程调用仅 **`47.8 µs/次`**，Windows / Linux x64 / Linux ARM64 全通。
+- **平滑外部生态包装 + 反向宿主嵌入（`V2-02`）**：新增 `infal caps wrap-py` / `wrap-node` / `add` 一键将现有 Python/Node 库接入 `infal.mcp.json`（新增公开演示 **Demo 6：`examples/06-polyglot-eco-bridge/`**）；新增 `crates/infal-embed` C ABI 动态库（`.dll`/`.so`）与零依赖 C/Python/Node 绑定（`sdks/`），外部语言同进程调用 `.infal` 且强制执行 `#底线` 与 PII 防火墙。
+- **生产级纯 Rust 数据库与缓存驱动（`V2-03`）**：新增连接池化 **PostgreSQL (`pg.*`, SCRAM-SHA-256)**、**MySQL/MariaDB (`mysql.*`, v10 二进制预处理)**、**Redis (`redis.*`)**，强制参数化、`#底线：允许表` / `#底线：允许键前缀` 与 SQL 污点防护——已在 Linux 实测对接真实 Docker `postgres:16-alpine` / `mariadb:11` / `redis:7-alpine` 全通。
+- **原生 RFC 6455 WebSocket 服务与 5 分钟持续耐压（`V2-04`）**：`infal serve` 新增 `/ws/<方法>` 全双工通道（支持 Bearer 鉴权、Ping→Pong 与 PII `TAINT_VIOLATION` 拦截）并增加 SQLite 有界缓存 PRAGMA；Linux 裸机 **5 分钟（`300.15s`）HTTP + SQLite + WebSocket 混合压测**完成 **`141,032` 次操作零错误**（写 P50 `0.88 ms` / P95 `2.49 ms`，账实 100% 一致）；40 秒固定表对照压测（`64,865` 次、`1,622 ops/s`）确认 `RssAnon` 收敛平稳于 `4.66 → 5.24 MB`（零堆泄漏）。
+- **列式记录 Cranelift JIT（`orders_8k` 提速 `7.02×`）+ L1 预解析磁盘缓存（`V2-05`）**：Cranelift JIT 新增 `List<Map>` / `List<Struct>` 列式投影（含字符串枚举常量比较），Windows `orders_8k` 9 次中位由 `3.631 ms` 降至 **`0.517 ms`**（最低 **`0.468 ms`**，与 `--no-jit` 逐位一致），Linux 中位 **`0.958 ms`**；`.infal-cache/fast/` L1 预解析 SHA-256 缓存使 200 函数热启动缩短 `1.68×`（`96.15 → 57.40 ms`）。
+- **VS Code 扩展、LSP 增强、跨模块 `infal pkg` 依赖锁与四平台 CI（`V2-06`–`V2-07`）**：新增零依赖 `editors/vscode-infal/`（4 语语法高亮 + `infal lsp`）；增强 LSP 标准库/能力悬停与 1-hunk 修复 CodeAction；完善 `infal pkg add/install/lock` 纯 `.infal` 模块递归 SHA-256 锁（防篡改 `LOCK_SHA256_MISMATCH`）；新增 PyYAML 验通的四平台 `.github/workflows/release.yml`（含 `macos-14` 与 `ubuntu-24.04-arm`）。
+
+## 历史亮点（`v0.54.0` – `v0.55.0` — V1.0 里程碑）
 
 - **项目级需求宪法、6 类反漂移审计与实时成果确认单（`v0.55.0`）**：
   - 新增 `infal goal init`、`infal goal lock`、`infal goal status`、`infal goal drift`、`infal goal showcase`（`--md` / `--html` / `--json`），并在内置 MCP Server 新增 **3 个原生工具**（`infal_goal_status`、`infal_goal_drift`、`infal_goal_showcase`，总计 **22 工具**）。
@@ -38,18 +47,18 @@
 
 ## 30 秒开箱实测（零依赖）
 
-1. 从 **[GitHub Releases](https://github.com/unfalltable/infal/releases)** 下载对应平台的 `v0.55.0` 单文件二进制：
-   - **Windows `x86_64`**：`infal-v0.55.0-windows-x86_64.exe`
-   - **Linux `x86_64`**：`infal-v0.55.0-linux-x86_64`
-   - **Linux `ARM64` (`aarch64`)**：`infal-v0.55.0-linux-arm64`
-2. 一键运行全部 **5 个可复现演示**：
+1. 从 **[GitHub Releases](https://github.com/unfalltable/infal/releases)** 下载对应平台的 `v0.56.0` 单文件二进制：
+   - **Windows `x86_64`**：`infal-v0.56.0-windows-x86_64.exe`（附 `infal_embed-v0.56.0-windows-x86_64.dll`）
+   - **Linux `x86_64`**：`infal-v0.56.0-linux-x86_64`（附 `libinfal_embed-v0.56.0-linux-x86_64.so`）
+   - **Linux `ARM64` (`aarch64`)**：`infal-v0.56.0-linux-arm64`（附 `libinfal_embed-v0.56.0-linux-arm64.so`）
+2. 一键运行全部 **6 个可复现演示**：
 
 ```bash
 infal --version
 python scripts/run-demos.py --infal /path/to/infal
 ```
 
-脚本会在你本机现场跑通 5 组对照实验（跨模块自然语言需求+DB/HTTP 校验、反弱测试变异门禁、5 层深目录跨文件补丁回滚、零参数 `infal.mcp.json` 与编译期 `TAINT_LEAK` 污点防火墙，以及项目级需求宪法冻结 → 5 项 AI 漂移当场拦截 → 实时成果确认单与 `COMPLETE_READY_TO_STOP` 硬停机演示）。
+脚本会在你本机现场跑通 6 组对照实验（跨模块自然语言需求+DB/HTTP 校验、反弱测试变异门禁、5 层深目录跨文件补丁回滚、零参数 `infal.mcp.json` 与编译期 `TAINT_LEAK` 污点防火墙、项目级需求宪法冻结与 6 类漂移拦截，以及 `infal caps wrap-py` 一键包装现有 Python 库与防 SQL 注入实测）。
 
 ---
 

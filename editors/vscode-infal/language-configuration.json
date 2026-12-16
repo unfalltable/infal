@@ -1,0 +1,32 @@
+{
+  "comments": {
+    "lineComment": "//",
+    "blockComment": ["/*", "*/"]
+  },
+  "brackets": [
+    ["{", "}"],
+    ["[", "]"],
+    ["(", ")"],
+    ["（", "）"]
+  ],
+  "autoClosingPairs": [
+    { "open": "{", "close": "}" },
+    { "open": "[", "close": "]" },
+    { "open": "(", "close": ")" },
+    { "open": "（", "close": "）" },
+    { "open": "\"", "close": "\"", "notIn": ["string"] },
+    { "open": "“", "close": "”", "notIn": ["string"] }
+  ],
+  "surroundingPairs": [
+    ["{", "}"],
+    ["[", "]"],
+    ["(", ")"],
+    ["（", "）"],
+    ["\"", "\""],
+    ["“", "”"]
+  ],
+  "indentationRules": {
+    "increaseIndentPattern": "^\\s*#(方法|数据结构|枚举|特征|实现|如果|否则如果|否则|当|遍历|匹配|情况|默认|尝试|捕获|延迟|测试|并行|监听|故障兜底|fn|struct|enum|trait|impl|if|elif|else|while|for|match|case|default|try|catch|defer|test|par|watch|failsafe|関数|構造体|列挙|トレイト|実装|もし|または|そうでなければ|間|反復|照合|場合|既定|試行|捕捉|遅延|テスト|監視|安全兜底|funcion|estructura|enumeracion|rasgo|implementar|si|sino_si|sino|mientras|para|coincidir|caso|defecto|intentar|capturar|diferir|prueba|vigilar|respaldo)\\b",
+    "decreaseIndentPattern": "^\\s*#(否则如果|否则|情况|默认|捕获|elif|else|case|default|catch|または|そうでなければ|場合|既定|捕捉|sino_si|sino|caso|defecto|capturar)\\b"
+  }
+}
