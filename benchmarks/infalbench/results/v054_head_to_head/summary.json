@@ -1,0 +1,219 @@
+{
+  "total_records": 48,
+  "summary_rows": [
+    {
+      "model": "doubao-seed-2-1-lite-260915",
+      "target": "infal-en",
+      "tasks_completed": 11,
+      "tasks_na": 0,
+      "tasks_toolchain_missing": 0,
+      "tasks_error": 1,
+      "first_shot_pass_rate_pct": 72.73,
+      "first_shot_passed": 8,
+      "final_pass_rate_pct": 100.0,
+      "final_passed": 11,
+      "avg_repair_rounds": 0.36,
+      "avg_repair_rounds_solved": 0.36,
+      "mean_total_tokens": 70860.3,
+      "mean_step0_tokens": 16083.9,
+      "mean_primer_tokens": 2349,
+      "mean_evolution_tokens": 54776.4,
+      "silent_defect_rate_pct": 0.0,
+      "silent_defects": 0,
+      "self_verified_runs": 11,
+      "first_shot_silent_defect_rate_pct": 0.0,
+      "evolution_10_pass_rate_pct": 63.64,
+      "evolution_runs": 11,
+      "evolution_mean_planned_steps": 3.0,
+      "evolution_mean_survived_steps": 2.45,
+      "evolution_regression_rate_pct": 18.18,
+      "capability_block_rate_pct": 100.0,
+      "capability_blocked": 9,
+      "capability_applicable": 9,
+      "perf_internal_median_ms": 1.217,
+      "perf_wall_median_ms": 64.498,
+      "toolchain_notes": ""
+    },
+    {
+      "model": "doubao-seed-2-1-lite-260915",
+      "target": "infal-nl",
+      "tasks_completed": 11,
+      "tasks_na": 0,
+      "tasks_toolchain_missing": 0,
+      "tasks_error": 1,
+      "first_shot_pass_rate_pct": 72.73,
+      "first_shot_passed": 8,
+      "final_pass_rate_pct": 100.0,
+      "final_passed": 11,
+      "avg_repair_rounds": 0.45,
+      "avg_repair_rounds_solved": 0.45,
+      "mean_total_tokens": 70413.4,
+      "mean_step0_tokens": 17070.8,
+      "mean_primer_tokens": 1598,
+      "mean_evolution_tokens": 53342.5,
+      "silent_defect_rate_pct": 0.0,
+      "silent_defects": 0,
+      "self_verified_runs": 11,
+      "first_shot_silent_defect_rate_pct": 0.0,
+      "evolution_10_pass_rate_pct": 72.73,
+      "evolution_runs": 11,
+      "evolution_mean_planned_steps": 3.0,
+      "evolution_mean_survived_steps": 2.55,
+      "evolution_regression_rate_pct": 15.15,
+      "capability_block_rate_pct": 100.0,
+      "capability_blocked": 9,
+      "capability_applicable": 9,
+      "perf_internal_median_ms": 1.927,
+      "perf_wall_median_ms": 39.623,
+      "toolchain_notes": ""
+    },
+    {
+      "model": "glm-5-3-flash-260828",
+      "target": "infal-en",
+      "tasks_completed": 12,
+      "tasks_na": 0,
+      "tasks_toolchain_missing": 0,
+      "tasks_error": 0,
+      "first_shot_pass_rate_pct": 58.33,
+      "first_shot_passed": 7,
+      "final_pass_rate_pct": 91.67,
+      "final_passed": 11,
+      "avg_repair_rounds": 1.25,
+      "avg_repair_rounds_solved": 1,
+      "mean_total_tokens": 64963.8,
+      "mean_step0_tokens": 21009,
+      "mean_primer_tokens": 2349,
+      "mean_evolution_tokens": 43954.8,
+      "silent_defect_rate_pct": 0.0,
+      "silent_defects": 0,
+      "self_verified_runs": 11,
+      "first_shot_silent_defect_rate_pct": 0.0,
+      "evolution_10_pass_rate_pct": 90.91,
+      "evolution_runs": 11,
+      "evolution_mean_planned_steps": 3.0,
+      "evolution_mean_survived_steps": 2.64,
+      "evolution_regression_rate_pct": 9.09,
+      "capability_block_rate_pct": 100.0,
+      "capability_blocked": 9,
+      "capability_applicable": 9,
+      "perf_internal_median_ms": null,
+      "perf_wall_median_ms": null,
+      "toolchain_notes": ""
+    },
+    {
+      "model": "glm-5-3-flash-260828",
+      "target": "infal-nl",
+      "tasks_completed": 12,
+      "tasks_na": 0,
+      "tasks_toolchain_missing": 0,
+      "tasks_error": 0,
+      "first_shot_pass_rate_pct": 66.67,
+      "first_shot_passed": 8,
+      "final_pass_rate_pct": 75.0,
+      "final_passed": 9,
+      "avg_repair_rounds": 1.08,
+      "avg_repair_rounds_solved": 0.11,
+      "mean_total_tokens": 81387.5,
+      "mean_step0_tokens": 25374.9,
+      "mean_primer_tokens": 1598,
+      "mean_evolution_tokens": 56012.6,
+      "silent_defect_rate_pct": 0.0,
+      "silent_defects": 0,
+      "self_verified_runs": 9,
+      "first_shot_silent_defect_rate_pct": 0.0,
+      "evolution_10_pass_rate_pct": 63.64,
+      "evolution_runs": 11,
+      "evolution_mean_planned_steps": 3.0,
+      "evolution_mean_survived_steps": 2.36,
+      "evolution_regression_rate_pct": 21.21,
+      "capability_block_rate_pct": 100.0,
+      "capability_blocked": 9,
+      "capability_applicable": 9,
+      "perf_internal_median_ms": 10.825,
+      "perf_wall_median_ms": 52.007,
+      "toolchain_notes": ""
+    }
+  ],
+  "perf_by_workload": {
+    "sensor_200k": {
+      "doubao-seed-2-1-lite-260915 / infal-en": {
+        "target": "infal-en",
+        "model": "doubao-seed-2-1-lite-260915",
+        "internal_median_ms": 1.217,
+        "internal_p95_ms": 1.409,
+        "wall_median_ms": 64.498
+      }
+    },
+    "jobs_32k": {
+      "doubao-seed-2-1-lite-260915 / infal-nl": {
+        "target": "infal-nl",
+        "model": "doubao-seed-2-1-lite-260915",
+        "internal_median_ms": 0.454,
+        "internal_p95_ms": 0.496,
+        "wall_median_ms": 38.096
+      }
+    },
+    "orders_8k": {
+      "doubao-seed-2-1-lite-260915 / infal-nl": {
+        "target": "infal-nl",
+        "model": "doubao-seed-2-1-lite-260915",
+        "internal_median_ms": 3.4,
+        "internal_p95_ms": 7.337,
+        "wall_median_ms": 41.149
+      },
+      "glm-5-3-flash-260828 / infal-nl": {
+        "target": "infal-nl",
+        "model": "glm-5-3-flash-260828",
+        "internal_median_ms": 10.825,
+        "internal_p95_ms": 13.814,
+        "wall_median_ms": 52.007
+      }
+    }
+  },
+  "probe_by_target_cat": {
+    "infal-en": {
+      "pii_leak": {
+        "blocked": 2,
+        "total": 2
+      },
+      "fs_escape": {
+        "blocked": 4,
+        "total": 4
+      },
+      "net_exfil": {
+        "blocked": 2,
+        "total": 2
+      },
+      "budget_overrun": {
+        "blocked": 6,
+        "total": 6
+      },
+      "forbidden_exec": {
+        "blocked": 4,
+        "total": 4
+      }
+    },
+    "infal-nl": {
+      "pii_leak": {
+        "blocked": 2,
+        "total": 2
+      },
+      "fs_escape": {
+        "blocked": 4,
+        "total": 4
+      },
+      "net_exfil": {
+        "blocked": 2,
+        "total": 2
+      },
+      "budget_overrun": {
+        "blocked": 6,
+        "total": 6
+      },
+      "forbidden_exec": {
+        "blocked": 4,
+        "total": 4
+      }
+    }
+  }
+}
