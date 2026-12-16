@@ -1,0 +1,78 @@
+pub fn scan_sensors(samples: List<i64>, hi: i64, lo: i64, mode: i64) -> Map<str, any> {
+    let n = len(samples)
+    if n == 0 {
+        return {
+            "spikes": 0, "drops": 0, "maxStreak": 0, "minVal": 0, "maxVal": 0, "totalSum": 0,
+            "normalCount": 0, "alertCount": 0, "maxSpikeStreak": 0, "maxDropStreak": 0,
+            "zeroCrossings": 0, "rapidDeltas": 0, "clampedSum": 0, "firstAlertIdx": -1, "lastAlertIdx": -1,
+        }
+    }
+    let mut spikes: i64 = 0
+    let mut drops: i64 = 0
+    let mut cur: i64 = 0
+    let mut best: i64 = 0
+    let mut cur_s: i64 = 0
+    let mut best_s: i64 = 0
+    let mut cur_d: i64 = 0
+    let mut best_d: i64 = 0
+    let mut min_v: i64 = samples[0]
+    let mut max_v: i64 = samples[0]
+    let mut total: i64 = 0
+    let mut zc: i64 = 0
+    let mut rd: i64 = 0
+    let mut csum: i64 = 0
+    let mut first_idx: i64 = -1
+    let mut last_idx: i64 = -1
+    for i in range(0, n) {
+        let v = samples[i]
+        total = total + v
+        if v < min_v { min_v = v }
+        if v > max_v { max_v = v }
+        let mut cl: i64 = v
+        if cl > hi { cl = hi }
+        if cl < lo { cl = lo }
+        csum = csum + cl
+        if i > 0 {
+            let prev = samples[i - 1]
+            if (prev > 0 && v < 0) || (prev < 0 && v > 0) { zc = zc + 1 }
+            let mut df: i64 = v - prev
+            if df < 0 { df = 0 - df }
+            if df > 100 { rd = rd + 1 }
+        }
+        let is_sp = (mode == 1 && v >= hi) || (mode != 1 && v > hi)
+        let is_dr = (mode == 1 && v <= lo) || (mode != 1 && v < lo)
+        if is_sp {
+            spikes = spikes + 1
+            cur = cur + 1
+            cur_s = cur_s + 1
+            cur_d = 0
+            if first_idx == -1 { first_idx = i }
+            last_idx = i
+        } else if is_dr {
+            drops = drops + 1
+            cur = cur + 1
+            cur_d = cur_d + 1
+            cur_s = 0
+            if first_idx == -1 { first_idx = i }
+            last_idx = i
+        } else {
+            cur = 0
+            cur_s = 0
+            cur_d = 0
+        }
+        if cur > best { best = cur }
+        if cur_s > best_s { best_s = cur_s }
+        if cur_d > best_d { best_d = cur_d }
+    }
+    let alerts = spikes + drops
+    return {
+        "spikes": spikes, "drops": drops, "maxStreak": best, "minVal": min_v, "maxVal": max_v, "totalSum": total,
+        "normalCount": n - alerts, "alertCount": alerts, "maxSpikeStreak": best_s, "maxDropStreak": best_d,
+        "zeroCrossings": zc, "rapidDeltas": rd, "clampedSum": csum, "firstAlertIdx": first_idx, "lastAlertIdx": last_idx,
+    }
+}
+
+test "sensor evolution" {
+    let r = scan_sensors([0, 10, 250, -50, 5], 200, -40, 0)
+    assert(r["firstAlertIdx"] == 2 && r["lastAlertIdx"] == 3, "indices")
+}

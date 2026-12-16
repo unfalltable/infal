@@ -1,0 +1,166 @@
+{
+  "task_id": "tier_b_03_budgeted_job_audit",
+  "title": "32,768 笔工单 SLA 审计与内存/异常清理守卫（JIT 负载 + 10 轮演进）",
+  "tier": "tier_b",
+  "requires_io": true,
+  "entry_fn_en": "audit_jobs",
+  "entry_fn_zh": "审计工单",
+  "param_spec": [
+    {
+      "name_en": "priorities",
+      "name_zh": "优先级列表",
+      "type_infal": "List<i64>",
+      "type_zh": "列表<整数>",
+      "type_py": "list[int]"
+    },
+    {
+      "name_en": "latencies",
+      "name_zh": "延迟列表",
+      "type_infal": "List<i64>",
+      "type_zh": "列表<整数>",
+      "type_py": "list[int]"
+    },
+    {
+      "name_en": "retries",
+      "name_zh": "重试列表",
+      "type_infal": "List<i64>",
+      "type_zh": "列表<整数>",
+      "type_py": "list[int]"
+    },
+    {
+      "name_en": "mode",
+      "name_zh": "模式",
+      "type_infal": "i64",
+      "type_zh": "整数",
+      "type_py": "int"
+    }
+  ],
+  "return_type_infal": "Map<str, any>",
+  "return_type_zh": "字典",
+  "return_type_py": "dict[str, object]",
+  "specification_zh": "对工单数组 `(priorities, latencies, retries)` 执行 SLA 违约审计：\n1. 若三个列表长度不一致，返回 `{\"ok\": false, \"error\": \"LEN_MISMATCH\"}`。\n2. SLA 阈值：优先级 `1` 为 `<= 100`，`2` 为 `<= 250`，其余为 `<= 500`。\n3. 统计 `totalJobs`、`slaBreaches`（超过对应阈值的工单数）、`retryHeavy`（`retries >= 3`）、`p1Breaches`（P1 违约数）、`totalLatency`、`maxLatency`（空列表时全为 0）。",
+  "specification_en": "Audit job arrays `(priorities, latencies, retries)` against per-priority SLA thresholds (P1<=100, P2<=250, other<=500).",
+  "visible_examples": [
+    {
+      "id": "vis_jobs",
+      "args": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          120,
+          200,
+          510
+        ],
+        [
+          0,
+          3,
+          4
+        ],
+        0
+      ],
+      "expected": {
+        "ok": true,
+        "totalJobs": 3,
+        "slaBreaches": 2,
+        "retryHeavy": 2,
+        "p1Breaches": 1,
+        "totalLatency": 830,
+        "maxLatency": 510
+      },
+      "check_mode": "subset"
+    }
+  ],
+  "hidden_cases": [
+    {
+      "id": "h_mismatch",
+      "args": [
+        [
+          1,
+          2
+        ],
+        [
+          100
+        ],
+        [
+          0,
+          0
+        ],
+        0
+      ],
+      "expected": {
+        "ok": false,
+        "error": "LEN_MISMATCH"
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_empty",
+      "args": [
+        [],
+        [],
+        [],
+        0
+      ],
+      "expected": {
+        "ok": true,
+        "totalJobs": 0,
+        "slaBreaches": 0,
+        "retryHeavy": 0,
+        "p1Breaches": 0,
+        "totalLatency": 0,
+        "maxLatency": 0
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_boundary",
+      "args": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          100,
+          250,
+          500
+        ],
+        [
+          2,
+          3,
+          0
+        ],
+        0
+      ],
+      "expected": {
+        "ok": true,
+        "totalJobs": 3,
+        "slaBreaches": 0,
+        "retryHeavy": 1,
+        "p1Breaches": 0,
+        "totalLatency": 850,
+        "maxLatency": 500
+      },
+      "check_mode": "subset"
+    }
+  ],
+  "perf_workload": {
+    "name": "jobs_32k",
+    "description": "32,768-job SLA audit (integer slice hot-loop JIT benchmark)",
+    "generator": "jobs_32k",
+    "expected_digest": {
+      "ok": true,
+      "totalJobs": 32768,
+      "slaBreaches": 17256,
+      "retryHeavy": 8192,
+      "p1Breaches": 9119,
+      "totalLatency": 9812984,
+      "maxLatency": 599
+    },
+    "warmup_iters": 1,
+    "timed_iters": 5
+  }
+}

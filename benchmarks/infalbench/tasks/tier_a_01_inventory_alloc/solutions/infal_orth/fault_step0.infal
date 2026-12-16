@@ -1,0 +1,4 @@
+pub fn allocate_orders(stock: i64, orders: List<i64>, policy_code: i64) -> Map<str, any> {
+    let x: i64 = "type_error_caught_at_compile"
+    return {"ok": true, "error": "", "allocated": [], "remaining": x}
+}

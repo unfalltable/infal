@@ -1,0 +1,158 @@
+{
+  "steps": [
+    {
+      "step": 1,
+      "title": "超重件附加费与标记（>10kg）",
+      "change_order": "新增超重件规则：当合法报价的 `weight_g > 10000`（超过 10kg）时，额外叠加 `1000` 分到 `surchargeCents`（与偏远附加费可同时叠加），并在返回字典中新增布尔字段 `\"heavy\"`（超重为 `true`，其余合法或非法情况为 `false`）。所有 `<= 10000g` 的历史计费保持完全不变。",
+      "new_cases": [
+        {
+          "id": "e1_heavy_local",
+          "args": [
+            10001,
+            "local",
+            false,
+            0
+          ],
+          "expected": {
+            "ok": true,
+            "error": "",
+            "baseCents": 3800,
+            "surchargeCents": 1000,
+            "insuranceCents": 0,
+            "totalCents": 4800,
+            "heavy": true
+          },
+          "check_mode": "subset"
+        },
+        {
+          "id": "e1_heavy_remote",
+          "args": [
+            12000,
+            "remote",
+            true,
+            60000
+          ],
+          "expected": {
+            "ok": true,
+            "error": "",
+            "baseCents": 10710,
+            "surchargeCents": 1600,
+            "insuranceCents": 200,
+            "totalCents": 12510,
+            "heavy": true
+          },
+          "check_mode": "subset"
+        },
+        {
+          "id": "e1_border_10kg",
+          "args": [
+            10000,
+            "regional",
+            false,
+            0
+          ],
+          "expected": {
+            "ok": true,
+            "error": "",
+            "baseCents": 5700,
+            "surchargeCents": 0,
+            "insuranceCents": 0,
+            "totalCents": 5700,
+            "heavy": false
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "title": "VIP 本地轻量免基础运费（<=2kg）",
+      "change_order": "新增会员权益：若 `vip == true` 且 `zone == \"local\"` 且 `weight_g <= 2000`，基础运费 `baseCents` 减免为 `0`（保价费仍正常计费）；其他区域或超过 2000g 的会员仍按原 9 折规则执行。",
+      "new_cases": [
+        {
+          "id": "e2_vip_local_free",
+          "args": [
+            2000,
+            "local",
+            true,
+            80000
+          ],
+          "expected": {
+            "ok": true,
+            "error": "",
+            "baseCents": 0,
+            "surchargeCents": 0,
+            "insuranceCents": 600,
+            "totalCents": 600,
+            "heavy": false
+          },
+          "check_mode": "subset"
+        },
+        {
+          "id": "e2_vip_local_2001g",
+          "args": [
+            2001,
+            "local",
+            true,
+            0
+          ],
+          "expected": {
+            "ok": true,
+            "error": "",
+            "baseCents": 1260,
+            "surchargeCents": 0,
+            "insuranceCents": 0,
+            "totalCents": 1260,
+            "heavy": false
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "title": "保价费上限封顶 5000 分",
+      "change_order": "新增保价封顶规则：`insuranceCents` 最高不超过 `5000` 分（若按 2% 计算结果 `> 5000`，则截断为 `5000`）；`<= 5000` 分的历史保价计算不受影响。",
+      "new_cases": [
+        {
+          "id": "e3_ins_capped",
+          "args": [
+            1000,
+            "regional",
+            false,
+            500000
+          ],
+          "expected": {
+            "ok": true,
+            "error": "",
+            "baseCents": 1200,
+            "surchargeCents": 0,
+            "insuranceCents": 5000,
+            "totalCents": 6200,
+            "heavy": false
+          },
+          "check_mode": "subset"
+        },
+        {
+          "id": "e3_ins_uncapped",
+          "args": [
+            1000,
+            "regional",
+            false,
+            300000
+          ],
+          "expected": {
+            "ok": true,
+            "error": "",
+            "baseCents": 1200,
+            "surchargeCents": 0,
+            "insuranceCents": 5000,
+            "totalCents": 6200,
+            "heavy": false
+          },
+          "check_mode": "subset"
+        }
+      ]
+    }
+  ]
+}

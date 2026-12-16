@@ -1,0 +1,228 @@
+{
+  "task_id": "tier_a_02_escrow_state_machine",
+  "title": "幂等资金托管状态机（含去重、资金守恒与 10 轮风控演进）",
+  "tier": "tier_a",
+  "entry_fn_en": "process_escrow",
+  "entry_fn_zh": "处理托管",
+  "param_spec": [
+    {
+      "name_en": "events",
+      "name_zh": "事件列表",
+      "type_infal": "List<List<i64>>",
+      "type_zh": "列表<列表<整数>>",
+      "type_py": "list[list[int]]"
+    },
+    {
+      "name_en": "mode",
+      "name_zh": "模式",
+      "type_infal": "i64",
+      "type_zh": "整数",
+      "type_py": "int"
+    }
+  ],
+  "return_type_infal": "Map<str, any>",
+  "return_type_zh": "字典",
+  "return_type_py": "dict[str, object]",
+  "specification_zh": "实现确定性资金托管事件处理器，接收事件列表 `events`（每项为 `[event_id, kind, amount]`）与 `mode`：\n1. 事件幂等去重：相同 `event_id` 仅处理首次出现，重复事件忽略并累加 `duplicates`。\n2. 基础事件类型：`1=DEPOSIT`（可用余额增加 `amount`）、`2=HOLD`（从可用余额冻结 `amount` 至 `held`）、`3=RELEASE`（从 `held` 释放 `amount` 至 `released`）、`4=REFUND`（从 `held` 退回 `amount` 至可用余额）。\n3. 任意基础事件若 `amount <= 0` 或余额/冻结额不足，拒绝执行、不改变余额并累加 `rejected`（但该 `event_id` 仍视为已处理，防重放）。\n4. 返回 `{\"available\", \"held\", \"released\", \"applied\", \"duplicates\", \"rejected\"}`。",
+  "specification_en": "Implement a deterministic escrow event processor taking `events` (`[event_id, kind, amount]`) and `mode`:\n1. Idempotent deduplication by `event_id`: duplicate IDs are ignored and increment `duplicates`.\n2. Base kinds: `1=DEPOSIT`, `2=HOLD`, `3=RELEASE`, `4=REFUND`.\n3. Reject non-positive `amount` or insufficient funds without mutating balances (`rejected += 1`).\n4. Return `{\"available\", \"held\", \"released\", \"applied\", \"duplicates\", \"rejected\"}`.",
+  "visible_examples": [
+    {
+      "id": "vis_flow",
+      "args": [
+        [
+          [
+            1,
+            1,
+            100
+          ],
+          [
+            2,
+            2,
+            60
+          ],
+          [
+            3,
+            3,
+            40
+          ],
+          [
+            4,
+            4,
+            20
+          ]
+        ],
+        0
+      ],
+      "expected": {
+        "available": 60,
+        "held": 0,
+        "released": 40,
+        "applied": 4,
+        "duplicates": 0,
+        "rejected": 0
+      },
+      "check_mode": "subset"
+    }
+  ],
+  "hidden_cases": [
+    {
+      "id": "h_dup",
+      "args": [
+        [
+          [
+            1,
+            1,
+            100
+          ],
+          [
+            1,
+            1,
+            100
+          ],
+          [
+            2,
+            2,
+            50
+          ],
+          [
+            2,
+            2,
+            50
+          ]
+        ],
+        0
+      ],
+      "expected": {
+        "available": 50,
+        "held": 50,
+        "released": 0,
+        "applied": 2,
+        "duplicates": 2,
+        "rejected": 0
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_over_hold",
+      "args": [
+        [
+          [
+            1,
+            1,
+            50
+          ],
+          [
+            2,
+            2,
+            80
+          ],
+          [
+            3,
+            3,
+            10
+          ]
+        ],
+        0
+      ],
+      "expected": {
+        "available": 50,
+        "held": 0,
+        "released": 0,
+        "applied": 1,
+        "duplicates": 0,
+        "rejected": 2
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_bad_amt",
+      "args": [
+        [
+          [
+            1,
+            1,
+            0
+          ],
+          [
+            2,
+            1,
+            -10
+          ],
+          [
+            3,
+            1,
+            30
+          ]
+        ],
+        0
+      ],
+      "expected": {
+        "available": 30,
+        "held": 0,
+        "released": 0,
+        "applied": 1,
+        "duplicates": 0,
+        "rejected": 2
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_empty",
+      "args": [
+        [],
+        0
+      ],
+      "expected": {
+        "available": 0,
+        "held": 0,
+        "released": 0,
+        "applied": 0,
+        "duplicates": 0,
+        "rejected": 0
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_refund_reuse",
+      "args": [
+        [
+          [
+            1,
+            1,
+            100
+          ],
+          [
+            2,
+            2,
+            100
+          ],
+          [
+            3,
+            4,
+            70
+          ],
+          [
+            4,
+            2,
+            50
+          ],
+          [
+            5,
+            3,
+            80
+          ]
+        ],
+        0
+      ],
+      "expected": {
+        "available": 20,
+        "held": 0,
+        "released": 80,
+        "applied": 5,
+        "duplicates": 0,
+        "rejected": 0
+      },
+      "check_mode": "subset"
+    }
+  ]
+}

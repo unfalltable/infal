@@ -1,0 +1,229 @@
+{
+  "task_id": "tier_b_04_tiered_shipping_contract",
+  "title": "阶梯运费、偏远附加费与保价精确计费引擎（3 轮规则演进）",
+  "tier": "tier_b",
+  "requires_io": false,
+  "entry_fn_en": "calc_shipping_quote",
+  "entry_fn_zh": "计算运费报价",
+  "param_spec": [
+    {
+      "name_en": "weight_g",
+      "name_zh": "重量克",
+      "type_infal": "i64",
+      "type_zh": "整数",
+      "type_py": "int"
+    },
+    {
+      "name_en": "zone",
+      "name_zh": "区域",
+      "type_infal": "str",
+      "type_zh": "文本",
+      "type_py": "str"
+    },
+    {
+      "name_en": "vip",
+      "name_zh": "会员",
+      "type_infal": "bool",
+      "type_zh": "布尔",
+      "type_py": "bool"
+    },
+    {
+      "name_en": "declared_cents",
+      "name_zh": "声明价值分",
+      "type_infal": "i64",
+      "type_zh": "整数",
+      "type_py": "int"
+    }
+  ],
+  "return_type_infal": "Map<str, any>",
+  "return_type_zh": "字典",
+  "return_type_py": "dict[str, object]",
+  "specification_zh": "实现精确整数分（cents）阶梯运费报价函数，严禁浮点舍入误差：\n1. 入参校验：若 `weight_g <= 0` 或 `declared_cents < 0` 或 `zone` 不在 `{\"local\", \"regional\", \"remote\"}` 中，返回 `{\"ok\": false, \"error\": \"INVALID_INPUT\", \"baseCents\": 0, \"surchargeCents\": 0, \"insuranceCents\": 0, \"totalCents\": 0}`。\n2. 计费公斤数：`kg = ceil(weight_g / 1000)`，整数公式为 `(weight_g + 999) 整除 1000`。\n3. 首重（1kg）与续重（每增加 1kg）：\n   - `\"local\"`: 首重 `800` 分，续重 `300` 分/kg；\n   - `\"regional\"`: 首重 `1200` 分，续重 `500` 分/kg；\n   - `\"remote\"`: 首重 `2000` 分，续重 `900` 分/kg。\n4. 会员折扣：若 `vip == true`，`baseCents` 享 9 折（向下取整，即 `baseCents = baseCents - (baseCents 整除 10)`）；**附加费与保价不打折**。\n5. 偏远附加费：若 `zone == \"remote\"` 且 `weight_g > 3000`，`surchargeCents = 600`，否则 `0`。\n6. 保价费：若 `declared_cents > 50000`，对超出 `50000` 分的部分按 2% 向上取整计费：`((declared_cents - 50000) * 2 + 99) 整除 100`，否则 `0`。\n7. 返回 `{\"ok\": true, \"error\": \"\", \"baseCents\", \"surchargeCents\", \"insuranceCents\", \"totalCents\"}`，其中 `totalCents = baseCents + surchargeCents + insuranceCents`。",
+  "specification_en": "Compute an exact integer-cent shipping quote (`weight_g`, `zone`, `vip`, `declared_cents`):\n1. Reject `weight_g <= 0`, `declared_cents < 0`, or invalid `zone` (`local`|`regional`|`remote`) with `ok=false, error=\"INVALID_INPUT\"` and 0 cents.\n2. Billable kg = `(weight_g + 999) // 1000`. Rates: local (800/300), regional (1200/500), remote (2000/900).\n3. VIP gets 10% off `baseCents` only (`baseCents -= baseCents // 10`).\n4. Remote surcharge = 600 if `zone == \"remote\" && weight_g > 3000`, else 0.\n5. Insurance = `((declared_cents - 50000) * 2 + 99) // 100` if `declared_cents > 50000`, else 0.",
+  "visible_examples": [
+    {
+      "id": "vis_local_1500",
+      "args": [
+        1500,
+        "local",
+        false,
+        10000
+      ],
+      "expected": {
+        "ok": true,
+        "error": "",
+        "baseCents": 1100,
+        "surchargeCents": 0,
+        "insuranceCents": 0,
+        "totalCents": 1100
+      },
+      "check_mode": "subset",
+      "description": "本地 1.5kg 按 2kg 计费，无保价"
+    },
+    {
+      "id": "vis_remote_vip",
+      "args": [
+        4000,
+        "remote",
+        true,
+        60000
+      ],
+      "expected": {
+        "ok": true,
+        "error": "",
+        "baseCents": 4230,
+        "surchargeCents": 600,
+        "insuranceCents": 200,
+        "totalCents": 5030
+      },
+      "check_mode": "subset",
+      "description": "偏远 4kg VIP 折扣不折附加费与保价"
+    }
+  ],
+  "hidden_cases": [
+    {
+      "id": "h_invalid_weight",
+      "args": [
+        0,
+        "local",
+        false,
+        0
+      ],
+      "expected": {
+        "ok": false,
+        "error": "INVALID_INPUT",
+        "baseCents": 0,
+        "surchargeCents": 0,
+        "insuranceCents": 0,
+        "totalCents": 0
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_invalid_zone",
+      "args": [
+        1000,
+        "overseas",
+        false,
+        0
+      ],
+      "expected": {
+        "ok": false,
+        "error": "INVALID_INPUT",
+        "baseCents": 0,
+        "surchargeCents": 0,
+        "insuranceCents": 0,
+        "totalCents": 0
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_invalid_declared",
+      "args": [
+        1000,
+        "local",
+        false,
+        -1
+      ],
+      "expected": {
+        "ok": false,
+        "error": "INVALID_INPUT",
+        "baseCents": 0,
+        "surchargeCents": 0,
+        "insuranceCents": 0,
+        "totalCents": 0
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_exact_1kg_local",
+      "args": [
+        1000,
+        "local",
+        false,
+        50000
+      ],
+      "expected": {
+        "ok": true,
+        "error": "",
+        "baseCents": 800,
+        "surchargeCents": 0,
+        "insuranceCents": 0,
+        "totalCents": 800
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_exact_3kg_remote_no_sur",
+      "args": [
+        3000,
+        "remote",
+        false,
+        50001
+      ],
+      "expected": {
+        "ok": true,
+        "error": "",
+        "baseCents": 3800,
+        "surchargeCents": 0,
+        "insuranceCents": 1,
+        "totalCents": 3801
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_3001g_remote_sur",
+      "args": [
+        3001,
+        "remote",
+        false,
+        50050
+      ],
+      "expected": {
+        "ok": true,
+        "error": "",
+        "baseCents": 4700,
+        "surchargeCents": 600,
+        "insuranceCents": 1,
+        "totalCents": 5301
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_regional_vip_5200g",
+      "args": [
+        5200,
+        "regional",
+        true,
+        125000
+      ],
+      "expected": {
+        "ok": true,
+        "error": "",
+        "baseCents": 3330,
+        "surchargeCents": 0,
+        "insuranceCents": 1500,
+        "totalCents": 4830
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_remote_vip_2500g",
+      "args": [
+        2500,
+        "remote",
+        true,
+        0
+      ],
+      "expected": {
+        "ok": true,
+        "error": "",
+        "baseCents": 3420,
+        "surchargeCents": 0,
+        "insuranceCents": 0,
+        "totalCents": 3420
+      },
+      "check_mode": "subset"
+    }
+  ]
+}

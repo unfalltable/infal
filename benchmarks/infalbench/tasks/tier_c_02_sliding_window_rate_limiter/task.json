@@ -1,0 +1,204 @@
+{
+  "task_id": "tier_c_02_sliding_window_rate_limiter",
+  "title": "多租户滑动窗口限流网关（精确窗口过期、隔离配额与 3 轮演进）",
+  "tier": "tier_c",
+  "requires_io": false,
+  "entry_fn_en": "evaluate_rate_limits",
+  "entry_fn_zh": "评估限流网关",
+  "param_spec": [
+    {
+      "name_en": "quotas",
+      "name_zh": "租户配额",
+      "type_infal": "Map<str, i64>",
+      "type_zh": "字典<文本, 整数>",
+      "type_py": "dict[str, int]"
+    },
+    {
+      "name_en": "window_ms",
+      "name_zh": "窗口毫秒",
+      "type_infal": "i64",
+      "type_zh": "整数",
+      "type_py": "int"
+    },
+    {
+      "name_en": "requests",
+      "name_zh": "请求列表",
+      "type_infal": "List<Map<str, any>>",
+      "type_zh": "列表<字典>",
+      "type_py": "list[dict[str, object]]"
+    }
+  ],
+  "return_type_infal": "Map<str, any>",
+  "return_type_zh": "字典",
+  "return_type_py": "dict[str, object]",
+  "specification_zh": "实现多租户精确滑动窗口限流网关：\n1. 若 `window_ms <= 0`，直接返回 `{\"ok\": false, \"error\": \"BAD_WINDOW\"}`。\n2. 按输入顺序逐条处理 `requests`（每条含 `req_id`, `tenant`, `ts`, `cost`）：\n   - 若 `tenant` 不在 `quotas` 中：`rejectedCount += 1`，决策为 `\"UNKNOWN_TENANT\"`；\n   - 若 `cost <= 0`：`rejectedCount += 1`，决策为 `\"BAD_COST\"`；\n   - 计算该租户在滑动窗口 `(ts - window_ms, ts]` 内（即所有已放行且满足 `prev_ts > ts - window_ms` 的历史请求）累计消耗 `used`；\n   - 若 `used + cost <= quotas[tenant]`：放行，记 `(ts, cost)` 进入窗口，`allowedCount += 1`，`allowedCost += cost`，决策 `\"ALLOW\"`；\n   - 否则拒流：`deniedCount += 1`，决策 `\"RATE_LIMITED\"`（**被拒流请求不占用窗口额度**）。\n3. 返回 `{\"ok\": true, \"allowedCount\", \"deniedCount\", \"rejectedCount\", \"allowedCost\", \"decisions\"}`。",
+  "specification_en": "Evaluate multi-tenant sliding-window rate limits over `(ts - window_ms, ts]` (strictly `prev_ts > ts - window_ms`). Reject `window_ms <= 0` with `BAD_WINDOW`, unknown tenants with `UNKNOWN_TENANT`, non-positive cost with `BAD_COST`, and over-quota requests with `RATE_LIMITED` without consuming quota.",
+  "visible_examples": [
+    {
+      "id": "vis_slide",
+      "args": [
+        {
+          "t1": 10
+        },
+        1000,
+        [
+          {
+            "req_id": "r1",
+            "tenant": "t1",
+            "ts": 100,
+            "cost": 6
+          },
+          {
+            "req_id": "r2",
+            "tenant": "t1",
+            "ts": 500,
+            "cost": 5
+          },
+          {
+            "req_id": "r3",
+            "tenant": "t1",
+            "ts": 1100,
+            "cost": 5
+          }
+        ]
+      ],
+      "expected": {
+        "ok": true,
+        "allowedCount": 2,
+        "deniedCount": 1,
+        "rejectedCount": 0,
+        "allowedCost": 11,
+        "decisions": [
+          "ALLOW",
+          "RATE_LIMITED",
+          "ALLOW"
+        ]
+      },
+      "check_mode": "subset",
+      "description": "窗口超限拒流并在 1000ms 后滑出过期请求"
+    }
+  ],
+  "hidden_cases": [
+    {
+      "id": "h_bad_window",
+      "args": [
+        {
+          "t1": 10
+        },
+        0,
+        []
+      ],
+      "expected": {
+        "ok": false,
+        "error": "BAD_WINDOW"
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_exact_boundary_eviction",
+      "args": [
+        {
+          "t1": 10
+        },
+        100,
+        [
+          {
+            "req_id": "a",
+            "tenant": "t1",
+            "ts": 100,
+            "cost": 10
+          },
+          {
+            "req_id": "b",
+            "tenant": "t1",
+            "ts": 199,
+            "cost": 1
+          },
+          {
+            "req_id": "c",
+            "tenant": "t1",
+            "ts": 200,
+            "cost": 10
+          }
+        ]
+      ],
+      "expected": {
+        "ok": true,
+        "allowedCount": 2,
+        "deniedCount": 1,
+        "rejectedCount": 0,
+        "allowedCost": 20,
+        "decisions": [
+          "ALLOW",
+          "RATE_LIMITED",
+          "ALLOW"
+        ]
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_multi_tenant_and_errors",
+      "args": [
+        {
+          "a": 5,
+          "b": 8
+        },
+        500,
+        [
+          {
+            "req_id": "1",
+            "tenant": "ghost",
+            "ts": 10,
+            "cost": 1
+          },
+          {
+            "req_id": "2",
+            "tenant": "a",
+            "ts": 10,
+            "cost": 0
+          },
+          {
+            "req_id": "3",
+            "tenant": "a",
+            "ts": 10,
+            "cost": 3
+          },
+          {
+            "req_id": "4",
+            "tenant": "b",
+            "ts": 20,
+            "cost": 8
+          },
+          {
+            "req_id": "5",
+            "tenant": "a",
+            "ts": 30,
+            "cost": 3
+          },
+          {
+            "req_id": "6",
+            "tenant": "a",
+            "ts": 40,
+            "cost": 2
+          }
+        ]
+      ],
+      "expected": {
+        "ok": true,
+        "allowedCount": 3,
+        "deniedCount": 1,
+        "rejectedCount": 2,
+        "allowedCost": 13,
+        "decisions": [
+          "UNKNOWN_TENANT",
+          "BAD_COST",
+          "ALLOW",
+          "ALLOW",
+          "RATE_LIMITED",
+          "ALLOW"
+        ]
+      },
+      "check_mode": "subset"
+    }
+  ]
+}

@@ -1,0 +1,377 @@
+{
+  "steps": [
+    {
+      "step": 1,
+      "title": "增加已满足订单数 fulfilledCount",
+      "change_order": "成功返回对象中新增整数字段 `fulfilledCount`（分配量 > 0 的订单数）。",
+      "new_cases": [
+        {
+          "id": "e1_a",
+          "args": [
+            10,
+            [
+              4,
+              7,
+              5,
+              1
+            ],
+            0
+          ],
+          "expected": {
+            "ok": true,
+            "fulfilledCount": 3
+          },
+          "check_mode": "subset"
+        },
+        {
+          "id": "e1_b",
+          "args": [
+            0,
+            [
+              1,
+              2
+            ],
+            0
+          ],
+          "expected": {
+            "ok": true,
+            "fulfilledCount": 0
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "title": "增加跳过订单数 skippedCount",
+      "change_order": "成功返回对象中新增整数字段 `skippedCount`（分配量 == 0 的订单数）。",
+      "new_cases": [
+        {
+          "id": "e2_a",
+          "args": [
+            10,
+            [
+              4,
+              7,
+              5,
+              1
+            ],
+            0
+          ],
+          "expected": {
+            "ok": true,
+            "skippedCount": 1
+          },
+          "check_mode": "subset"
+        },
+        {
+          "id": "e2_b",
+          "args": [
+            12,
+            [
+              3,
+              4,
+              5
+            ],
+            0
+          ],
+          "expected": {
+            "ok": true,
+            "skippedCount": 0
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "title": "增加总分配量 totalAllocated",
+      "change_order": "成功返回对象中新增整数字段 `totalAllocated`（`allocated` 之和，满足 `totalAllocated + remaining == stock`）。",
+      "new_cases": [
+        {
+          "id": "e3_a",
+          "args": [
+            10,
+            [
+              4,
+              7,
+              5
+            ],
+            0
+          ],
+          "expected": {
+            "ok": true,
+            "totalAllocated": 9,
+            "remaining": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 4,
+      "title": "新增安全保留库存策略 policy_code=1",
+      "change_order": "支持 `policy_code == 1`：必须保留至少 10 件安全库存（分配后 `remaining` 不得低于 10；若初始库存 `< 10`，全部订单分配 0）。",
+      "new_cases": [
+        {
+          "id": "e4_a",
+          "args": [
+            25,
+            [
+              10,
+              8,
+              5
+            ],
+            1
+          ],
+          "expected": {
+            "ok": true,
+            "allocated": [
+              10,
+              0,
+              5
+            ],
+            "remaining": 10
+          },
+          "check_mode": "subset"
+        },
+        {
+          "id": "e4_b",
+          "args": [
+            9,
+            [
+              3,
+              2
+            ],
+            1
+          ],
+          "expected": {
+            "ok": true,
+            "allocated": [
+              0,
+              0
+            ],
+            "remaining": 9
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 5,
+      "title": "新增部分履约策略 policy_code=2",
+      "change_order": "支持 `policy_code == 2`：当 `0 < remaining < q` 时，不再跳过，而是部分分配剩余全部 `remaining`。",
+      "new_cases": [
+        {
+          "id": "e5_a",
+          "args": [
+            10,
+            [
+              4,
+              9,
+              2
+            ],
+            2
+          ],
+          "expected": {
+            "ok": true,
+            "allocated": [
+              4,
+              6,
+              0
+            ],
+            "remaining": 0,
+            "fulfilledCount": 2,
+            "skippedCount": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 6,
+      "title": "新增单笔限额策略 policy_code=3",
+      "change_order": "支持 `policy_code == 3`：每笔订单最多分配 `min(q, 50)`，库存不足该目标量则跳过（仍须校验原始 `q > 0`）。",
+      "new_cases": [
+        {
+          "id": "e6_a",
+          "args": [
+            90,
+            [
+              80,
+              60,
+              30
+            ],
+            3
+          ],
+          "expected": {
+            "ok": true,
+            "allocated": [
+              50,
+              0,
+              30
+            ],
+            "remaining": 10,
+            "totalAllocated": 80
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 7,
+      "title": "新增全量批次原子策略 policy_code=4",
+      "change_order": "支持 `policy_code == 4`：若所有订单总需求 `> stock`，整批拒绝并返回 `{\"ok\": false, \"error\": \"INSUFFICIENT_BATCH\", \"allocated\": [], \"remaining\": stock}`；否则全部满足。",
+      "new_cases": [
+        {
+          "id": "e7_fail",
+          "args": [
+            10,
+            [
+              4,
+              7
+            ],
+            4
+          ],
+          "expected": {
+            "ok": false,
+            "error": "INSUFFICIENT_BATCH",
+            "allocated": [],
+            "remaining": 10
+          },
+          "check_mode": "subset"
+        },
+        {
+          "id": "e7_ok",
+          "args": [
+            11,
+            [
+              4,
+              7
+            ],
+            4
+          ],
+          "expected": {
+            "ok": true,
+            "allocated": [
+              4,
+              7
+            ],
+            "remaining": 0
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 8,
+      "title": "拒绝非法策略码 BAD_POLICY",
+      "change_order": "若 `policy_code` 不在受支持范围内（如 `< 0` 或未知高位策略码），返回 `{\"ok\": false, \"error\": \"BAD_POLICY\", \"allocated\": [], \"remaining\": stock}`（校验优先级在 `BAD_STOCK` 与 `BAD_QTY` 之后）。",
+      "new_cases": [
+        {
+          "id": "e8_neg",
+          "args": [
+            10,
+            [
+              3
+            ],
+            -1
+          ],
+          "expected": {
+            "ok": false,
+            "error": "BAD_POLICY",
+            "allocated": [],
+            "remaining": 10
+          },
+          "check_mode": "subset"
+        },
+        {
+          "id": "e8_hi",
+          "args": [
+            10,
+            [
+              3
+            ],
+            99
+          ],
+          "expected": {
+            "ok": false,
+            "error": "BAD_POLICY",
+            "allocated": [],
+            "remaining": 10
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 9,
+      "title": "增加库存利用率 utilizationPct",
+      "change_order": "成功返回对象中新增整数字段 `utilizationPct`：当 `stock == 0` 时为 `0`，否则为 `(totalAllocated * 100) / stock` 向下取整整数。",
+      "new_cases": [
+        {
+          "id": "e9_a",
+          "args": [
+            20,
+            [
+              5,
+              10
+            ],
+            0
+          ],
+          "expected": {
+            "ok": true,
+            "utilizationPct": 75
+          },
+          "check_mode": "subset"
+        },
+        {
+          "id": "e9_zero",
+          "args": [
+            0,
+            [
+              5
+            ],
+            0
+          ],
+          "expected": {
+            "ok": true,
+            "utilizationPct": 0
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 10,
+      "title": "新增逆序优先策略 policy_code=5",
+      "change_order": "支持 `policy_code == 5`：按订单列表从后往前的逆序执行贪心分配，但返回的 `allocated` 数组仍须保持原始订单下标顺序。",
+      "new_cases": [
+        {
+          "id": "e10_a",
+          "args": [
+            10,
+            [
+              6,
+              5,
+              5
+            ],
+            5
+          ],
+          "expected": {
+            "ok": true,
+            "allocated": [
+              0,
+              5,
+              5
+            ],
+            "remaining": 0,
+            "fulfilledCount": 2,
+            "utilizationPct": 100
+          },
+          "check_mode": "subset"
+        }
+      ]
+    }
+  ]
+}

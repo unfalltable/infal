@@ -1,0 +1,168 @@
+{
+  "steps": [
+    {
+      "step": 1,
+      "title": "单租户时钟回拨保护 CLOCK_SKEW",
+      "change_order": "为每个租户记录最近一次有效请求的 `last_ts`；若新请求满足 `ts < last_ts[tenant]`，拒绝该请求、`rejectedCount += 1`、决策为 `\"CLOCK_SKEW\"` 且不更新 `last_ts`（相同时间戳 `ts == last_ts` 允许）。",
+      "new_cases": [
+        {
+          "id": "e1_clock_skew",
+          "args": [
+            {
+              "t1": 10
+            },
+            1000,
+            [
+              {
+                "req_id": "1",
+                "tenant": "t1",
+                "ts": 500,
+                "cost": 4
+              },
+              {
+                "req_id": "2",
+                "tenant": "t1",
+                "ts": 499,
+                "cost": 1
+              },
+              {
+                "req_id": "3",
+                "tenant": "t1",
+                "ts": 500,
+                "cost": 6
+              }
+            ]
+          ],
+          "expected": {
+            "ok": true,
+            "allowedCount": 2,
+            "deniedCount": 0,
+            "rejectedCount": 1,
+            "allowedCost": 10,
+            "decisions": [
+              "ALLOW",
+              "CLOCK_SKEW",
+              "ALLOW"
+            ]
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "title": "关键请求 150% 突发配额 ALLOW_BURST",
+      "change_order": "请求字典可能包含可选字段 `priority`（缺省按 `\"normal\"` 处理）。当普通配额不足，但 `priority == \"critical\"` 且 `used + cost <= quotas[tenant] + (quotas[tenant] 整除 2)` 时，允许突发放行，决策为 `\"ALLOW_BURST\"`，正常计入 `allowedCount`、`allowedCost` 并占用窗口额度。",
+      "new_cases": [
+        {
+          "id": "e2_critical_burst",
+          "args": [
+            {
+              "t1": 10
+            },
+            1000,
+            [
+              {
+                "req_id": "1",
+                "tenant": "t1",
+                "ts": 100,
+                "cost": 8,
+                "priority": "normal"
+              },
+              {
+                "req_id": "2",
+                "tenant": "t1",
+                "ts": 200,
+                "cost": 6,
+                "priority": "critical"
+              },
+              {
+                "req_id": "3",
+                "tenant": "t1",
+                "ts": 250,
+                "cost": 2,
+                "priority": "critical"
+              },
+              {
+                "req_id": "4",
+                "tenant": "t1",
+                "ts": 300,
+                "cost": 1,
+                "priority": "normal"
+              }
+            ]
+          ],
+          "expected": {
+            "ok": true,
+            "allowedCount": 2,
+            "deniedCount": 2,
+            "rejectedCount": 0,
+            "allowedCost": 14,
+            "decisions": [
+              "ALLOW",
+              "ALLOW_BURST",
+              "RATE_LIMITED",
+              "RATE_LIMITED"
+            ]
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "title": "按租户汇总已放行消耗 tenantAllowedCost",
+      "change_order": "在成功返回字典中新增 `\"tenantAllowedCost\"`（`Map<str, i64>`），记录每个至少有 1 次放行（含 `ALLOW` 与 `ALLOW_BURST`）的租户累计放行成本。",
+      "new_cases": [
+        {
+          "id": "e3_tenant_summary",
+          "args": [
+            {
+              "a": 10,
+              "b": 10
+            },
+            1000,
+            [
+              {
+                "req_id": "1",
+                "tenant": "a",
+                "ts": 10,
+                "cost": 7
+              },
+              {
+                "req_id": "2",
+                "tenant": "b",
+                "ts": 10,
+                "cost": 10
+              },
+              {
+                "req_id": "3",
+                "tenant": "a",
+                "ts": 20,
+                "cost": 5,
+                "priority": "critical"
+              }
+            ]
+          ],
+          "expected": {
+            "ok": true,
+            "allowedCount": 3,
+            "deniedCount": 0,
+            "rejectedCount": 0,
+            "allowedCost": 22,
+            "decisions": [
+              "ALLOW",
+              "ALLOW",
+              "ALLOW_BURST"
+            ],
+            "tenantAllowedCost": {
+              "a": 12,
+              "b": 10
+            }
+          },
+          "check_mode": "subset"
+        }
+      ]
+    }
+  ]
+}

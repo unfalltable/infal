@@ -1,0 +1,306 @@
+{
+  "steps": [
+    {
+      "step": 1,
+      "title": "增加挂起记录数 pendingCount",
+      "change_order": "返回新增 `pendingCount`（合法且 `status == \"pending\"` 的数量）。",
+      "new_cases": [
+        {
+          "id": "e1",
+          "args": [
+            [
+              {
+                "id": "P1",
+                "phone": "13811112222",
+                "email": "a@b.com",
+                "amount_cents": 100,
+                "status": "pending"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "pendingCount": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "title": "增加挂起总金额 pendingCents",
+      "change_order": "返回新增 `pendingCents`（合法 `pending` 记录金额之和）。",
+      "new_cases": [
+        {
+          "id": "e2",
+          "args": [
+            [
+              {
+                "id": "P1",
+                "phone": "13811112222",
+                "email": "a@b.com",
+                "amount_cents": 350,
+                "status": "pending"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "pendingCents": 350
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "title": "增加大额交易数 highValueCount",
+      "change_order": "返回新增 `highValueCount`（合法且 `amount_cents >= 100000` 的记录数）。",
+      "new_cases": [
+        {
+          "id": "e3",
+          "args": [
+            [
+              {
+                "id": "H1",
+                "phone": "13811112222",
+                "email": "a@b.com",
+                "amount_cents": 100000,
+                "status": "settled"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "highValueCount": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 4,
+      "title": "按记录 id 幂等去重 duplicateCount",
+      "change_order": "相同 `id` 仅首次生效，后续重复记录忽略并计入新增字段 `duplicateCount`。",
+      "new_cases": [
+        {
+          "id": "e4",
+          "args": [
+            [
+              {
+                "id": "D1",
+                "phone": "13811112222",
+                "email": "a@b.com",
+                "amount_cents": 500,
+                "status": "settled"
+              },
+              {
+                "id": "D1",
+                "phone": "13811112222",
+                "email": "a@b.com",
+                "amount_cents": 500,
+                "status": "settled"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "settledCount": 1,
+            "settledCents": 500,
+            "duplicateCount": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 5,
+      "title": "增加总有效金额 totalValidCents",
+      "change_order": "返回新增 `totalValidCents`（全部未拒绝、未重复记录的金额之和）。",
+      "new_cases": [
+        {
+          "id": "e5",
+          "args": [
+            [
+              {
+                "id": "V1",
+                "phone": "13811112222",
+                "email": "a@b.com",
+                "amount_cents": 500,
+                "status": "settled"
+              },
+              {
+                "id": "V2",
+                "phone": "13811113333",
+                "email": "b@b.com",
+                "amount_cents": 200,
+                "status": "pending"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "totalValidCents": 700
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 6,
+      "title": "增加退款状态 refundedCount 与 refundedCents",
+      "change_order": "统计合法 `status == \"refunded\"` 的笔数 `refundedCount` 与金额 `refundedCents`。",
+      "new_cases": [
+        {
+          "id": "e6",
+          "args": [
+            [
+              {
+                "id": "RF1",
+                "phone": "13811112222",
+                "email": "a@b.com",
+                "amount_cents": 400,
+                "status": "refunded"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "refundedCount": 1,
+            "refundedCents": 400
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 7,
+      "title": "增加单笔最大金额 maxAmountCents",
+      "change_order": "返回新增 `maxAmountCents`（合法记录中的最大 `amount_cents`，无合法记录为 0）。",
+      "new_cases": [
+        {
+          "id": "e7",
+          "args": [
+            [
+              {
+                "id": "M1",
+                "phone": "13811112222",
+                "email": "a@b.com",
+                "amount_cents": 120,
+                "status": "settled"
+              },
+              {
+                "id": "M2",
+                "phone": "13811113333",
+                "email": "b@b.com",
+                "amount_cents": 980,
+                "status": "pending"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "maxAmountCents": 980
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 8,
+      "title": "mode=1 仅输出 settled 记录至 maskedEntries",
+      "change_order": "当 `mode == 1` 时，`maskedEntries` 仅保留 `status == \"settled\"` 的脱敏条目（计数仍全量统计）。",
+      "new_cases": [
+        {
+          "id": "e8",
+          "args": [
+            [
+              {
+                "id": "S1",
+                "phone": "13811112222",
+                "email": "a@b.com",
+                "amount_cents": 100,
+                "status": "settled"
+              },
+              {
+                "id": "P2",
+                "phone": "13811113333",
+                "email": "b@b.com",
+                "amount_cents": 200,
+                "status": "pending"
+              }
+            ],
+            1
+          ],
+          "expected": {
+            "settledCount": 1,
+            "pendingCount": 1,
+            "maskedEntries": [
+              {
+                "id": "S1",
+                "phone": "138****2222",
+                "email": "***@b.com",
+                "amount_cents": 100,
+                "status": "settled"
+              }
+            ]
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 9,
+      "title": "增加风险等级 riskLevel",
+      "change_order": "返回新增 `riskLevel`：若 `rejectedCount >= 2 || highValueCount >= 2` 为 `\"HIGH\"`，否则若 `rejectedCount == 1 || highValueCount == 1` 为 `\"MEDIUM\"`，否则 `\"LOW\"`。",
+      "new_cases": [
+        {
+          "id": "e9",
+          "args": [
+            [
+              {
+                "id": "X1",
+                "phone": "13811112222",
+                "email": "a@b.com",
+                "amount_cents": 100000,
+                "status": "settled"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "riskLevel": "MEDIUM"
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 10,
+      "title": "增加脱敏条目数 maskedCount",
+      "change_order": "返回新增 `maskedCount = len(maskedEntries)`。",
+      "new_cases": [
+        {
+          "id": "e10",
+          "args": [
+            [
+              {
+                "id": "Z1",
+                "phone": "13811112222",
+                "email": "a@b.com",
+                "amount_cents": 500,
+                "status": "settled"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "maskedCount": 1,
+            "riskLevel": "LOW"
+          },
+          "check_mode": "subset"
+        }
+      ]
+    }
+  ]
+}

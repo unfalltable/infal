@@ -1,0 +1,216 @@
+{
+  "steps": [
+    {
+      "step": 1,
+      "title": "新增租约续期操作 renew",
+      "change_order": "新增 `op == \"renew\"`：未见 `key` 输出 `\"UNKNOWN_KEY\"`；已 `COMPLETED` 输出 `\"ALREADY_COMPLETED:\" + stored.result`；非 `PENDING` 输出 `\"INVALID_STATE\"`；若 `token != stored.token` 或租约已过期（`ts >= stored.lease_until`），`staleTokenCount += 1` 并输出 `\"STALE_TOKEN\"`；否则延长 `lease_until = ts + lease_ms` 并输出 `\"RENEWED\"`。",
+      "new_cases": [
+        {
+          "id": "e1_renew",
+          "args": [
+            [
+              {
+                "op": "claim",
+                "key": "r1",
+                "payload_hash": "h",
+                "token": 0,
+                "ts": 100,
+                "lease_ms": 50,
+                "result": ""
+              },
+              {
+                "op": "renew",
+                "key": "r1",
+                "payload_hash": "h",
+                "token": 1,
+                "ts": 140,
+                "lease_ms": 100,
+                "result": ""
+              },
+              {
+                "op": "claim",
+                "key": "r1",
+                "payload_hash": "h",
+                "token": 0,
+                "ts": 200,
+                "lease_ms": 50,
+                "result": ""
+              },
+              {
+                "op": "renew",
+                "key": "r1",
+                "payload_hash": "h",
+                "token": 1,
+                "ts": 240,
+                "lease_ms": 50,
+                "result": ""
+              }
+            ]
+          ],
+          "expected": {
+            "outcomes": [
+              "CLAIMED:1",
+              "RENEWED",
+              "IN_FLIGHT",
+              "STALE_TOKEN"
+            ],
+            "completedCount": 0,
+            "pendingCount": 1,
+            "failedCount": 0,
+            "conflictCount": 0,
+            "staleTokenCount": 1
+          },
+          "check_mode": "exact"
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "title": "最大认领尝试次数封顶（token 上限 3）",
+      "change_order": "在 `claim` 尝试对租约超时或 `FAILED` 的任务执行接管/重试前，若当前 `stored.token >= 3`，禁止再次认领，将状态置为 `FAILED` 并输出 `\"MAX_RETRIES_EXCEEDED\"`（不递增 `token`）。",
+      "new_cases": [
+        {
+          "id": "e2_max_retries",
+          "args": [
+            [
+              {
+                "op": "claim",
+                "key": "m1",
+                "payload_hash": "h",
+                "token": 0,
+                "ts": 0,
+                "lease_ms": 10,
+                "result": ""
+              },
+              {
+                "op": "fail",
+                "key": "m1",
+                "payload_hash": "h",
+                "token": 1,
+                "ts": 5,
+                "lease_ms": 0,
+                "result": ""
+              },
+              {
+                "op": "claim",
+                "key": "m1",
+                "payload_hash": "h",
+                "token": 0,
+                "ts": 10,
+                "lease_ms": 10,
+                "result": ""
+              },
+              {
+                "op": "claim",
+                "key": "m1",
+                "payload_hash": "h",
+                "token": 0,
+                "ts": 20,
+                "lease_ms": 10,
+                "result": ""
+              },
+              {
+                "op": "claim",
+                "key": "m1",
+                "payload_hash": "h",
+                "token": 0,
+                "ts": 30,
+                "lease_ms": 10,
+                "result": ""
+              }
+            ]
+          ],
+          "expected": {
+            "outcomes": [
+              "CLAIMED:1",
+              "FAILED",
+              "RECLAIMED:2",
+              "RECLAIMED:3",
+              "MAX_RETRIES_EXCEEDED"
+            ],
+            "completedCount": 0,
+            "pendingCount": 0,
+            "failedCount": 1,
+            "conflictCount": 0,
+            "staleTokenCount": 0
+          },
+          "check_mode": "exact"
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "title": "新增只读状态审计操作 audit",
+      "change_order": "新增只读 `op == \"audit\"`：未见 `key` 输出 `\"UNKNOWN_KEY\"`，否则输出 `\"STATUS:\" + stored.status + \":\" + to_string(stored.token)`，不修改任何状态或计数器。",
+      "new_cases": [
+        {
+          "id": "e3_audit",
+          "args": [
+            [
+              {
+                "op": "audit",
+                "key": "x1",
+                "payload_hash": "h1",
+                "token": 0,
+                "ts": 0,
+                "lease_ms": 100,
+                "result": ""
+              },
+              {
+                "op": "claim",
+                "key": "x1",
+                "payload_hash": "h",
+                "token": 0,
+                "ts": 0,
+                "lease_ms": 50,
+                "result": ""
+              },
+              {
+                "op": "audit",
+                "key": "x1",
+                "payload_hash": "h1",
+                "token": 0,
+                "ts": 0,
+                "lease_ms": 100,
+                "result": ""
+              },
+              {
+                "op": "complete",
+                "key": "x1",
+                "payload_hash": "h",
+                "token": 1,
+                "ts": 10,
+                "lease_ms": 0,
+                "result": "DONE"
+              },
+              {
+                "op": "audit",
+                "key": "x1",
+                "payload_hash": "h1",
+                "token": 0,
+                "ts": 0,
+                "lease_ms": 100,
+                "result": ""
+              }
+            ]
+          ],
+          "expected": {
+            "outcomes": [
+              "UNKNOWN_KEY",
+              "CLAIMED:1",
+              "STATUS:PENDING:1",
+              "COMPLETED:DONE",
+              "STATUS:COMPLETED:1"
+            ],
+            "completedCount": 1,
+            "pendingCount": 0,
+            "failedCount": 0,
+            "conflictCount": 0,
+            "staleTokenCount": 0
+          },
+          "check_mode": "exact"
+        }
+      ]
+    }
+  ]
+}

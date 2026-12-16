@@ -1,0 +1,303 @@
+{
+  "steps": [
+    {
+      "step": 1,
+      "title": "增加净收款额 netSettledCents",
+      "change_order": "返回新增 `netSettledCents = totalPaidCents - totalFeeCents`。",
+      "new_cases": [
+        {
+          "id": "e1",
+          "args": [
+            [
+              {
+                "id": "1",
+                "expected_cents": 1000,
+                "paid_cents": 1000,
+                "fee_cents": 30,
+                "status": "paid"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "netSettledCents": 970
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "title": "增加有效单总数 validCount",
+      "change_order": "返回新增 `validCount = matchedCount + underpaidCount + overpaidCount`。",
+      "new_cases": [
+        {
+          "id": "e2",
+          "args": [
+            [
+              {
+                "id": "1",
+                "expected_cents": 1000,
+                "paid_cents": 1000,
+                "fee_cents": 10,
+                "status": "paid"
+              },
+              {
+                "id": "2",
+                "expected_cents": 500,
+                "paid_cents": 0,
+                "fee_cents": 0,
+                "status": "void"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "validCount": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "title": "增加应收总额 totalExpectedCents",
+      "change_order": "返回新增 `totalExpectedCents`（合法订单 `expected_cents` 之和）。",
+      "new_cases": [
+        {
+          "id": "e3",
+          "args": [
+            [
+              {
+                "id": "1",
+                "expected_cents": 1000,
+                "paid_cents": 900,
+                "fee_cents": 10,
+                "status": "paid"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "totalExpectedCents": 1000
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 4,
+      "title": "增加净差额 netVarianceCents",
+      "change_order": "返回新增 `netVarianceCents = excessCents - shortfallCents`。",
+      "new_cases": [
+        {
+          "id": "e4",
+          "args": [
+            [
+              {
+                "id": "1",
+                "expected_cents": 1000,
+                "paid_cents": 850,
+                "fee_cents": 10,
+                "status": "paid"
+              },
+              {
+                "id": "2",
+                "expected_cents": 1000,
+                "paid_cents": 1050,
+                "fee_cents": 10,
+                "status": "paid"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "netVarianceCents": -100
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 5,
+      "title": "增加最大少收额 maxShortfallCents",
+      "change_order": "返回新增 `maxShortfallCents`（单笔最大少收分，无少收为 0）。",
+      "new_cases": [
+        {
+          "id": "e5",
+          "args": [
+            [
+              {
+                "id": "1",
+                "expected_cents": 1000,
+                "paid_cents": 950,
+                "fee_cents": 10,
+                "status": "paid"
+              },
+              {
+                "id": "2",
+                "expected_cents": 1000,
+                "paid_cents": 700,
+                "fee_cents": 10,
+                "status": "paid"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "maxShortfallCents": 300
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 6,
+      "title": "增加高手续费订单数 highFeeCount",
+      "change_order": "返回新增 `highFeeCount`（合法订单中 `fee_cents * 100 > expected_cents * 5` 即费率 > 5% 的笔数）。",
+      "new_cases": [
+        {
+          "id": "e6",
+          "args": [
+            [
+              {
+                "id": "1",
+                "expected_cents": 1000,
+                "paid_cents": 1000,
+                "fee_cents": 60,
+                "status": "paid"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "highFeeCount": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 7,
+      "title": "mode=1 启用 5 分容差匹配",
+      "change_order": "当 `mode == 1` 时，`|paid_cents - expected_cents| <= 5` 归类为 `matchedCount`（不计入少收/多收）。",
+      "new_cases": [
+        {
+          "id": "e7",
+          "args": [
+            [
+              {
+                "id": "1",
+                "expected_cents": 1000,
+                "paid_cents": 996,
+                "fee_cents": 10,
+                "status": "paid"
+              }
+            ],
+            1
+          ],
+          "expected": {
+            "matchedCount": 1,
+            "underpaidCount": 0,
+            "shortfallCents": 0
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 8,
+      "title": "增加重复订单号检测 duplicateIdCount",
+      "change_order": "同一 `id` 再次出现时忽略并累加 `duplicateIdCount`。",
+      "new_cases": [
+        {
+          "id": "e8",
+          "args": [
+            [
+              {
+                "id": "DUP",
+                "expected_cents": 500,
+                "paid_cents": 500,
+                "fee_cents": 10,
+                "status": "paid"
+              },
+              {
+                "id": "DUP",
+                "expected_cents": 500,
+                "paid_cents": 500,
+                "fee_cents": 10,
+                "status": "paid"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "matchedCount": 1,
+            "duplicateIdCount": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 9,
+      "title": "增加完全平账布尔标志 balanced",
+      "change_order": "返回新增布尔字段 `balanced`（`underpaidCount == 0 && overpaidCount == 0 && invalidCount == 0`）。",
+      "new_cases": [
+        {
+          "id": "e9",
+          "args": [
+            [
+              {
+                "id": "1",
+                "expected_cents": 500,
+                "paid_cents": 500,
+                "fee_cents": 10,
+                "status": "paid"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "balanced": true
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 10,
+      "title": "增加匹配率 matchRatePct",
+      "change_order": "返回新增 `matchRatePct`：`validCount == 0` 时为 100，否则 `(matchedCount * 100) / validCount` 向下取整。",
+      "new_cases": [
+        {
+          "id": "e10",
+          "args": [
+            [
+              {
+                "id": "1",
+                "expected_cents": 500,
+                "paid_cents": 500,
+                "fee_cents": 10,
+                "status": "paid"
+              },
+              {
+                "id": "2",
+                "expected_cents": 500,
+                "paid_cents": 400,
+                "fee_cents": 10,
+                "status": "paid"
+              }
+            ],
+            0
+          ],
+          "expected": {
+            "matchRatePct": 50,
+            "balanced": false
+          },
+          "check_mode": "subset"
+        }
+      ]
+    }
+  ]
+}

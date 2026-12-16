@@ -1,0 +1,74 @@
+pure fn count_spikes(samples: List<i64>, hi: i64) -> i64 {
+    let mut c: i64 = 0
+    let n = len(samples)
+    for i in range(0, n) {
+        if samples[i] > hi { c = c + 1 }
+    }
+    return c
+}
+
+pure fn count_drops(samples: List<i64>, lo: i64) -> i64 {
+    let mut c: i64 = 0
+    let n = len(samples)
+    for i in range(0, n) {
+        if samples[i] < lo { c = c + 1 }
+    }
+    return c
+}
+
+pure fn max_alert_streak(samples: List<i64>, hi: i64, lo: i64) -> i64 {
+    let mut cur: i64 = 0
+    let mut best: i64 = 0
+    let n = len(samples)
+    for i in range(0, n) {
+        let v = samples[i]
+        if v > hi || v < lo {
+            cur = cur + 1
+            if cur > best { best = cur }
+        } else {
+            cur = 0
+        }
+    }
+    return best
+}
+
+pure fn extrema(samples: List<i64>, want_max: i64) -> i64 {
+    let n = len(samples)
+    if n == 0 { return 0 }
+    let mut best: i64 = samples[0]
+    for i in range(1, n) {
+        let v = samples[i]
+        if want_max == 1 {
+            if v > best { best = v }
+        } else {
+            if v < best { best = v }
+        }
+    }
+    return best
+}
+
+pure fn sum_all(samples: List<i64>) -> i64 {
+    let mut s: i64 = 0
+    let n = len(samples)
+    for i in range(0, n) {
+        s = s + samples[i]
+    }
+    return s
+}
+
+pub fn scan_sensors(samples: List<i64>, hi: i64, lo: i64, mode: i64) -> Map<str, any> {
+    return {
+        "spikes": count_spikes(samples, hi),
+        "drops": count_drops(samples, lo),
+        "maxStreak": max_alert_streak(samples, hi, lo),
+        "minVal": extrema(samples, 0),
+        "maxVal": extrema(samples, 1),
+        "totalSum": sum_all(samples),
+    }
+}
+
+test "sensor basic and empty" {
+    let r1 = scan_sensors([10, 250, 260, -50, 20, -60], 200, -40, 0)
+    assert(r1["maxStreak"] == 3, "streak")
+    assert(scan_sensors([], 200, -40, 0)["totalSum"] == 0, "empty")
+}

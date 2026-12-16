@@ -1,0 +1,309 @@
+{
+  "steps": [
+    {
+      "step": 1,
+      "title": "增加 P2 违约数 p2Breaches",
+      "change_order": "返回新增 `p2Breaches`（优先级 2 的 SLA 违约数）。",
+      "new_cases": [
+        {
+          "id": "e1",
+          "args": [
+            [
+              2,
+              2
+            ],
+            [
+              260,
+              200
+            ],
+            [
+              0,
+              0
+            ],
+            0
+          ],
+          "expected": {
+            "p2Breaches": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "title": "增加 P3 违约数 p3Breaches",
+      "change_order": "返回新增 `p3Breaches`（优先级非 1/2 的 SLA 违约数）。",
+      "new_cases": [
+        {
+          "id": "e2",
+          "args": [
+            [
+              3,
+              3
+            ],
+            [
+              520,
+              400
+            ],
+            [
+              0,
+              0
+            ],
+            0
+          ],
+          "expected": {
+            "p3Breaches": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "title": "增加 SLA 达标数 slaMet",
+      "change_order": "返回新增 `slaMet = totalJobs - slaBreaches`。",
+      "new_cases": [
+        {
+          "id": "e3",
+          "args": [
+            [
+              1,
+              2,
+              3
+            ],
+            [
+              50,
+              300,
+              100
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            0
+          ],
+          "expected": {
+            "slaMet": 2
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 4,
+      "title": "增加 SLA 达标率 slaPct",
+      "change_order": "返回新增 `slaPct`：空列表为 100，否则 `(slaMet * 100) / totalJobs` 向下取整。",
+      "new_cases": [
+        {
+          "id": "e4",
+          "args": [
+            [
+              1,
+              1
+            ],
+            [
+              50,
+              150
+            ],
+            [
+              0,
+              0
+            ],
+            0
+          ],
+          "expected": {
+            "slaPct": 50
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 5,
+      "title": "增加零重试数 zeroRetryCount",
+      "change_order": "返回新增 `zeroRetryCount`（`retries[i] == 0` 的工单数）。",
+      "new_cases": [
+        {
+          "id": "e5",
+          "args": [
+            [
+              1,
+              2,
+              3
+            ],
+            [
+              10,
+              20,
+              30
+            ],
+            [
+              0,
+              1,
+              0
+            ],
+            0
+          ],
+          "expected": {
+            "zeroRetryCount": 2
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 6,
+      "title": "增加总重试次数 totalRetries",
+      "change_order": "返回新增 `totalRetries`（`retries` 总和）。",
+      "new_cases": [
+        {
+          "id": "e6",
+          "args": [
+            [
+              1,
+              2
+            ],
+            [
+              10,
+              20
+            ],
+            [
+              2,
+              5
+            ],
+            0
+          ],
+          "expected": {
+            "totalRetries": 7
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 7,
+      "title": "增加平均延迟 avgLatency",
+      "change_order": "返回新增 `avgLatency`：空列表为 0，否则 `totalLatency / totalJobs` 整数除法。",
+      "new_cases": [
+        {
+          "id": "e7",
+          "args": [
+            [
+              1,
+              2
+            ],
+            [
+              100,
+              200
+            ],
+            [
+              0,
+              0
+            ],
+            0
+          ],
+          "expected": {
+            "avgLatency": 150
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 8,
+      "title": "mode=1 严格半阈值模式",
+      "change_order": "当 `mode == 1` 时，SLA 阈值减半（P1<=50, P2<=125, 其他<=250）。",
+      "new_cases": [
+        {
+          "id": "e8",
+          "args": [
+            [
+              1,
+              2,
+              3
+            ],
+            [
+              60,
+              120,
+              260
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            1
+          ],
+          "expected": {
+            "slaBreaches": 2,
+            "p1Breaches": 1,
+            "p3Breaches": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 9,
+      "title": "增加严重升级数 criticalEscalations",
+      "change_order": "返回新增 `criticalEscalations`（同时满足 P1 违约且 `retries >= 3` 的工单数）。",
+      "new_cases": [
+        {
+          "id": "e9",
+          "args": [
+            [
+              1,
+              1
+            ],
+            [
+              150,
+              150
+            ],
+            [
+              3,
+              1
+            ],
+            0
+          ],
+          "expected": {
+            "criticalEscalations": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 10,
+      "title": "增加罚分 penaltyScore",
+      "change_order": "返回新增 `penaltyScore = p1Breaches * 10 + p2Breaches * 5 + p3Breaches * 2 + retryHeavy`。",
+      "new_cases": [
+        {
+          "id": "e10",
+          "args": [
+            [
+              1,
+              2,
+              3
+            ],
+            [
+              150,
+              300,
+              600
+            ],
+            [
+              3,
+              0,
+              0
+            ],
+            0
+          ],
+          "expected": {
+            "penaltyScore": 18,
+            "criticalEscalations": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    }
+  ]
+}

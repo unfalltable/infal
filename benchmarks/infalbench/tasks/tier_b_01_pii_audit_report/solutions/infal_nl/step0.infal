@@ -1,0 +1,36 @@
+#方法 遮手机号，纯函数，参数（手机: 文本），返回 文本
+  #令 n = len(手机)
+  #如果 n < 7
+    #返回 "***"
+  #返回 str.slice(手机, 0, 3) + "****" + str.slice(手机, n - 4, n)
+
+#方法 遮邮箱，纯函数，参数（邮箱: 文本），返回 文本
+  #令 切分 = str.split(邮箱, "@")
+  #如果 len(切分) != 2 || len(切分[1]) == 0
+    #返回 "***"
+  #返回 "***@" + 切分[1]
+
+#方法 审计记录，公开，参数（记录列表: 列表<字典>，模式: 整数），返回 字典
+  #可变 结算数: 整数 = 0
+  #可变 结算分: 整数 = 0
+  #可变 拒绝数: 整数 = 0
+  #可变 脱敏列表: 列表<字典> = []
+  #令 n = len(记录列表)
+  #遍历 范围(0, n)中的每一项
+    #令 i = 当前项
+    #令 r = 记录列表[i]
+    #令 分 = r["amount_cents"]
+    #令 态 = r["status"]
+    #如果 分 < 0 || 态 == "invalid"
+      #修改 拒绝数 = 拒绝数 + 1
+    #否则
+      #如果 态 == "settled"
+        #修改 结算数 = 结算数 + 1
+        #修改 结算分 = 结算分 + 分
+      #追加 脱敏列表, {"id": r["id"], "phone": 遮手机号(r["phone"]), "email": 遮邮箱(r["email"]), "amount_cents": 分, "status": 态}
+  #返回 {"settledCount": 结算数, "settledCents": 结算分, "rejectedCount": 拒绝数, "maskedEntries": 脱敏列表}
+
+#测试 脱敏规则
+  #令 res = 审计记录([{"id": "A1", "phone": "13812345678", "email": "alice@example.com", "amount_cents": 5000, "status": "settled"}], 0)
+  #断言 res["settledCount"] == 1
+  #断言 res["maskedEntries"][0]["phone"] == "138****5678"

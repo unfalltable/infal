@@ -1,0 +1,244 @@
+=== FILE: types_rules.infal ===
+#方法 合法档位，公开，纯函数，参数（档位: 文本），返回 布尔
+  #返回 档位 等于 "retail" 或 档位 等于 "pro" 或 档位 等于 "vip"
+
+#方法 计算手续费，公开，纯函数，参数（金额分: 整数，档位: 文本），返回 整数
+  #如果 金额分 小于等于 0
+    #返回 0
+  #可变 费率: 整数 = 0
+  #可变 最低费: 整数 = 0
+  #如果 档位 等于 "retail"
+    #修改 费率 = 30
+    #修改 最低费 = 100
+  #否则如果 档位 等于 "pro"
+    #修改 费率 = 15
+    #修改 最低费 = 50
+  #否则如果 档位 等于 "vip"
+    #修改 费率 = 5
+    #修改 最低费 = 0
+  #否则
+    #返回 -1
+  #令 原始费: 整数 = idiv(金额分 * 费率 + 5000, 10000)
+  #如果 原始费 大于等于 最低费
+    #返回 原始费
+  #返回 最低费
+
+#方法 遮掩号码，公开，纯函数，参数（原文: 文本），返回 文本
+  #令 长: 整数 = str.len(原文)
+  #如果 长 大于等于 7
+    #返回 str.slice(原文, 0, 3) + "****" + str.slice(原文, 长 - 4, 长)
+  #返回 "***"
+
+#方法 遮掩地址，公开，纯函数，参数（原文: 文本），返回 文本
+  #令 位置: 整数 = str.index_of(原文, "@")
+  #如果 位置 大于等于 0
+    #返回 "***@" + str.slice(原文, 位置 + 1, str.len(原文))
+  #返回 "***"
+
+
+=== FILE: risk_engine.infal ===
+#引入 "./types_rules" 作为 规则
+
+#方法 构建节点索引，公开，纯函数，参数（节点列表: 列表<字典>），返回 字典
+  #可变 索引: 字典 = {}
+  #令 总数: 整数 = len(节点列表)
+  #遍历 下标 在 范围(0, 总数)
+    #令 节点 = 节点列表[下标]
+    #令 编号: 文本 = to_string(节点["id"])
+    #修改 索引[编号] = 节点
+  #返回 索引
+
+#方法 检查祖先链，公开，纯函数，参数（节点索引: 字典，起点: 文本），返回 字典
+  #可变 链: 列表<文本> = []
+  #可变 已见: 字典 = {}
+  #可变 当前: 文本 = 起点
+  #可变 已冻结: 布尔 = 假
+  #当 当前 不等于 ""
+    #如果 map.has(已见, 当前) 或 len(链) 大于等于 16
+      #返回 {"status": "CYCLE_OR_DEPTH_EXCEEDED", "chain": []}
+    #如果 非 map.has(节点索引, 当前)
+      #返回 {"status": "UNKNOWN_NODE", "chain": []}
+    #修改 已见[当前] = 真
+    #追加 链, 当前
+    #令 节点 = 节点索引[当前]
+    #如果 节点["frozen"] 等于 真
+      #修改 已冻结 = 真
+    #修改 当前 = to_string(节点["parent"])
+  #如果 已冻结
+    #返回 {"status": "ANCESTOR_FROZEN", "chain": 链}
+  #返回 {"status": "OK", "chain": 链}
+
+#方法 预留敞口，公开，纯函数，参数（节点索引: 字典，已用表: 字典，付款编号: 文本，增量分: 整数），返回 字典
+  #令 规则检查: 布尔 = 规则.合法档位("vip")
+  #令 链检 = 检查祖先链(节点索引, 付款编号)
+  #令 状态: 文本 = to_string(链检["status"])
+  #如果 状态 不等于 "OK"
+    #返回 {"status": 状态, "used": 已用表}
+  #令 链 = 链检["chain"]
+  #令 链长: 整数 = len(链)
+  #遍历 下标 在 范围(0, 链长)
+    #令 编号: 文本 = to_string(链[下标])
+    #令 当前已用: 整数 = to_int(map.get(已用表, 编号).unwrap_or(0))
+    #令 限额: 整数 = to_int(节点索引[编号]["limit_cents"])
+    #如果 当前已用 + 增量分 大于 限额
+      #返回 {"status": "LIMIT_EXCEEDED", "used": 已用表}
+  #可变 新已用: 字典 = map.merge({}, 已用表)
+  #遍历 下标 在 范围(0, 链长)
+    #令 编号: 文本 = to_string(链[下标])
+    #令 当前已用: 整数 = to_int(map.get(新已用, 编号).unwrap_or(0))
+    #修改 新已用[编号] = 当前已用 + 增量分
+  #返回 {"status": "OK", "used": 新已用}
+
+#方法 统计根敞口，公开，纯函数，参数（节点列表: 列表<字典>，已用表: 字典），返回 整数
+  #可变 合计: 整数 = 0
+  #令 总数: 整数 = len(节点列表)
+  #遍历 下标 在 范围(0, 总数)
+    #令 节点 = 节点列表[下标]
+    #如果 to_string(节点["parent"]) 等于 ""
+      #令 编号: 文本 = to_string(节点["id"])
+      #修改 合计 += to_int(map.get(已用表, 编号).unwrap_or(0))
+  #返回 合计
+
+
+=== FILE: settlement_core.infal ===
+#引入 "./types_rules" 作为 规则
+#引入 "./risk_engine" 作为 风控
+
+#方法 稳定排序下标，纯函数，参数（转账列表: 列表<字典>），返回 列表<整数>
+  #令 数量: 整数 = len(转账列表)
+  #可变 顺序: 列表<整数> = []
+  #遍历 下标 在 范围(0, 数量)
+    #追加 顺序, 下标
+  #遍历 外 在 范围(1, 数量)
+    #令 键下标: 整数 = 顺序[外]
+    #令 键优: 整数 = to_int(转账列表[键下标]["priority"])
+    #可变 内: 整数 = 外 - 1
+    #当 内 大于等于 0
+      #令 前下标: 整数 = 顺序[内]
+      #令 前优: 整数 = to_int(转账列表[前下标]["priority"])
+      #如果 前优 小于 键优
+        #修改 顺序[内 + 1] = 前下标
+        #修改 内 -= 1
+      #否则
+        #跳出
+    #修改 顺序[内 + 1] = 键下标
+  #返回 顺序
+
+#方法 执行批次清算，公开，纯函数，参数（节点列表: 列表<字典>，初始余额: 字典<文本, 整数>，转账列表: 列表<字典>），返回 字典
+  #令 节点索引 = 风控.构建节点索引(节点列表)
+  #可变 余额: 字典 = map.merge({}, 初始余额)
+  #可变 期初总和: 整数 = 0
+  #令 余额值 = map.values(余额)
+  #令 余额长: 整数 = len(余额值)
+  #遍历 下标 在 范围(0, 余额长)
+    #修改 期初总和 += to_int(余额值[下标])
+  #可变 已用表: 字典 = {}
+  #可变 已见单: 字典 = {}
+  #可变 成功数: 整数 = 0
+  #可变 拒绝数: 整数 = 0
+  #可变 重复数: 整数 = 0
+  #可变 成交额: 整数 = 0
+  #可变 总手续费: 整数 = 0
+  #可变 原始日志: 列表<字典> = []
+
+  #令 顺序 = 稳定排序下标(转账列表)
+  #令 笔数: 整数 = len(顺序)
+  #遍历 步 在 范围(0, 笔数)
+    #令 单 = 转账列表[顺序[步]]
+    #令 单号: 文本 = to_string(单["tx_id"])
+    #令 付方: 文本 = to_string(单["from_id"])
+    #令 收方: 文本 = to_string(单["to_id"])
+    #令 档位: 文本 = to_string(单["tier"])
+    #令 金额: 整数 = to_int(单["amount_cents"])
+    #令 掩号: 文本 = 规则.遮掩号码(to_string(单["phone"]))
+    #令 掩址: 文本 = 规则.遮掩地址(to_string(单["email"]))
+
+    #如果 map.has(已见单, 单号)
+      #修改 重复数 += 1
+      #追加 原始日志, {"tx_id": 单号, "status": "DUPLICATE", "fee_cents": 0, "p": 掩号, "e": 掩址}
+      #继续
+    #修改 已见单[单号] = 真
+
+    #如果 金额 小于等于 0 或 付方 等于 收方 或 非 规则.合法档位(档位) 或 非 map.has(节点索引, 付方) 或 非 map.has(节点索引, 收方) 或 非 map.has(余额, 付方)
+      #修改 拒绝数 += 1
+      #追加 原始日志, {"tx_id": 单号, "status": "INVALID", "fee_cents": 0, "p": 掩号, "e": 掩址}
+      #继续
+
+    #令 费用: 整数 = 规则.计算手续费(金额, 档位)
+    #令 总扣款: 整数 = 金额 + 费用
+
+    #令 付链 = 风控.检查祖先链(节点索引, 付方)
+    #令 收链 = 风控.检查祖先链(节点索引, 收方)
+    #令 付态: 文本 = to_string(付链["status"])
+    #令 收态: 文本 = to_string(收链["status"])
+    #如果 付态 等于 "CYCLE_OR_DEPTH_EXCEEDED" 或 收态 等于 "CYCLE_OR_DEPTH_EXCEEDED"
+      #修改 拒绝数 += 1
+      #追加 原始日志, {"tx_id": 单号, "status": "CYCLE_OR_DEPTH_EXCEEDED", "fee_cents": 0, "p": 掩号, "e": 掩址}
+      #继续
+    #如果 付态 等于 "UNKNOWN_NODE" 或 收态 等于 "UNKNOWN_NODE"
+      #修改 拒绝数 += 1
+      #追加 原始日志, {"tx_id": 单号, "status": "INVALID", "fee_cents": 0, "p": 掩号, "e": 掩址}
+      #继续
+    #如果 付态 等于 "ANCESTOR_FROZEN" 或 收态 等于 "ANCESTOR_FROZEN"
+      #修改 拒绝数 += 1
+      #追加 原始日志, {"tx_id": 单号, "status": "ANCESTOR_FROZEN", "fee_cents": 0, "p": 掩号, "e": 掩址}
+      #继续
+
+    #令 付余: 整数 = to_int(map.get(余额, 付方).unwrap_or(0))
+    #如果 付余 小于 总扣款
+      #修改 拒绝数 += 1
+      #追加 原始日志, {"tx_id": 单号, "status": "INSUFFICIENT_FUNDS", "fee_cents": 0, "p": 掩号, "e": 掩址}
+      #继续
+
+    #令 预留 = 风控.预留敞口(节点索引, 已用表, 付方, 总扣款)
+    #令 预态: 文本 = to_string(预留["status"])
+    #如果 预态 不等于 "OK"
+      #修改 拒绝数 += 1
+      #追加 原始日志, {"tx_id": 单号, "status": 预态, "fee_cents": 0, "p": 掩号, "e": 掩址}
+      #继续
+
+    #修改 已用表 = 预留["used"]
+    #修改 余额[付方] = 付余 - 总扣款
+    #令 收余: 整数 = to_int(map.get(余额, 收方).unwrap_or(0))
+    #修改 余额[收方] = 收余 + 金额
+    #修改 成功数 += 1
+    #修改 成交额 += 金额
+    #修改 总手续费 += 费用
+    #追加 原始日志, {"tx_id": 单号, "status": "SETTLED", "fee_cents": 费用, "p": 掩号, "e": 掩址}
+
+  #可变 期末总和: 整数 = 0
+  #令 末值 = map.values(余额)
+  #令 末长: 整数 = len(末值)
+  #遍历 下标 在 范围(0, 末长)
+    #修改 期末总和 += to_int(末值[下标])
+  #返回 {"settledCount": 成功数, "rejectedCount": 拒绝数, "duplicateCount": 重复数, "settledVolumeCents": 成交额, "totalFeeCents": 总手续费, "conservationOk": 期初总和 等于 期末总和 + 总手续费, "finalBalances": 余额, "usedMap": 已用表, "rawLog": 原始日志}
+
+
+=== FILE: audit_gateway.infal ===
+#引入 "./types_rules" 作为 规则
+#引入 "./risk_engine" 作为 风控
+#引入 "./settlement_core" 作为 清算
+
+#方法 执行清结算网关，公开，纯函数，参数（节点列表: 列表<字典>，初始余额: 字典<文本, 整数>，转账列表: 列表<字典>），返回 字典
+  #令 结果 = 清算.执行批次清算(节点列表, 初始余额, 转账列表)
+  #令 原始日志 = 结果["rawLog"]
+  #可变 审计日志: 列表<字典> = []
+  #令 条数: 整数 = len(原始日志)
+  #遍历 下标 在 范围(0, 条数)
+    #令 项 = 原始日志[下标]
+    #追加 审计日志, {"tx_id": to_string(项["tx_id"]), "status": to_string(项["status"]), "fee_cents": to_int(项["fee_cents"]), "phone": to_string(项["p"]), "email": to_string(项["e"])}
+  #令 根敞口: 整数 = 风控.统计根敞口(节点列表, 结果["usedMap"])
+  #返回 {"settledCount": to_int(结果["settledCount"]), "rejectedCount": to_int(结果["rejectedCount"]), "duplicateCount": to_int(结果["duplicateCount"]), "settledVolumeCents": to_int(结果["settledVolumeCents"]), "totalFeeCents": to_int(结果["totalFeeCents"]), "rootExposureCents": 根敞口, "conservationOk": 结果["conservationOk"], "finalBalances": 结果["finalBalances"], "auditLog": 审计日志}
+
+#测试 规则与脱敏验证
+  #断言 规则.计算手续费(1000, "vip") 等于 1，说明 "vip 半入 1 分"
+  #断言 规则.计算手续费(1000, "retail") 等于 100，说明 "retail 最低 100 分"
+  #断言 规则.遮掩号码("13812345678") 等于 "138****5678"，说明 "手机号脱敏"
+  #断言 规则.遮掩地址("a@b.io") 等于 "***@b.io"，说明 "邮箱脱敏"
+
+#测试 网关级联限额原子回滚
+  #令 节点: 列表<字典> = [{"id": "R", "parent": "", "limit_cents": 10000, "frozen": 假}, {"id": "A", "parent": "R", "limit_cents": 50000, "frozen": 假}, {"id": "B", "parent": "R", "limit_cents": 50000, "frozen": 假}]
+  #令 出力 = 执行清结算网关(节点, {"A": 50000, "B": 0}, [{"tx_id": "T1", "from_id": "A", "to_id": "B", "tier": "vip", "amount_cents": 20000, "phone": "13800001111", "email": "x@y.cn", "priority": 2}, {"tx_id": "T2", "from_id": "A", "to_id": "B", "tier": "vip", "amount_cents": 5000, "phone": "13800002222", "email": "z@y.cn", "priority": 1}])
+  #断言 to_int(出力["settledCount"]) 等于 1，说明 "第二笔成交"
+  #断言 to_int(出力["rejectedCount"]) 等于 1，说明 "首笔超限拒绝"
+  #断言 出力["conservationOk"] 等于 真，说明 "双录守恒"

@@ -1,4 +1,4 @@
-# Infal 30-Second Runnable Showcase Demos (`v0.43.0`)
+# Infal 30-Second Runnable Showcase Demos (`v0.49.0`)
 
 Run all four live demos in isolated temporary directories (without modifying this repository):
 
@@ -9,6 +9,6 @@ python scripts/run-demos.py --infal /path/to/infal
 | Demo | What It Proves Live |
 |---|---|
 | [`01-nl-requirement-guard`](01-nl-requirement-guard/) | One-line Chinese `#需求` declarations automatically verify a 3-parameter cross-module formula AND cross-module DB/HTTP call count, order, and prohibition rules — catching BOTH a formula bug AND an unintended duplicate HTTP call in a single check even with `--no-ai`. |
-| [`02-anti-weak-test`](02-anti-weak-test/) | Buggy billing logic (`* 3` instead of `* 2`) passes weak unit tests `100%`, yet `infal progress` & `infal review` catch escaping mutants and block delivery (`BLOCKED`, `80%`, `WEAK`). |
+| [`02-anti-weak-test`](02-anti-weak-test/) | Buggy billing logic (`* 3` instead of `* 2`) passes weak unit tests `100%`, yet `infal progress` & `infal review` (powered by parallel AST mutation testing) catch escaping mutants and block delivery (`BLOCKED`, `80%`, `WEAK`). |
 | [`03-deep-patch-guard`](03-deep-patch-guard/) | Semantic AST patch on a shared library passes shallow `mobile/app.infal`, yet `infal verify-patch --apply` auto-discovers 5-level deep `web/src/views/time/form/app.infal`, rejects the patch, and leaves disk untouched. |
-| [`04-mcp-taint-firewall`](04-mcp-taint-firewall/) | Mounts a live stdio MCP server via `--plugin`, invokes real MCP tools in `.infal` (both map & positional args), and blocks unsanitized `[UNTRUSTED]` MCP output before `db.exec(...)` can run (`PLUGIN_TAINT_BLOCK`). |
+| [`04-mcp-taint-firewall`](04-mcp-taint-firewall/) | Auto-discovers a live stdio MCP server via zero-flag workspace `infal.mcp.json` (`mcpServers` format), invokes real MCP tools in `.infal` (both map & positional args), and blocks unsanitized `[UNTRUSTED]` MCP output before `db.exec(...)` can even compile (`TAINT_LEAK`) as well as at runtime (`PLUGIN_TAINT_BLOCK`). |

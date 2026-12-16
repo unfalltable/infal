@@ -1,0 +1,80 @@
+pure fn mask_phone(phone: str) -> str {
+    let n = len(phone)
+    if n < 7 { return "***" }
+    return str.slice(phone, 0, 3) + "****" + str.slice(phone, n - 4, n)
+}
+
+pure fn mask_email(email: str) -> str {
+    let parts = str.split(email, "@")
+    if len(parts) != 2 || len(parts[1]) == 0 { return "***" }
+    return "***@" + parts[1]
+}
+
+pub fn audit_records(records: List<Map<str, any>>, mode: i64) -> Map<str, any> {
+    let mut settled_cnt: i64 = 0
+    let mut settled_cents: i64 = 0
+    let mut pending_cnt: i64 = 0
+    let mut pending_cents: i64 = 0
+    let mut refunded_cnt: i64 = 0
+    let mut refunded_cents: i64 = 0
+    let mut high_val: i64 = 0
+    let mut dup_cnt: i64 = 0
+    let mut rejected_cnt: i64 = 0
+    let mut valid_cents: i64 = 0
+    let mut max_amt: i64 = 0
+    let mut seen: Map<str, i64> = {}
+    let mut masked: List<Map<str, any>> = []
+    let n = len(records)
+    for i in range(0, n) {
+        let r = records[i]
+        let rid = r["id"]
+        if seen.has(rid) {
+            dup_cnt = dup_cnt + 1
+        } else {
+            seen[rid] = 1
+            let amt = r["amount_cents"]
+            let st = r["status"]
+            if amt < 0 || st == "invalid" {
+                rejected_cnt = rejected_cnt + 1
+            } else {
+                valid_cents = valid_cents + amt
+                if amt > max_amt { max_amt = amt }
+                if amt >= 100000 { high_val = high_val + 1 }
+                if st == "settled" {
+                    settled_cnt = settled_cnt + 1
+                    settled_cents = settled_cents + amt
+                } else if st == "pending" {
+                    pending_cnt = pending_cnt + 1
+                    pending_cents = pending_cents + amt
+                } else if st == "refunded" {
+                    refunded_cnt = refunded_cnt + 1
+                    refunded_cents = refunded_cents + amt
+                }
+                if mode != 1 || st == "settled" {
+                    masked.push({
+                        "id": rid,
+                        "phone": mask_phone(r["phone"]),
+                        "email": mask_email(r["email"]),
+                        "amount_cents": amt,
+                        "status": st,
+                    })
+                }
+            }
+        }
+    }
+    let mut risk: str = "LOW"
+    if rejected_cnt >= 2 || high_val >= 2 { risk = "HIGH" }
+    else if rejected_cnt == 1 || high_val == 1 { risk = "MEDIUM" }
+    return {
+        "settledCount": settled_cnt, "settledCents": settled_cents, "rejectedCount": rejected_cnt,
+        "pendingCount": pending_cnt, "pendingCents": pending_cents, "highValueCount": high_val,
+        "duplicateCount": dup_cnt, "totalValidCents": valid_cents, "refundedCount": refunded_cnt,
+        "refundedCents": refunded_cents, "maxAmountCents": max_amt, "riskLevel": risk,
+        "maskedCount": len(masked), "maskedEntries": masked,
+    }
+}
+
+test "audit evolution" {
+    let res = audit_records([{"id": "Z1", "phone": "13811112222", "email": "a@b.com", "amount_cents": 500, "status": "settled"}], 0)
+    assert(res["maskedCount"] == 1 && res["riskLevel"] == "LOW", "evo")
+}

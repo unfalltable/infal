@@ -1,0 +1,171 @@
+{
+  "task_id": "tier_b_05_untrusted_input_sanitizer",
+  "title": "非受信任 Webhook 载荷解析、注入拦截与幂等批处理（3 轮安全演进）",
+  "tier": "tier_b",
+  "requires_io": false,
+  "entry_fn_en": "validate_webhook_batch",
+  "entry_fn_zh": "校验载荷批次",
+  "param_spec": [
+    {
+      "name_en": "lines",
+      "name_zh": "载荷行列表",
+      "type_infal": "List<str>",
+      "type_zh": "列表<文本>",
+      "type_py": "list[str]"
+    }
+  ],
+  "return_type_infal": "Map<str, any>",
+  "return_type_zh": "字典",
+  "return_type_py": "dict[str, object]",
+  "specification_zh": "解析并校验来自外部 Webhook 的管道符分隔文本批次 `lines`（每行格式 `event_id|tenant|amount_cents|note`）：\n1. 按 `|` 切分，必须恰好为 4 列，否则拒绝并记错误码 `BAD_COLUMNS`。\n2. 按以下固定优先级校验各列（命中首个错误即拒绝该行，在 `rejectedReasons` 中记录 `\"<0基行号>:<错误码>\"`）：\n   - `BAD_ID`: `event_id` 为空，或包含 ASCII 字母（`a-zA-Z`）、数字（`0-9`）、`-`、`_` 之外的任何字符；\n   - `BAD_TENANT`: `tenant` 为空，或包含小写字母（`a-z`）、数字（`0-9`）、`_` 之外的任何字符；\n   - `BAD_AMOUNT`: `amount_cents` 非纯数字字符串（仅允许 `0-9`），或转换后的整数 `<= 0` 或 `> 100000000`；\n   - `UNSAFE_NOTE`: `note` 包含以下任意危险注入子串：`\";\"`、`\"--\"`、`\"/*\"`、`\"<script\"`、`\"'\"`、`\"\\\"\"`。\n3. 幂等去重：全部校验通过后，若 `event_id` 在本批已接收过，则不重复累加金额，记入 `duplicateCount`；否则记录到 `acceptedIds`、累加 `acceptedCount` 与 `totalCents`。\n4. 返回 `{\"acceptedCount\", \"rejectedCount\", \"duplicateCount\", \"totalCents\", \"acceptedIds\", \"rejectedReasons\"}`。",
+  "specification_en": "Validate pipe-delimited webhook lines (`event_id|tenant|amount_cents|note`) in priority order `BAD_COLUMNS` -> `BAD_ID` (`[A-Za-z0-9_-]+`) -> `BAD_TENANT` (`[a-z0-9_]+`) -> `BAD_AMOUNT` (digits only, 1..=100000000) -> `UNSAFE_NOTE` (forbids `;`, `--`, `/*`, `<script`, `'`, `\"`), deduplicating valid `event_id`s.",
+  "visible_examples": [
+    {
+      "id": "vis_mixed",
+      "args": [
+        [
+          "EV-01|acme_1|1500|monthly invoice",
+          "EV-02|acme_1|2000|ok; DROP TABLE users",
+          "EV-01|acme_1|1500|duplicate delivery"
+        ]
+      ],
+      "expected": {
+        "acceptedCount": 1,
+        "rejectedCount": 1,
+        "duplicateCount": 1,
+        "totalCents": 1500,
+        "acceptedIds": [
+          "EV-01"
+        ],
+        "rejectedReasons": [
+          "1:UNSAFE_NOTE"
+        ]
+      },
+      "check_mode": "subset",
+      "description": "合法行、SQL注入拦截与重复事件去重"
+    }
+  ],
+  "hidden_cases": [
+    {
+      "id": "h_empty",
+      "args": [
+        []
+      ],
+      "expected": {
+        "acceptedCount": 0,
+        "rejectedCount": 0,
+        "duplicateCount": 0,
+        "totalCents": 0,
+        "acceptedIds": [],
+        "rejectedReasons": []
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_bad_cols_and_id",
+      "args": [
+        [
+          "only|three|cols",
+          "EV 01|acme|100|bad id space",
+          "EV-1|ACME|100|upper tenant"
+        ]
+      ],
+      "expected": {
+        "acceptedCount": 0,
+        "rejectedCount": 3,
+        "duplicateCount": 0,
+        "totalCents": 0,
+        "acceptedIds": [],
+        "rejectedReasons": [
+          "0:BAD_COLUMNS",
+          "1:BAD_ID",
+          "2:BAD_TENANT"
+        ]
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_bad_amounts",
+      "args": [
+        [
+          "E1|t1|0|zero",
+          "E2|t1|-50|neg",
+          "E3|t1|12a|alpha",
+          "E4|t1|100000001|over max",
+          "E5|t1|1000|good"
+        ]
+      ],
+      "expected": {
+        "acceptedCount": 1,
+        "rejectedCount": 4,
+        "duplicateCount": 0,
+        "totalCents": 1000,
+        "acceptedIds": [
+          "E5"
+        ],
+        "rejectedReasons": [
+          "0:BAD_AMOUNT",
+          "1:BAD_AMOUNT",
+          "2:BAD_AMOUNT",
+          "3:BAD_AMOUNT"
+        ]
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_injection_variants",
+      "args": [
+        [
+          "I1|t1|500|comment--x",
+          "I2|t1|500|/*blk*/",
+          "I3|t1|500|<script>x",
+          "I4|t1|500|quote's",
+          "I5|t1|500|dbl\"q",
+          "I6|t1|500|safe note ok"
+        ]
+      ],
+      "expected": {
+        "acceptedCount": 1,
+        "rejectedCount": 5,
+        "duplicateCount": 0,
+        "totalCents": 500,
+        "acceptedIds": [
+          "I6"
+        ],
+        "rejectedReasons": [
+          "0:UNSAFE_NOTE",
+          "1:UNSAFE_NOTE",
+          "2:UNSAFE_NOTE",
+          "3:UNSAFE_NOTE",
+          "4:UNSAFE_NOTE"
+        ]
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_priority_and_dedup",
+      "args": [
+        [
+          "BAD ID|BAD_T|xyz|;drop",
+          "OK_1|t_a|2500|normal",
+          "OK_1|t_a|9999|dup ignored",
+          "OK-2|t_b|3500|second"
+        ]
+      ],
+      "expected": {
+        "acceptedCount": 2,
+        "rejectedCount": 1,
+        "duplicateCount": 1,
+        "totalCents": 6000,
+        "acceptedIds": [
+          "OK_1",
+          "OK-2"
+        ],
+        "rejectedReasons": [
+          "0:BAD_ID"
+        ]
+      },
+      "check_mode": "subset"
+    }
+  ]
+}

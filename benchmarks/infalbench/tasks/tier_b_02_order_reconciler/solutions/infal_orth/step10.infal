@@ -1,0 +1,73 @@
+pub fn reconcile_orders(rows: List<Map<str, any>>, mode: i64) -> Map<str, any> {
+    let mut matched: i64 = 0
+    let mut underpaid: i64 = 0
+    let mut overpaid: i64 = 0
+    let mut void_cnt: i64 = 0
+    let mut invalid: i64 = 0
+    let mut dup_cnt: i64 = 0
+    let mut shortfall: i64 = 0
+    let mut excess: i64 = 0
+    let mut max_sf: i64 = 0
+    let mut high_fee: i64 = 0
+    let mut total_exp: i64 = 0
+    let mut total_paid: i64 = 0
+    let mut total_fee: i64 = 0
+    let mut seen: Map<str, i64> = {}
+    let n = len(rows)
+    for i in range(0, n) {
+        let r = rows[i]
+        let oid = r["id"]
+        if seen.has(oid) {
+            dup_cnt = dup_cnt + 1
+        } else {
+            seen[oid] = 1
+            let st = r["status"]
+            if st == "void" {
+                void_cnt = void_cnt + 1
+            } else {
+                let exp = r["expected_cents"]
+                let paid = r["paid_cents"]
+                let fee = r["fee_cents"]
+                if exp <= 0 || paid < 0 || fee < 0 {
+                    invalid = invalid + 1
+                } else {
+                    total_exp = total_exp + exp
+                    total_paid = total_paid + paid
+                    total_fee = total_fee + fee
+                    if fee * 100 > exp * 5 { high_fee = high_fee + 1 }
+                    let diff = paid - exp
+                    let mut ad: i64 = diff
+                    if ad < 0 { ad = 0 - ad }
+                    if diff == 0 || (mode == 1 && ad <= 5) {
+                        matched = matched + 1
+                    } else if diff < 0 {
+                        underpaid = underpaid + 1
+                        shortfall = shortfall + ad
+                        if ad > max_sf { max_sf = ad }
+                    } else {
+                        overpaid = overpaid + 1
+                        excess = excess + ad
+                    }
+                }
+            }
+        }
+    }
+    let valid_cnt = matched + underpaid + overpaid
+    let mut rate: i64 = 100
+    if valid_cnt > 0 { rate = to_int((matched * 100) / valid_cnt) }
+    let balanced = underpaid == 0 && overpaid == 0 && invalid == 0
+    return {
+        "matchedCount": matched, "underpaidCount": underpaid, "overpaidCount": overpaid,
+        "voidCount": void_cnt, "invalidCount": invalid, "shortfallCents": shortfall,
+        "excessCents": excess, "totalPaidCents": total_paid, "totalFeeCents": total_fee,
+        "netSettledCents": total_paid - total_fee, "validCount": valid_cnt,
+        "totalExpectedCents": total_exp, "netVarianceCents": excess - shortfall,
+        "maxShortfallCents": max_sf, "highFeeCount": high_fee, "duplicateIdCount": dup_cnt,
+        "balanced": balanced, "matchRatePct": rate,
+    }
+}
+
+test "reconcile evo" {
+    let r = reconcile_orders([{"id": "1", "expected_cents": 500, "paid_cents": 500, "fee_cents": 10, "status": "paid"}], 0)
+    assert(r["balanced"] == true && r["matchRatePct"] == 100, "evo")
+}

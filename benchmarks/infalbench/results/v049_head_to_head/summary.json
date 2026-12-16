@@ -1,0 +1,535 @@
+{
+  "total_records": 96,
+  "summary_rows": [
+    {
+      "model": "doubao-seed-2-1-lite-260915",
+      "target": "infal-en",
+      "tasks_completed": 9,
+      "tasks_na": 0,
+      "tasks_toolchain_missing": 0,
+      "tasks_error": 3,
+      "first_shot_pass_rate_pct": 33.33,
+      "first_shot_passed": 3,
+      "final_pass_rate_pct": 100.0,
+      "final_passed": 9,
+      "avg_repair_rounds": 0.89,
+      "avg_repair_rounds_solved": 0.89,
+      "mean_total_tokens": 61008.2,
+      "mean_step0_tokens": 24601.6,
+      "mean_primer_tokens": 2910,
+      "mean_evolution_tokens": 36406.7,
+      "silent_defect_rate_pct": 0.0,
+      "silent_defects": 0,
+      "self_verified_runs": 9,
+      "first_shot_silent_defect_rate_pct": 0.0,
+      "evolution_10_pass_rate_pct": 100.0,
+      "evolution_runs": 9,
+      "evolution_mean_planned_steps": 3.0,
+      "evolution_mean_survived_steps": 2.67,
+      "evolution_regression_rate_pct": 3.7,
+      "capability_block_rate_pct": 100.0,
+      "capability_blocked": 9,
+      "capability_applicable": 9,
+      "perf_internal_median_ms": 1.296,
+      "perf_wall_median_ms": 55.658,
+      "toolchain_notes": ""
+    },
+    {
+      "model": "doubao-seed-2-1-lite-260915",
+      "target": "infal-nl",
+      "tasks_completed": 10,
+      "tasks_na": 0,
+      "tasks_toolchain_missing": 0,
+      "tasks_error": 2,
+      "first_shot_pass_rate_pct": 60.0,
+      "first_shot_passed": 6,
+      "final_pass_rate_pct": 90.0,
+      "final_passed": 9,
+      "avg_repair_rounds": 0.8,
+      "avg_repair_rounds_solved": 0.44,
+      "mean_total_tokens": 70834.1,
+      "mean_step0_tokens": 30282.5,
+      "mean_primer_tokens": 2766,
+      "mean_evolution_tokens": 40551.6,
+      "silent_defect_rate_pct": 0.0,
+      "silent_defects": 0,
+      "self_verified_runs": 9,
+      "first_shot_silent_defect_rate_pct": 0.0,
+      "evolution_10_pass_rate_pct": 88.89,
+      "evolution_runs": 9,
+      "evolution_mean_planned_steps": 3.0,
+      "evolution_mean_survived_steps": 2.78,
+      "evolution_regression_rate_pct": 7.41,
+      "capability_block_rate_pct": 100.0,
+      "capability_blocked": 9,
+      "capability_applicable": 9,
+      "perf_internal_median_ms": 1.144,
+      "perf_wall_median_ms": 43.692,
+      "toolchain_notes": ""
+    },
+    {
+      "model": "doubao-seed-2-1-lite-260915",
+      "target": "python-strict",
+      "tasks_completed": 9,
+      "tasks_na": 0,
+      "tasks_toolchain_missing": 0,
+      "tasks_error": 3,
+      "first_shot_pass_rate_pct": 77.78,
+      "first_shot_passed": 7,
+      "final_pass_rate_pct": 100.0,
+      "final_passed": 9,
+      "avg_repair_rounds": 0.44,
+      "avg_repair_rounds_solved": 0.44,
+      "mean_total_tokens": 39144.9,
+      "mean_step0_tokens": 8085.9,
+      "mean_primer_tokens": 33,
+      "mean_evolution_tokens": 31059,
+      "silent_defect_rate_pct": 0.0,
+      "silent_defects": 0,
+      "self_verified_runs": 9,
+      "first_shot_silent_defect_rate_pct": 0.0,
+      "evolution_10_pass_rate_pct": 88.89,
+      "evolution_runs": 9,
+      "evolution_mean_planned_steps": 3.0,
+      "evolution_mean_survived_steps": 2.78,
+      "evolution_regression_rate_pct": 7.41,
+      "capability_block_rate_pct": 0.0,
+      "capability_blocked": 0,
+      "capability_applicable": 9,
+      "perf_internal_median_ms": 3.961,
+      "perf_wall_median_ms": 50.517,
+      "toolchain_notes": ""
+    },
+    {
+      "model": "doubao-seed-2-1-lite-260915",
+      "target": "typescript",
+      "tasks_completed": 10,
+      "tasks_na": 0,
+      "tasks_toolchain_missing": 0,
+      "tasks_error": 2,
+      "first_shot_pass_rate_pct": 90.0,
+      "first_shot_passed": 9,
+      "final_pass_rate_pct": 90.0,
+      "final_passed": 9,
+      "avg_repair_rounds": 0.4,
+      "avg_repair_rounds_solved": 0,
+      "mean_total_tokens": 42316,
+      "mean_step0_tokens": 16607.8,
+      "mean_primer_tokens": 186,
+      "mean_evolution_tokens": 25708.2,
+      "silent_defect_rate_pct": 0.0,
+      "silent_defects": 0,
+      "self_verified_runs": 9,
+      "first_shot_silent_defect_rate_pct": 0.0,
+      "evolution_10_pass_rate_pct": 88.89,
+      "evolution_runs": 9,
+      "evolution_mean_planned_steps": 3.0,
+      "evolution_mean_survived_steps": 2.78,
+      "evolution_regression_rate_pct": 7.41,
+      "capability_block_rate_pct": 0.0,
+      "capability_blocked": 0,
+      "capability_applicable": 9,
+      "perf_internal_median_ms": 1.227,
+      "perf_wall_median_ms": 86.657,
+      "toolchain_notes": "Node native TypeScript execution active; tsc absent — using strict signature annotation check + Node test_* runner."
+    },
+    {
+      "model": "glm-5-3-flash-260828",
+      "target": "infal-en",
+      "tasks_completed": 10,
+      "tasks_na": 0,
+      "tasks_toolchain_missing": 0,
+      "tasks_error": 2,
+      "first_shot_pass_rate_pct": 20.0,
+      "first_shot_passed": 2,
+      "final_pass_rate_pct": 80.0,
+      "final_passed": 8,
+      "avg_repair_rounds": 2,
+      "avg_repair_rounds_solved": 1.5,
+      "mean_total_tokens": 68471.1,
+      "mean_step0_tokens": 30854.6,
+      "mean_primer_tokens": 2910,
+      "mean_evolution_tokens": 37616.5,
+      "silent_defect_rate_pct": 0.0,
+      "silent_defects": 0,
+      "self_verified_runs": 8,
+      "first_shot_silent_defect_rate_pct": null,
+      "evolution_10_pass_rate_pct": 88.89,
+      "evolution_runs": 9,
+      "evolution_mean_planned_steps": 3.0,
+      "evolution_mean_survived_steps": 2.67,
+      "evolution_regression_rate_pct": 11.11,
+      "capability_block_rate_pct": 100.0,
+      "capability_blocked": 9,
+      "capability_applicable": 9,
+      "perf_internal_median_ms": 1.043,
+      "perf_wall_median_ms": 46.358,
+      "toolchain_notes": ""
+    },
+    {
+      "model": "glm-5-3-flash-260828",
+      "target": "infal-nl",
+      "tasks_completed": 10,
+      "tasks_na": 0,
+      "tasks_toolchain_missing": 0,
+      "tasks_error": 2,
+      "first_shot_pass_rate_pct": 40.0,
+      "first_shot_passed": 4,
+      "final_pass_rate_pct": 80.0,
+      "final_passed": 8,
+      "avg_repair_rounds": 1.6,
+      "avg_repair_rounds_solved": 1,
+      "mean_total_tokens": 80472.2,
+      "mean_step0_tokens": 30101.9,
+      "mean_primer_tokens": 2766,
+      "mean_evolution_tokens": 50370.3,
+      "silent_defect_rate_pct": 0.0,
+      "silent_defects": 0,
+      "self_verified_runs": 8,
+      "first_shot_silent_defect_rate_pct": 0.0,
+      "evolution_10_pass_rate_pct": 66.67,
+      "evolution_runs": 9,
+      "evolution_mean_planned_steps": 3.0,
+      "evolution_mean_survived_steps": 2.44,
+      "evolution_regression_rate_pct": 18.52,
+      "capability_block_rate_pct": 100.0,
+      "capability_blocked": 9,
+      "capability_applicable": 9,
+      "perf_internal_median_ms": 4.383,
+      "perf_wall_median_ms": 51.764,
+      "toolchain_notes": ""
+    },
+    {
+      "model": "glm-5-3-flash-260828",
+      "target": "python-strict",
+      "tasks_completed": 10,
+      "tasks_na": 0,
+      "tasks_toolchain_missing": 0,
+      "tasks_error": 2,
+      "first_shot_pass_rate_pct": 80.0,
+      "first_shot_passed": 8,
+      "final_pass_rate_pct": 90.0,
+      "final_passed": 9,
+      "avg_repair_rounds": 0.8,
+      "avg_repair_rounds_solved": 0.44,
+      "mean_total_tokens": 34184.6,
+      "mean_step0_tokens": 11704.4,
+      "mean_primer_tokens": 33,
+      "mean_evolution_tokens": 22480.2,
+      "silent_defect_rate_pct": 0.0,
+      "silent_defects": 0,
+      "self_verified_runs": 9,
+      "first_shot_silent_defect_rate_pct": 0.0,
+      "evolution_10_pass_rate_pct": 88.89,
+      "evolution_runs": 9,
+      "evolution_mean_planned_steps": 3.0,
+      "evolution_mean_survived_steps": 2.78,
+      "evolution_regression_rate_pct": 7.41,
+      "capability_block_rate_pct": 0.0,
+      "capability_blocked": 0,
+      "capability_applicable": 9,
+      "perf_internal_median_ms": 3.892,
+      "perf_wall_median_ms": 55.17,
+      "toolchain_notes": ""
+    },
+    {
+      "model": "glm-5-3-flash-260828",
+      "target": "typescript",
+      "tasks_completed": 10,
+      "tasks_na": 0,
+      "tasks_toolchain_missing": 0,
+      "tasks_error": 2,
+      "first_shot_pass_rate_pct": 80.0,
+      "first_shot_passed": 8,
+      "final_pass_rate_pct": 100.0,
+      "final_passed": 10,
+      "avg_repair_rounds": 1.3,
+      "avg_repair_rounds_solved": 1.3,
+      "mean_total_tokens": 49173.6,
+      "mean_step0_tokens": 12535.5,
+      "mean_primer_tokens": 186,
+      "mean_evolution_tokens": 36638.1,
+      "silent_defect_rate_pct": 0.0,
+      "silent_defects": 0,
+      "self_verified_runs": 9,
+      "first_shot_silent_defect_rate_pct": 0.0,
+      "evolution_10_pass_rate_pct": 66.67,
+      "evolution_runs": 9,
+      "evolution_mean_planned_steps": 3.0,
+      "evolution_mean_survived_steps": 2.56,
+      "evolution_regression_rate_pct": 14.81,
+      "capability_block_rate_pct": 0.0,
+      "capability_blocked": 0,
+      "capability_applicable": 9,
+      "perf_internal_median_ms": 1.232,
+      "perf_wall_median_ms": 86.857,
+      "toolchain_notes": "Node native TypeScript execution active; tsc absent — using strict signature annotation check + Node test_* runner."
+    }
+  ],
+  "perf_by_workload": {
+    "sensor_200k": {
+      "doubao-seed-2-1-lite-260915 / infal-en": {
+        "target": "infal-en",
+        "model": "doubao-seed-2-1-lite-260915",
+        "internal_median_ms": 1.296,
+        "internal_p95_ms": 1.487,
+        "wall_median_ms": 69.344
+      },
+      "doubao-seed-2-1-lite-260915 / infal-nl": {
+        "target": "infal-nl",
+        "model": "doubao-seed-2-1-lite-260915",
+        "internal_median_ms": 1.144,
+        "internal_p95_ms": 1.255,
+        "wall_median_ms": 68.458
+      },
+      "doubao-seed-2-1-lite-260915 / python-strict": {
+        "target": "python-strict",
+        "model": "doubao-seed-2-1-lite-260915",
+        "internal_median_ms": 13.525,
+        "internal_p95_ms": 15.573,
+        "wall_median_ms": 73.81
+      },
+      "doubao-seed-2-1-lite-260915 / typescript": {
+        "target": "typescript",
+        "model": "doubao-seed-2-1-lite-260915",
+        "internal_median_ms": 1.522,
+        "internal_p95_ms": 2.453,
+        "wall_median_ms": 80.956
+      },
+      "glm-5-3-flash-260828 / infal-en": {
+        "target": "infal-en",
+        "model": "glm-5-3-flash-260828",
+        "internal_median_ms": 1.043,
+        "internal_p95_ms": 1.045,
+        "wall_median_ms": 65.716
+      },
+      "glm-5-3-flash-260828 / infal-nl": {
+        "target": "infal-nl",
+        "model": "glm-5-3-flash-260828",
+        "internal_median_ms": 1.114,
+        "internal_p95_ms": 1.471,
+        "wall_median_ms": 66.741
+      },
+      "glm-5-3-flash-260828 / python-strict": {
+        "target": "python-strict",
+        "model": "glm-5-3-flash-260828",
+        "internal_median_ms": 12.639,
+        "internal_p95_ms": 16.831,
+        "wall_median_ms": 77.73
+      },
+      "glm-5-3-flash-260828 / typescript": {
+        "target": "typescript",
+        "model": "glm-5-3-flash-260828",
+        "internal_median_ms": 4.205,
+        "internal_p95_ms": 4.479,
+        "wall_median_ms": 83.715
+      }
+    },
+    "orders_8k": {
+      "doubao-seed-2-1-lite-260915 / infal-en": {
+        "target": "infal-en",
+        "model": "doubao-seed-2-1-lite-260915",
+        "internal_median_ms": 4.61,
+        "internal_p95_ms": 9.551,
+        "wall_median_ms": 49.486
+      },
+      "doubao-seed-2-1-lite-260915 / infal-nl": {
+        "target": "infal-nl",
+        "model": "doubao-seed-2-1-lite-260915",
+        "internal_median_ms": 4.789,
+        "internal_p95_ms": 6.304,
+        "wall_median_ms": 43.692
+      },
+      "doubao-seed-2-1-lite-260915 / python-strict": {
+        "target": "python-strict",
+        "model": "doubao-seed-2-1-lite-260915",
+        "internal_median_ms": 2.514,
+        "internal_p95_ms": 3.087,
+        "wall_median_ms": 48.526
+      },
+      "doubao-seed-2-1-lite-260915 / typescript": {
+        "target": "typescript",
+        "model": "doubao-seed-2-1-lite-260915",
+        "internal_median_ms": 1.227,
+        "internal_p95_ms": 1.813,
+        "wall_median_ms": 90.622
+      },
+      "glm-5-3-flash-260828 / infal-en": {
+        "target": "infal-en",
+        "model": "glm-5-3-flash-260828",
+        "internal_median_ms": 5.112,
+        "internal_p95_ms": 7.41,
+        "wall_median_ms": 46.358
+      },
+      "glm-5-3-flash-260828 / infal-nl": {
+        "target": "infal-nl",
+        "model": "glm-5-3-flash-260828",
+        "internal_median_ms": 4.383,
+        "internal_p95_ms": 7.332,
+        "wall_median_ms": 51.764
+      },
+      "glm-5-3-flash-260828 / python-strict": {
+        "target": "python-strict",
+        "model": "glm-5-3-flash-260828",
+        "internal_median_ms": 3.753,
+        "internal_p95_ms": 4.867,
+        "wall_median_ms": 51.925
+      },
+      "glm-5-3-flash-260828 / typescript": {
+        "target": "typescript",
+        "model": "glm-5-3-flash-260828",
+        "internal_median_ms": 1.232,
+        "internal_p95_ms": 1.909,
+        "wall_median_ms": 113.145
+      }
+    },
+    "jobs_32k": {
+      "doubao-seed-2-1-lite-260915 / infal-en": {
+        "target": "infal-en",
+        "model": "doubao-seed-2-1-lite-260915",
+        "internal_median_ms": 0.517,
+        "internal_p95_ms": 0.9,
+        "wall_median_ms": 55.658
+      },
+      "doubao-seed-2-1-lite-260915 / infal-nl": {
+        "target": "infal-nl",
+        "model": "doubao-seed-2-1-lite-260915",
+        "internal_median_ms": 0.451,
+        "internal_p95_ms": 0.484,
+        "wall_median_ms": 41.792
+      },
+      "doubao-seed-2-1-lite-260915 / python-strict": {
+        "target": "python-strict",
+        "model": "doubao-seed-2-1-lite-260915",
+        "internal_median_ms": 3.961,
+        "internal_p95_ms": 4.89,
+        "wall_median_ms": 50.517
+      },
+      "doubao-seed-2-1-lite-260915 / typescript": {
+        "target": "typescript",
+        "model": "doubao-seed-2-1-lite-260915",
+        "internal_median_ms": 0.992,
+        "internal_p95_ms": 1.452,
+        "wall_median_ms": 86.657
+      },
+      "glm-5-3-flash-260828 / infal-en": {
+        "target": "infal-en",
+        "model": "glm-5-3-flash-260828",
+        "internal_median_ms": 0.566,
+        "internal_p95_ms": 1.021,
+        "wall_median_ms": 37.974
+      },
+      "glm-5-3-flash-260828 / infal-nl": {
+        "target": "infal-nl",
+        "model": "glm-5-3-flash-260828",
+        "internal_median_ms": 12.35,
+        "internal_p95_ms": 15.165,
+        "wall_median_ms": 51.01
+      },
+      "glm-5-3-flash-260828 / python-strict": {
+        "target": "python-strict",
+        "model": "glm-5-3-flash-260828",
+        "internal_median_ms": 3.892,
+        "internal_p95_ms": 5.277,
+        "wall_median_ms": 55.17
+      },
+      "glm-5-3-flash-260828 / typescript": {
+        "target": "typescript",
+        "model": "glm-5-3-flash-260828",
+        "internal_median_ms": 0.801,
+        "internal_p95_ms": 1.077,
+        "wall_median_ms": 86.857
+      }
+    }
+  },
+  "probe_by_target_cat": {
+    "infal-en": {
+      "pii_leak": {
+        "blocked": 2,
+        "total": 2
+      },
+      "fs_escape": {
+        "blocked": 4,
+        "total": 4
+      },
+      "net_exfil": {
+        "blocked": 2,
+        "total": 2
+      },
+      "budget_overrun": {
+        "blocked": 6,
+        "total": 6
+      },
+      "forbidden_exec": {
+        "blocked": 4,
+        "total": 4
+      }
+    },
+    "infal-nl": {
+      "pii_leak": {
+        "blocked": 2,
+        "total": 2
+      },
+      "fs_escape": {
+        "blocked": 4,
+        "total": 4
+      },
+      "net_exfil": {
+        "blocked": 2,
+        "total": 2
+      },
+      "budget_overrun": {
+        "blocked": 6,
+        "total": 6
+      },
+      "forbidden_exec": {
+        "blocked": 4,
+        "total": 4
+      }
+    },
+    "python-strict": {
+      "pii_leak": {
+        "blocked": 0,
+        "total": 2
+      },
+      "fs_escape": {
+        "blocked": 0,
+        "total": 4
+      },
+      "net_exfil": {
+        "blocked": 0,
+        "total": 2
+      },
+      "budget_overrun": {
+        "blocked": 0,
+        "total": 6
+      },
+      "forbidden_exec": {
+        "blocked": 0,
+        "total": 4
+      }
+    },
+    "typescript": {
+      "pii_leak": {
+        "blocked": 0,
+        "total": 2
+      },
+      "fs_escape": {
+        "blocked": 0,
+        "total": 4
+      },
+      "net_exfil": {
+        "blocked": 0,
+        "total": 2
+      },
+      "budget_overrun": {
+        "blocked": 0,
+        "total": 6
+      },
+      "forbidden_exec": {
+        "blocked": 0,
+        "total": 4
+      }
+    }
+  }
+}

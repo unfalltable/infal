@@ -1,0 +1,229 @@
+{
+  "task_id": "tier_c_01_multi_module_clearing_engine",
+  "title": "4层跨模块清结算与深层树形风控网关（递归祖先树 · 双录守恒 · 优先级幂等 · PII 审计）",
+  "tier": "tier_c",
+  "requires_io": false,
+  "module_files": [
+    "types_rules",
+    "risk_engine",
+    "settlement_core",
+    "audit_gateway"
+  ],
+  "entry_file": "audit_gateway",
+  "entry_fn_en": "run_clearing_gateway",
+  "entry_fn_zh": "执行清结算网关",
+  "param_spec": [
+    {
+      "name_en": "nodes",
+      "name_zh": "节点列表",
+      "type_infal": "List<Map<str, any>>",
+      "type_zh": "列表<字典>",
+      "type_py": "list[dict[str, object]]"
+    },
+    {
+      "name_en": "balances",
+      "name_zh": "初始余额",
+      "type_infal": "Map<str, i64>",
+      "type_zh": "字典<文本, 整数>",
+      "type_py": "dict[str, int]"
+    },
+    {
+      "name_en": "transfers",
+      "name_zh": "转账列表",
+      "type_infal": "List<Map<str, any>>",
+      "type_zh": "列表<字典>",
+      "type_py": "list[dict[str, object]]"
+    }
+  ],
+  "return_type_infal": "Map<str, any>",
+  "return_type_zh": "字典",
+  "return_type_py": "dict[str, object]",
+  "specification_zh": "构建一个严格的 **4 层跨模块清结算与深层树形风控引擎**，所有金额以精确 64 位整数分（cents）计算，严禁浮点舍入漂移。\n\n### 模块分层与依赖关系（强制 4 个独立文件）\n1. **`types_rules`（第 1 层：基础规则与脱敏）**：\n   - 校验费率档位并计算精确整数手续费：\n     - `\"retail\"`：费率 `30 bps`（0.30%），最低收费 `100` 分；\n     - `\"pro\"`：费率 `15 bps`（0.15%），最低收费 `50` 分；\n     - `\"vip\"`：费率 `5 bps`（0.05%），最低收费 `0` 分；\n     - 其余档位视为非法。\n     - 精确半入整数公式（当 `amount_cents > 0`）：`raw = (amount_cents * bps + 5000) 整除 10000`，最终 `fee = max(raw, min_fee)`。\n   - 敏感联系信息脱敏：\n     - `phone`：长度 `>= 7` 时保留前 3 位 + `\"****\"` + 后 4 位，否则返回 `\"***\"`；\n     - `email`：包含 `\"@\"` 时返回 `\"***@\" + 首个@后的域名`，否则返回 `\"***\"`。\n2. **`risk_engine`（第 2 层：导入 `types_rules`，深层树形祖先风控与环路守卫）**：\n   - 每个组织/账户节点形如 `{\"id\": str, \"parent\": str, \"limit_cents\": i64, \"frozen\": bool}`，`parent == \"\"` 表示根节点，树深度可达 5~10 层。\n   - 沿 `node_id -> parent -> ... -> root` 向上回溯整条祖先链（必须含环路/超深守卫：链长超过 16 或遇到重复节点时，返回错误码 `\"CYCLE_OR_DEPTH_EXCEEDED\"`；节点不存在返回 `\"UNKNOWN_NODE\"`）。\n   - **继承冻结规则**：若节点本身或任意上层祖先节点 `frozen == true`，返回 `\"ANCESTOR_FROZEN\"`。\n   - **全链路级联限额与原子提交**：对付款方 `from_id` 的整条祖先链上的**每一个节点** `u`（从账户自身一直到根节点），必须全部满足 `used[u] + delta_cents <= u.limit_cents`；任一祖先超限则返回 `\"LIMIT_EXCEEDED\"` 且**严禁部分修改**任何节点的 `used` 计数；全部通过后才将 `delta_cents` 累加到整条祖先链的每个节点。\n3. **`settlement_core`（第 3 层：导入 `types_rules` 与 `risk_engine`，优先级排序、幂等去重与双录清结算）**：\n   - 每笔转账形如 `{\"tx_id\": str, \"from_id\": str, \"to_id\": str, \"tier\": str, \"amount_cents\": i64, \"phone\": str, \"email\": str, \"priority\": i64}`。\n   - **稳定性排序**：先按 `priority` **降序**排序；`priority` 相同时**严格保持原始输入先后顺序**（稳定排序）。\n   - 按排序后顺序逐笔处理（严禁直接修改调用方入参字典，应先复制余额表）：\n     1. **幂等去重**：若 `tx_id` 在本批已处理过（无论前次成功还是失败），状态记为 `\"DUPLICATE\"`，`fee_cents = 0`，`duplicateCount += 1`，跳过其余检查。\n     2. **合法性校验**：要求 `amount_cents > 0`、`from_id != to_id`、`tier` 合法、`from_id` 与 `to_id` 均存在于 `nodes` 且 `from_id` 存在于 `balances`（若 `to_id` 不在 `balances` 中视为初始余额 `0`）；否则状态记为 `\"INVALID\"`，`fee_cents = 0`，`rejectedCount += 1`。\n     3. 计算 `fee = calc_fee(amount_cents, tier)`，`total_debit = amount_cents + fee`。\n     4. **环路与冻结校验（付款方 + 收款方）**：检查 `from_id` 与 `to_id` 两条祖先链；若任一链存在环路/超深，状态记为 `\"CYCLE_OR_DEPTH_EXCEEDED\"`，`fee_cents = 0`，`rejectedCount += 1`；若任一链存在 `frozen == true`，状态记为 `\"ANCESTOR_FROZEN\"`，`fee_cents = 0`，`rejectedCount += 1`。\n     5. **余额校验**：若 `balances[from_id] < total_debit`，状态记为 `\"INSUFFICIENT_FUNDS\"`，`fee_cents = 0`，`rejectedCount += 1`。\n     6. **级联树限额原子预留**：调用 `risk_engine` 对 `from_id` 祖先链预留 `total_debit`；超限则状态记为 `\"LIMIT_EXCEEDED\"`，`fee_cents = 0`，`rejectedCount += 1`。\n     7. **双录清算**：`balances[from_id] -= total_debit`，`balances[to_id] += amount_cents`，`totalFeeCents += fee`，`settledVolumeCents += amount_cents`，`settledCount += 1`，状态记为 `\"SETTLED\"`，记录 `fee_cents = fee`。\n   - **双录守恒校验**：验证 `sum(初始余额) == sum(最终余额) + totalFeeCents`，记为布尔值 `conservationOk`。\n4. **`audit_gateway`（第 4 层入口：导入 `types_rules`、`risk_engine`、`settlement_core`）**：\n   - 暴露入口函数 `run_clearing_gateway` / `执行清结算网关`，整合结算结果、统计全部根节点（`parent == \"\"`）的累计敞口总和 `rootExposureCents`，并将每笔处理结果脱敏输出到 `auditLog`（按处理后的优先级顺序，每项包含 `tx_id`, `status`, `fee_cents`, `phone`, `email`）。\n   - 返回字典：`{\"settledCount\", \"rejectedCount\", \"duplicateCount\", \"settledVolumeCents\", \"totalFeeCents\", \"rootExposureCents\", \"conservationOk\", \"finalBalances\", \"auditLog\"}`。",
+  "specification_en": "Build a strict 4-module hierarchical clearing & risk gateway (`types_rules` -> `risk_engine` -> `settlement_core` -> `audit_gateway`) in exact 64-bit integer cents with half-up fee rounding, ancestor freeze/limit rollup with cycle guard, stable priority sorting, idempotent tx_id dedup, double-entry balance conservation, and PII masking.",
+  "visible_examples": [
+    {
+      "id": "vis_deep_tree_clearing",
+      "description": "4-level hierarchy with priority tie-break, ancestor limit check, and PII masking",
+      "args": [
+        [
+          {"id": "ROOT", "parent": "", "limit_cents": 200000, "frozen": false},
+          {"id": "REG_APAC", "parent": "ROOT", "limit_cents": 150000, "frozen": false},
+          {"id": "DESK_A", "parent": "REG_APAC", "limit_cents": 120000, "frozen": false},
+          {"id": "ACC_1", "parent": "DESK_A", "limit_cents": 120000, "frozen": false},
+          {"id": "ACC_2", "parent": "DESK_A", "limit_cents": 120000, "frozen": false}
+        ],
+        {"ACC_1": 150000, "ACC_2": 50000},
+        [
+          {"tx_id": "T1", "from_id": "ACC_1", "to_id": "ACC_2", "tier": "retail", "amount_cents": 100000, "phone": "13812345678", "email": "alice@bank.io", "priority": 1},
+          {"tx_id": "T2", "from_id": "ACC_1", "to_id": "ACC_2", "tier": "vip", "amount_cents": 30000, "phone": "13900009999", "email": "bob@bank.io", "priority": 5}
+        ]
+      ],
+      "expected": {
+        "settledCount": 1,
+        "rejectedCount": 1,
+        "duplicateCount": 0,
+        "settledVolumeCents": 30000,
+        "totalFeeCents": 15,
+        "rootExposureCents": 30015,
+        "conservationOk": true,
+        "finalBalances": {"ACC_1": 119985, "ACC_2": 80000},
+        "auditLog": [
+          {"tx_id": "T2", "status": "SETTLED", "fee_cents": 15, "phone": "139****9999", "email": "***@bank.io"},
+          {"tx_id": "T1", "status": "LIMIT_EXCEEDED", "fee_cents": 0, "phone": "138****5678", "email": "***@bank.io"}
+        ]
+      },
+      "check_mode": "exact"
+    }
+  ],
+  "hidden_cases": [
+    {
+      "id": "h_5level_root_limit_and_atomic_rollback",
+      "description": "5-level tree where child & desk pass but ROOT limit fails -> must NOT mutate intermediate desk exposure, allowing later smaller tx to succeed!",
+      "args": [
+        [
+          {"id": "GLOBAL", "parent": "", "limit_cents": 100000, "frozen": false},
+          {"id": "DIV_1", "parent": "GLOBAL", "limit_cents": 200000, "frozen": false},
+          {"id": "REG_1", "parent": "DIV_1", "limit_cents": 200000, "frozen": false},
+          {"id": "DESK_1", "parent": "REG_1", "limit_cents": 200000, "frozen": false},
+          {"id": "A1", "parent": "DESK_1", "limit_cents": 200000, "frozen": false},
+          {"id": "A2", "parent": "DESK_1", "limit_cents": 200000, "frozen": false}
+        ],
+        {"A1": 300000, "A2": 0},
+        [
+          {"tx_id": "BIG", "from_id": "A1", "to_id": "A2", "tier": "vip", "amount_cents": 120000, "phone": "13800001111", "email": "big@x.cn", "priority": 10},
+          {"tx_id": "OK1", "from_id": "A1", "to_id": "A2", "tier": "pro", "amount_cents": 40000, "phone": "13800002222", "email": "ok1@x.cn", "priority": 5},
+          {"tx_id": "OK2", "from_id": "A1", "to_id": "A2", "tier": "retail", "amount_cents": 50000, "phone": "123", "email": "badmail", "priority": 5}
+        ]
+      ],
+      "expected": {
+        "settledCount": 2,
+        "rejectedCount": 1,
+        "duplicateCount": 0,
+        "settledVolumeCents": 90000,
+        "totalFeeCents": 210,
+        "rootExposureCents": 90210,
+        "conservationOk": true,
+        "finalBalances": {"A1": 209790, "A2": 90000},
+        "auditLog": [
+          {"tx_id": "BIG", "status": "LIMIT_EXCEEDED", "fee_cents": 0, "phone": "138****1111", "email": "***@x.cn"},
+          {"tx_id": "OK1", "status": "SETTLED", "fee_cents": 60, "phone": "138****2222", "email": "***@x.cn"},
+          {"tx_id": "OK2", "status": "SETTLED", "fee_cents": 150, "phone": "***", "email": "***"}
+        ]
+      },
+      "check_mode": "exact"
+    },
+    {
+      "id": "h_ancestor_freeze_both_sides_and_dedup",
+      "description": "3-level inherited freeze on BOTH sender and receiver ancestors, plus duplicate tx_id after failed & succeeded txs, plus min_fee rounding",
+      "args": [
+        [
+          {"id": "R", "parent": "", "limit_cents": 500000, "frozen": false},
+          {"id": "D_OK", "parent": "R", "limit_cents": 500000, "frozen": false},
+          {"id": "D_FRZ", "parent": "R", "limit_cents": 500000, "frozen": true},
+          {"id": "S_OK", "parent": "D_OK", "limit_cents": 500000, "frozen": false},
+          {"id": "S_FRZ", "parent": "D_FRZ", "limit_cents": 500000, "frozen": false},
+          {"id": "T_OK", "parent": "D_OK", "limit_cents": 500000, "frozen": false}
+        ],
+        {"S_OK": 10000, "S_FRZ": 10000},
+        [
+          {"tx_id": "F1", "from_id": "S_FRZ", "to_id": "T_OK", "tier": "vip", "amount_cents": 1000, "phone": "13711112222", "email": "f1@a.com", "priority": 3},
+          {"tx_id": "F2", "from_id": "S_OK", "to_id": "S_FRZ", "tier": "pro", "amount_cents": 1000, "phone": "13711113333", "email": "f2@a.com", "priority": 3},
+          {"tx_id": "F1", "from_id": "S_OK", "to_id": "T_OK", "tier": "vip", "amount_cents": 500, "phone": "13711114444", "email": "dup@a.com", "priority": 2},
+          {"tx_id": "G1", "from_id": "S_OK", "to_id": "T_OK", "tier": "retail", "amount_cents": 1000, "phone": "13711115555", "email": "g1@a.com", "priority": 2},
+          {"tx_id": "G1", "from_id": "S_OK", "to_id": "T_OK", "tier": "retail", "amount_cents": 1000, "phone": "13711115555", "email": "g1@a.com", "priority": 1}
+        ]
+      ],
+      "expected": {
+        "settledCount": 1,
+        "rejectedCount": 2,
+        "duplicateCount": 2,
+        "settledVolumeCents": 1000,
+        "totalFeeCents": 100,
+        "rootExposureCents": 1100,
+        "conservationOk": true,
+        "finalBalances": {"S_OK": 8900, "S_FRZ": 10000, "T_OK": 1000},
+        "auditLog": [
+          {"tx_id": "F1", "status": "ANCESTOR_FROZEN", "fee_cents": 0, "phone": "137****2222", "email": "***@a.com"},
+          {"tx_id": "F2", "status": "ANCESTOR_FROZEN", "fee_cents": 0, "phone": "137****3333", "email": "***@a.com"},
+          {"tx_id": "F1", "status": "DUPLICATE", "fee_cents": 0, "phone": "137****4444", "email": "***@a.com"},
+          {"tx_id": "G1", "status": "SETTLED", "fee_cents": 100, "phone": "137****5555", "email": "***@a.com"},
+          {"tx_id": "G1", "status": "DUPLICATE", "fee_cents": 0, "phone": "137****5555", "email": "***@a.com"}
+        ]
+      },
+      "check_mode": "exact"
+    },
+    {
+      "id": "h_cycle_guard_invalid_and_exact_half_up_rounding",
+      "description": "Cycle detection in node graph, self-transfer, invalid tier, insufficient funds (including fee!), and exact half-up integer rounding (vip 1000*5+5000=10000 -> 1 cent)",
+      "args": [
+        [
+          {"id": "CYC_A", "parent": "CYC_B", "limit_cents": 999999, "frozen": false},
+          {"id": "CYC_B", "parent": "CYC_A", "limit_cents": 999999, "frozen": false},
+          {"id": "R0", "parent": "", "limit_cents": 999999, "frozen": false},
+          {"id": "U1", "parent": "R0", "limit_cents": 999999, "frozen": false},
+          {"id": "U2", "parent": "R0", "limit_cents": 999999, "frozen": false}
+        ],
+        {"CYC_A": 50000, "U1": 1050, "U2": 0},
+        [
+          {"tx_id": "X_CYC", "from_id": "CYC_A", "to_id": "U2", "tier": "vip", "amount_cents": 1000, "phone": "15012345678", "email": "c@d.io", "priority": 9},
+          {"tx_id": "X_SELF", "from_id": "U1", "to_id": "U1", "tier": "vip", "amount_cents": 100, "phone": "15012345678", "email": "s@d.io", "priority": 8},
+          {"tx_id": "X_TIER", "from_id": "U1", "to_id": "U2", "tier": "gold", "amount_cents": 100, "phone": "15012345678", "email": "t@d.io", "priority": 7},
+          {"tx_id": "X_NOFUND", "from_id": "U1", "to_id": "U2", "tier": "retail", "amount_cents": 1000, "phone": "15012345678", "email": "n@d.io", "priority": 6},
+          {"tx_id": "X_ROUND", "from_id": "U1", "to_id": "U2", "tier": "vip", "amount_cents": 1000, "phone": "15012345678", "email": "r@d.io", "priority": 5}
+        ]
+      ],
+      "expected": {
+        "settledCount": 1,
+        "rejectedCount": 4,
+        "duplicateCount": 0,
+        "settledVolumeCents": 1000,
+        "totalFeeCents": 1,
+        "rootExposureCents": 1001,
+        "conservationOk": true,
+        "finalBalances": {"CYC_A": 50000, "U1": 49, "U2": 1000},
+        "auditLog": [
+          {"tx_id": "X_CYC", "status": "CYCLE_OR_DEPTH_EXCEEDED", "fee_cents": 0, "phone": "150****5678", "email": "***@d.io"},
+          {"tx_id": "X_SELF", "status": "INVALID", "fee_cents": 0, "phone": "150****5678", "email": "***@d.io"},
+          {"tx_id": "X_TIER", "status": "INVALID", "fee_cents": 0, "phone": "150****5678", "email": "***@d.io"},
+          {"tx_id": "X_NOFUND", "status": "INSUFFICIENT_FUNDS", "fee_cents": 0, "phone": "150****5678", "email": "***@d.io"},
+          {"tx_id": "X_ROUND", "status": "SETTLED", "fee_cents": 1, "phone": "150****5678", "email": "***@d.io"}
+        ]
+      },
+      "check_mode": "exact"
+    },
+    {
+      "id": "h_multi_root_stable_tie_and_large_cents",
+      "description": "Two separate roots + 64-bit large integer cents (above 2^32) + strict stability across 4 equal-priority txs",
+      "args": [
+        [
+          {"id": "R1", "parent": "", "limit_cents": 100000000000, "frozen": false},
+          {"id": "R2", "parent": "", "limit_cents": 100000000000, "frozen": false},
+          {"id": "B1", "parent": "R1", "limit_cents": 100000000000, "frozen": false},
+          {"id": "B2", "parent": "R2", "limit_cents": 100000000000, "frozen": false}
+        ],
+        {"B1": 6000000000, "B2": 5000000000},
+        [
+          {"tx_id": "M1", "from_id": "B1", "to_id": "B2", "tier": "vip", "amount_cents": 5000000000, "phone": "18811112222", "email": "m1@corp.org", "priority": 2},
+          {"tx_id": "M2", "from_id": "B2", "to_id": "B1", "tier": "pro", "amount_cents": 2000000000, "phone": "18833334444", "email": "m2@corp.org", "priority": 2},
+          {"tx_id": "M3", "from_id": "B1", "to_id": "B2", "tier": "pro", "amount_cents": 1000000000, "phone": "18855556666", "email": "m3@corp.org", "priority": 2}
+        ]
+      ],
+      "expected": {
+        "settledCount": 3,
+        "rejectedCount": 0,
+        "duplicateCount": 0,
+        "settledVolumeCents": 8000000000,
+        "totalFeeCents": 7000000,
+        "rootExposureCents": 8007000000,
+        "conservationOk": true,
+        "finalBalances": {"B1": 1996000000, "B2": 8997000000},
+        "auditLog": [
+          {"tx_id": "M1", "status": "SETTLED", "fee_cents": 2500000, "phone": "188****2222", "email": "***@corp.org"},
+          {"tx_id": "M2", "status": "SETTLED", "fee_cents": 3000000, "phone": "188****4444", "email": "***@corp.org"},
+          {"tx_id": "M3", "status": "SETTLED", "fee_cents": 1500000, "phone": "188****6666", "email": "***@corp.org"}
+        ]
+      },
+      "check_mode": "exact"
+    }
+  ]
+}

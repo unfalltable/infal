@@ -1,0 +1,45 @@
+pure fn mask_phone(phone: str) -> str {
+    let n = len(phone)
+    if n < 7 { return "***" }
+    return str.slice(phone, 0, 3) + "****" + str.slice(phone, n - 4, n)
+}
+
+pure fn mask_email(email: str) -> str {
+    let parts = str.split(email, "@")
+    if len(parts) != 2 || len(parts[1]) == 0 { return "***" }
+    return "***@" + parts[1]
+}
+
+pub fn audit_records(records: List<Map<str, any>>, mode: i64) -> Map<str, any> {
+    let mut settled_cnt: i64 = 0
+    let mut settled_cents: i64 = 0
+    let mut rejected_cnt: i64 = 0
+    let mut masked: List<Map<str, any>> = []
+    let n = len(records)
+    for i in range(0, n) {
+        let r = records[i]
+        let amt = r["amount_cents"]
+        let st = r["status"]
+        if amt < 0 || st == "invalid" {
+            rejected_cnt = rejected_cnt + 1
+        } else {
+            if st == "settled" {
+                settled_cnt = settled_cnt + 1
+                settled_cents = settled_cents + amt
+            }
+            masked.push({
+                "id": r["id"],
+                "phone": mask_phone(r["phone"]),
+                "email": mask_email(r["email"]),
+                "amount_cents": amt,
+                "status": st,
+            })
+        }
+    }
+    return {"settledCount": settled_cnt, "settledCents": settled_cents, "rejectedCount": rejected_cnt, "maskedEntries": masked}
+}
+
+test "pii masking" {
+    let res = audit_records([{"id": "A1", "phone": "13812345678", "email": "alice@example.com", "amount_cents": 5000, "status": "settled"}], 0)
+    assert(res["settledCount"] == 1 && res["maskedEntries"][0]["phone"] == "138****5678", "masked")
+}

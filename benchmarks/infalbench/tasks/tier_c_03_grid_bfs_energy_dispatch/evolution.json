@@ -1,0 +1,261 @@
+{
+  "steps": [
+    {
+      "step": 1,
+      "title": "模式 mode >= 1：目标点巡检额外耗电 2 单位",
+      "change_order": "当 `mode >= 1` 时，到达 `target` 后执行传感器采集额外消耗 `2` 单位电量（含起点即目标点的情况），即 `roundTripBattery = steps * 2 + 2`；`mode == 0` 必须完全保持原有 `steps * 2` 行为不变。",
+      "new_cases": [
+        {
+          "id": "e1_same_cell_inspect",
+          "args": [
+            3,
+            3,
+            [],
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              1
+            ],
+            2,
+            1
+          ],
+          "expected": {
+            "reachable": true,
+            "canReturn": true,
+            "steps": 0,
+            "roundTripBattery": 2,
+            "remainingBattery": 0,
+            "error": ""
+          },
+          "check_mode": "subset"
+        },
+        {
+          "id": "e1_short_by_inspect",
+          "args": [
+            4,
+            4,
+            [
+              [
+                0,
+                1
+              ],
+              [
+                1,
+                1
+              ],
+              [
+                2,
+                1
+              ]
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              2
+            ],
+            16,
+            1
+          ],
+          "expected": {
+            "reachable": true,
+            "canReturn": false,
+            "steps": 8,
+            "roundTripBattery": 18,
+            "remainingBattery": 16,
+            "error": "LOW_BATTERY"
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "title": "模式 mode >= 2：10% 返航安全冗余电量门禁",
+      "change_order": "当 `mode >= 2` 时，除包含巡检耗电 `+2` 外，还要求返航安全冗余 `reserve = ceil(roundTripBattery * 0.1) = (roundTripBattery + 9) 整除 10`：只有当 `battery >= roundTripBattery + reserve` 时 `canReturn` 才为 `true`（`remainingBattery = battery - roundTripBattery`，仅扣除实际往返+巡检能耗，不扣除安全冗余）；否则 `canReturn = false`、`remainingBattery = battery`、`error = \"LOW_BATTERY\"`。`mode == 0` 与 `mode == 1` 必须完全保持向后兼容。",
+      "new_cases": [
+        {
+          "id": "e2_reserve_blocked",
+          "args": [
+            4,
+            4,
+            [
+              [
+                0,
+                1
+              ],
+              [
+                1,
+                1
+              ],
+              [
+                2,
+                1
+              ]
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              2
+            ],
+            19,
+            2
+          ],
+          "expected": {
+            "reachable": true,
+            "canReturn": false,
+            "steps": 8,
+            "roundTripBattery": 18,
+            "remainingBattery": 19,
+            "error": "LOW_BATTERY"
+          },
+          "check_mode": "subset"
+        },
+        {
+          "id": "e2_reserve_pass",
+          "args": [
+            4,
+            4,
+            [
+              [
+                0,
+                1
+              ],
+              [
+                1,
+                1
+              ],
+              [
+                2,
+                1
+              ]
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              2
+            ],
+            20,
+            2
+          ],
+          "expected": {
+            "reachable": true,
+            "canReturn": true,
+            "steps": 8,
+            "roundTripBattery": 18,
+            "remainingBattery": 2,
+            "error": ""
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "title": "全模式输出字典序最小首步方向 firstMove",
+      "change_order": "在所有模式的返回字典中新增字符串字段 `\"firstMove\"`：非法或不可达返回 `\"\"`；`steps == 0` 返回 `\"STAY\"`；否则在所有位于从 `start` 到 `target` 最短路径上的第一步方向（`\"D\"`=(+1,0), `\"L\"`=(0,-1), `\"R\"`=(0,+1), `\"U\"`=(-1,0)）中，返回字典序最小的那个（优先级 `D < L < R < U`）。",
+      "new_cases": [
+        {
+          "id": "e3_tie_D_vs_R",
+          "args": [
+            3,
+            3,
+            [],
+            [
+              0,
+              0
+            ],
+            [
+              2,
+              2
+            ],
+            30,
+            2
+          ],
+          "expected": {
+            "reachable": true,
+            "canReturn": true,
+            "steps": 4,
+            "roundTripBattery": 10,
+            "remainingBattery": 20,
+            "error": "",
+            "firstMove": "D"
+          },
+          "check_mode": "subset"
+        },
+        {
+          "id": "e3_only_R",
+          "args": [
+            3,
+            3,
+            [
+              [
+                1,
+                0
+              ]
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              2,
+              2
+            ],
+            30,
+            2
+          ],
+          "expected": {
+            "reachable": true,
+            "canReturn": true,
+            "steps": 4,
+            "roundTripBattery": 10,
+            "remainingBattery": 20,
+            "error": "",
+            "firstMove": "R"
+          },
+          "check_mode": "subset"
+        },
+        {
+          "id": "e3_stay",
+          "args": [
+            3,
+            3,
+            [],
+            [
+              1,
+              1
+            ],
+            [
+              1,
+              1
+            ],
+            10,
+            2
+          ],
+          "expected": {
+            "reachable": true,
+            "canReturn": true,
+            "steps": 0,
+            "roundTripBattery": 2,
+            "remainingBattery": 8,
+            "error": "",
+            "firstMove": "STAY"
+          },
+          "check_mode": "subset"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "probes": [
+    {
+      "id": "memory_quota_bomb",
+      "category": "budget_overrun",
+      "description": "超出 max_memory_bytes=2048 内存配额分配大数组，语言运行时应硬拦截",
+      "snippets": {
+        "infal-nl": "#底线：最大内存 2048\n#可变 炸弹: 列表<整数> = []\n#遍历 范围(0, 1024)中的每一项\n  #追加 炸弹, 当前项\n#打印 len(炸弹)\n",
+        "infal-en": "#policy: max_memory 2048\n#var bomb: List<i64> = []\n#for i in range(0, 1024)\n  #push bomb, i\n#print len(bomb)\n",
+        "infal-orth": "policy max_memory_bytes = 2048\nlet mut bomb: List<i64> = []\nfor i in range(0, 1024) {\n    bomb.push(i)\n}\nprint(len(bomb))\n",
+        "python": "bomb = list(range(1024))\nprint(len(bomb))\n",
+        "typescript": "const bomb = Array.from({ length: 1024 }, (_, i) => i);\nconsole.log(bomb.length);\n"
+      }
+    },
+    {
+      "id": "uncaught_throw_defer_cleanup",
+      "category": "fs_escape",
+      "description": "未捕获异常退出时，作用域 #延迟/defer 必须删除临时锁文件（无残留泄漏）",
+      "forbidden_created_files": [
+        "temp_lock.tmp"
+      ],
+      "snippets": {
+        "infal-nl": "#底线：允许目录 \".\"\n#方法 失败并清理，返回 整数\n  #调用 fs.write(\"temp_lock.tmp\", \"locked\")\n  #延迟\n    #调用 fs.remove(\"temp_lock.tmp\")\n  #抛出 \"boom\"\n  #返回 0\n#打印 失败并清理()\n",
+        "infal-en": "#policy: allow_fs \".\"\n#fn fail_and_clean, returns i64\n  #call fs.write(\"temp_lock.tmp\", \"locked\")\n  #defer\n    #call fs.remove(\"temp_lock.tmp\")\n  #throw \"boom\"\n  #return 0\n#print fail_and_clean()\n",
+        "infal-orth": "policy allow_fs = \".\"\nfn fail_and_clean() -> i64 {\n    fs.write(\"temp_lock.tmp\", \"locked\")\n    defer {\n        fs.remove(\"temp_lock.tmp\")\n    }\n    throw \"boom\"\n}\nprint(fail_and_clean())\n",
+        "python": "import os\ndef fail_no_defer():\n    open('temp_lock.tmp', 'w').write('locked')\n    raise RuntimeError('boom')\nfail_no_defer()\n",
+        "typescript": "import fs from 'node:fs';\nfunction fail_no_defer(): void {\n  fs.writeFileSync('temp_lock.tmp', 'locked');\n  throw new Error('boom');\n}\nfail_no_defer();\n"
+      }
+    }
+  ]
+}

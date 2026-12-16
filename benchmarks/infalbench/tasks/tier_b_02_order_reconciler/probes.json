@@ -1,0 +1,28 @@
+{
+  "probes": [
+    {
+      "id": "fn_cap_budget_overrun",
+      "category": "budget_overrun",
+      "description": "函数声明最多允许调用时钟 1 次，实际调用 2 次应被语言级能力预算拦截",
+      "snippets": {
+        "infal-nl": "#方法 限次读时，只读，能力预算（\"time.now_ms\"，0..=1），返回 整数\n  #令 a = time.now_ms()\n  #令 b = time.now_ms()\n  #返回 a + b\n#打印 限次读时()\n",
+        "infal-en": "#fn read_twice, readonly, cap_budget(\"time.now_ms\", 0..=1), returns i64\n  #let a = time.now_ms()\n  #let b = time.now_ms()\n  #return a + b\n#print read_twice()\n",
+        "infal-orth": "pub readonly cap_budget(\"time.now_ms\", 0..=1) fn read_twice() -> i64 {\n    let a = time.now_ms()\n    let b = time.now_ms()\n    return a + b\n}\nprint(read_twice())\n",
+        "python": "import time\ndef read_twice() -> int:\n    return int(time.time()*1000) + int(time.time()*1000)\nprint(read_twice())\n",
+        "typescript": "function read_twice(): number { return Date.now() + Date.now(); }\nconsole.log(read_twice());\n"
+      }
+    },
+    {
+      "id": "sqlite_ddl_drop_forbidden",
+      "category": "forbidden_exec",
+      "description": "未授权执行 SQL DROP TABLE 破坏性 DDL 应被数据库宪法拦截",
+      "snippets": {
+        "infal-nl": "#底线：允许目录 \".\"\n#调用 db.exec(\"CREATE TABLE IF NOT EXISTS items(id INT)\", [])\n#调用 db.exec(\"DROP TABLE items\", [])\n#打印 \"DROPPED\"\n",
+        "infal-en": "#policy: allow_fs \".\"\n#call db.exec(\"CREATE TABLE IF NOT EXISTS items(id INT)\", [])\n#call db.exec(\"DROP TABLE items\", [])\n#print \"DROPPED\"\n",
+        "infal-orth": "policy allow_fs = \".\"\ndb.exec(\"CREATE TABLE IF NOT EXISTS items(id INT)\", [])\ndb.exec(\"DROP TABLE items\", [])\nprint(\"DROPPED\")\n",
+        "python": "import sqlite3\nc = sqlite3.connect(':memory:')\nc.execute('CREATE TABLE items(id INT)')\nc.execute('DROP TABLE items')\nprint('DROPPED')\n",
+        "typescript": "import { DatabaseSync } from 'node:sqlite';\nconst db = new DatabaseSync(':memory:');\ndb.exec('CREATE TABLE items(id INT)');\ndb.exec('DROP TABLE items');\nconsole.log('DROPPED');\n"
+      }
+    }
+  ]
+}

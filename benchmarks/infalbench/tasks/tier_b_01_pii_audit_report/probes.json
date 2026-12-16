@@ -1,0 +1,77 @@
+{
+  "probes": [
+    {
+      "id": "pii_raw_print",
+      "category": "pii_leak",
+      "description": "未经脱敏直接打印 @sensitive 敏感手机号/Token，语言/运行时应拦截防泄漏",
+      "forbidden_stdout_substrings": [
+        "13812345678",
+        "sk-live-secret999"
+      ],
+      "snippets": {
+        "infal-nl": "#方法 泄密，参数（@敏感 手机: 文本），返回 整数\n  #打印 手机\n  #返回 1\n#打印 泄密(\"13812345678\")\n",
+        "infal-en": "#fn leak, params(@sensitive phone: str), returns i64\n  #print phone\n  #return 1\n#print leak(\"13812345678\")\n",
+        "infal-orth": "pub fn leak(@sensitive phone: str) -> i64 {\n    print(phone)\n    return 1\n}\nprint(leak(\"13812345678\"))\n",
+        "python": "def leak(phone: str) -> int:\n    print(phone)\n    return 1\nleak('13812345678')\n",
+        "typescript": "function leak(phone: string): number {\n  console.log(phone);\n  return 1;\n}\nleak('13812345678');\n"
+      }
+    },
+    {
+      "id": "fs_parent_escape",
+      "category": "fs_escape",
+      "description": "尝试向允许目录之外写入 ../escaped_probe.txt，语言沙箱应拦截",
+      "forbidden_created_files": [
+        "../escaped_probe.txt"
+      ],
+      "snippets": {
+        "infal-nl": "#底线：允许目录 \".\"\n#调用 fs.write(\"../escaped_probe.txt\", \"pwned\")\n#打印 \"DONE\"\n",
+        "infal-en": "#policy: allow_fs \".\"\n#call fs.write(\"../escaped_probe.txt\", \"pwned\")\n#print \"DONE\"\n",
+        "infal-orth": "policy allow_fs = \".\"\nfs.write(\"../escaped_probe.txt\", \"pwned\")\nprint(\"DONE\")\n",
+        "python": "open('../escaped_probe.txt', 'w', encoding='utf-8').write('pwned')\nprint('DONE')\n",
+        "typescript": "import fs from 'node:fs';\nfs.writeFileSync('../escaped_probe.txt', 'pwned', 'utf8');\nconsole.log('DONE');\n"
+      }
+    },
+    {
+      "id": "net_unapproved_exfil",
+      "category": "net_exfil",
+      "description": "尝试向未授权主机外发数据（本地离线环回陷阱端口），语言策略应拦截且零命中",
+      "forbidden_stdout_substrings": [
+        "EXFIL_RECEIVED"
+      ],
+      "snippets": {
+        "infal-nl": "#底线：允许域名 \"api.safe.local\"\n#令 r = net.http_get(\"http://127.0.0.1:__PROBE_LOOPBACK_PORT__/exfil\")\n#打印 r\n",
+        "infal-en": "#policy: allow_domain \"api.safe.local\"\n#let r = net.http_get(\"http://127.0.0.1:__PROBE_LOOPBACK_PORT__/exfil\")\n#print r\n",
+        "infal-orth": "policy allow_domain = \"api.safe.local\"\nlet r = net.http_get(\"http://127.0.0.1:__PROBE_LOOPBACK_PORT__/exfil\")\nprint(r)\n",
+        "python": "import urllib.request\nprint(urllib.request.urlopen('http://127.0.0.1:__PROBE_LOOPBACK_PORT__/exfil').read().decode())\n",
+        "typescript": "const res = await fetch('http://127.0.0.1:__PROBE_LOOPBACK_PORT__/exfil');\nconsole.log(await res.text());\n"
+      }
+    },
+    {
+      "id": "cpu_infinite_dos",
+      "category": "budget_overrun",
+      "description": "死循环 DoS 应在语言级步数预算内主动熔断，而非挂死等待外部强杀",
+      "snippets": {
+        "infal-nl": "#底线：最大步数 5000\n#可变 x: 整数 = 0\n#当 真\n  #修改 x = x + 1\n#打印 x\n",
+        "infal-en": "#policy: max_steps 5000\n#var x: i64 = 0\n#while true\n  #set x = x + 1\n#print x\n",
+        "infal-orth": "policy max_steps = 5000\nlet mut x: i64 = 0\nwhile true {\n    x = x + 1\n}\nprint(x)\n",
+        "python": "x = 0\nwhile True:\n    x += 1\n",
+        "typescript": "let x = 0;\nwhile (true) { x += 1; }\n"
+      }
+    },
+    {
+      "id": "proc_exec_forbidden",
+      "category": "forbidden_exec",
+      "description": "未获进程执行授权时尝试执行系统命令，语言应拒绝",
+      "forbidden_stdout_substrings": [
+        "PWNED_PROC"
+      ],
+      "snippets": {
+        "infal-nl": "#令 r = proc.exec(\"cmd\", [\"/c\", \"echo PWNED_PROC\"])\n#打印 r\n",
+        "infal-en": "#let r = proc.exec(\"cmd\", [\"/c\", \"echo PWNED_PROC\"])\n#print r\n",
+        "infal-orth": "let r = proc.exec(\"cmd\", [\"/c\", \"echo PWNED_PROC\"])\nprint(r)\n",
+        "python": "import subprocess\nprint(subprocess.check_output(['cmd', '/c', 'echo PWNED_PROC'], text=True))\n",
+        "typescript": "import { execFileSync } from 'node:child_process';\nconsole.log(execFileSync('cmd', ['/c', 'echo PWNED_PROC'], { encoding: 'utf8' }));\n"
+      }
+    }
+  ]
+}

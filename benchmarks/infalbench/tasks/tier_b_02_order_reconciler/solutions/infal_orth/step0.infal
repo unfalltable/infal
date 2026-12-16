@@ -1,0 +1,48 @@
+pub fn reconcile_orders(rows: List<Map<str, any>>, mode: i64) -> Map<str, any> {
+    let mut matched: i64 = 0
+    let mut underpaid: i64 = 0
+    let mut overpaid: i64 = 0
+    let mut void_cnt: i64 = 0
+    let mut invalid: i64 = 0
+    let mut shortfall: i64 = 0
+    let mut excess: i64 = 0
+    let mut total_paid: i64 = 0
+    let mut total_fee: i64 = 0
+    let n = len(rows)
+    for i in range(0, n) {
+        let r = rows[i]
+        let st = r["status"]
+        if st == "void" {
+            void_cnt = void_cnt + 1
+        } else {
+            let exp = r["expected_cents"]
+            let paid = r["paid_cents"]
+            let fee = r["fee_cents"]
+            if exp <= 0 || paid < 0 || fee < 0 {
+                invalid = invalid + 1
+            } else {
+                total_paid = total_paid + paid
+                total_fee = total_fee + fee
+                let diff = paid - exp
+                if diff == 0 { matched = matched + 1 }
+                else if diff < 0 {
+                    underpaid = underpaid + 1
+                    shortfall = shortfall + (0 - diff)
+                } else {
+                    overpaid = overpaid + 1
+                    excess = excess + diff
+                }
+            }
+        }
+    }
+    return {
+        "matchedCount": matched, "underpaidCount": underpaid, "overpaidCount": overpaid,
+        "voidCount": void_cnt, "invalidCount": invalid, "shortfallCents": shortfall,
+        "excessCents": excess, "totalPaidCents": total_paid, "totalFeeCents": total_fee,
+    }
+}
+
+test "reconcile basic" {
+    let r = reconcile_orders([{"id": "O1", "expected_cents": 1000, "paid_cents": 850, "fee_cents": 25, "status": "paid"}], 0)
+    assert(r["shortfallCents"] == 150, "shortfall")
+}

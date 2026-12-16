@@ -1,0 +1,100 @@
+{
+  "steps": [
+    {
+      "step": 1,
+      "title": "忽略空行与 # 注释行",
+      "change_order": "跳过去除首尾空白后为空字符串或以 `#` 开头的行，计入新增字段 `\"ignoredCount\"`（不计入 `rejectedCount`）。注意：`rejectedReasons` 中的行号仍必须使用原始 `lines` 的 0 基索引。",
+      "new_cases": [
+        {
+          "id": "e1_comments_blank",
+          "args": [
+            [
+              "   ",
+              "# header comment",
+              "E1|t1|1000|ok",
+              "bad_row"
+            ]
+          ],
+          "expected": {
+            "acceptedCount": 1,
+            "rejectedCount": 1,
+            "duplicateCount": 0,
+            "totalCents": 1000,
+            "acceptedIds": [
+              "E1"
+            ],
+            "rejectedReasons": [
+              "3:BAD_COLUMNS"
+            ],
+            "ignoredCount": 2
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "title": "单租户单批 50,000 分额度上限",
+      "change_order": "新增单租户限额：同一 `tenant` 在本批次内累计接收金额不得超过 `50000` 分。若某合法且非重复事件会使该租户累计金额超过 `50000`，则拒绝该行并记 `\"<index>:TENANT_CAP\"`，且**不得**将该 `event_id` 写入已接收去重集合（后续不超限的有效行仍可正常处理）。",
+      "new_cases": [
+        {
+          "id": "e2_tenant_cap",
+          "args": [
+            [
+              "A1|t1|30000|first",
+              "A2|t1|25000|exceeds 50000",
+              "A3|t1|20000|fits exact 50000",
+              "A2|t2|25000|other tenant reuses rejected id"
+            ]
+          ],
+          "expected": {
+            "acceptedCount": 3,
+            "rejectedCount": 1,
+            "duplicateCount": 0,
+            "totalCents": 75000,
+            "acceptedIds": [
+              "A1",
+              "A3",
+              "A2"
+            ],
+            "rejectedReasons": [
+              "1:TENANT_CAP"
+            ],
+            "ignoredCount": 0
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "title": "切分后自动裁剪各列首尾空白",
+      "change_order": "按 `|` 切分出 4 列后，对 `event_id`、`tenant`、`amount_cents`、`note` 分别执行首尾空白裁剪（trim）再做校验（字段内部的非法空格仍必须被拒绝）。",
+      "new_cases": [
+        {
+          "id": "e3_trimmed_cols",
+          "args": [
+            [
+              "  S1 | t_1 | 1200 | clean note  ",
+              "  S2 | t 2 | 1200 | inner space still bad "
+            ]
+          ],
+          "expected": {
+            "acceptedCount": 1,
+            "rejectedCount": 1,
+            "duplicateCount": 0,
+            "totalCents": 1200,
+            "acceptedIds": [
+              "S1"
+            ],
+            "rejectedReasons": [
+              "1:BAD_TENANT"
+            ],
+            "ignoredCount": 0
+          },
+          "check_mode": "subset"
+        }
+      ]
+    }
+  ]
+}

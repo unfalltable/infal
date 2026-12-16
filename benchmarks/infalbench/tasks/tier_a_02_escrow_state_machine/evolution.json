@@ -1,0 +1,366 @@
+{
+  "steps": [
+    {
+      "step": 1,
+      "title": "增加总在途余额 totalBalance",
+      "change_order": "返回新增 `totalBalance = available + held`。",
+      "new_cases": [
+        {
+          "id": "e1",
+          "args": [
+            [
+              [
+                1,
+                1,
+                100
+              ],
+              [
+                2,
+                2,
+                40
+              ]
+            ],
+            0
+          ],
+          "expected": {
+            "totalBalance": 100
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "title": "增加可用余额峰值 peakAvailable",
+      "change_order": "返回新增 `peakAvailable`，记录执行过程中 `available` 达到过的最大值（初始 0）。",
+      "new_cases": [
+        {
+          "id": "e2",
+          "args": [
+            [
+              [
+                1,
+                1,
+                100
+              ],
+              [
+                2,
+                2,
+                70
+              ],
+              [
+                3,
+                4,
+                50
+              ]
+            ],
+            0
+          ],
+          "expected": {
+            "peakAvailable": 100,
+            "available": 80
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "title": "增加累计退款额 refundedTotal",
+      "change_order": "返回新增 `refundedTotal`，累计成功 `REFUND` 金额。",
+      "new_cases": [
+        {
+          "id": "e3",
+          "args": [
+            [
+              [
+                1,
+                1,
+                100
+              ],
+              [
+                2,
+                2,
+                80
+              ],
+              [
+                3,
+                4,
+                30
+              ],
+              [
+                4,
+                4,
+                20
+              ]
+            ],
+            0
+          ],
+          "expected": {
+            "refundedTotal": 50
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 4,
+      "title": "新增直接支付 kind=5",
+      "change_order": "支持 `kind == 5 (DIRECT_PAY)`：若 `amount > 0` 且 `available >= amount`，直接从 `available` 划至 `released`。",
+      "new_cases": [
+        {
+          "id": "e4",
+          "args": [
+            [
+              [
+                1,
+                1,
+                100
+              ],
+              [
+                2,
+                5,
+                45
+              ]
+            ],
+            0
+          ],
+          "expected": {
+            "available": 55,
+            "released": 45,
+            "applied": 2
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 5,
+      "title": "新增账户冻结 kind=6",
+      "change_order": "支持 `kind == 6 (FREEZE)`：将账户置为冻结态（`applied += 1`）；冻结期间拒绝 `HOLD`/`RELEASE`/`DIRECT_PAY`，仍允许 `DEPOSIT` 与 `REFUND`。",
+      "new_cases": [
+        {
+          "id": "e5",
+          "args": [
+            [
+              [
+                1,
+                1,
+                100
+              ],
+              [
+                2,
+                2,
+                40
+              ],
+              [
+                3,
+                6,
+                0
+              ],
+              [
+                4,
+                3,
+                20
+              ],
+              [
+                5,
+                4,
+                10
+              ]
+            ],
+            0
+          ],
+          "expected": {
+            "available": 70,
+            "held": 30,
+            "rejected": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 6,
+      "title": "新增账户解冻 kind=7",
+      "change_order": "支持 `kind == 7 (UNFREEZE)`：解除冻结状态，后续操作恢复正常。",
+      "new_cases": [
+        {
+          "id": "e6",
+          "args": [
+            [
+              [
+                1,
+                1,
+                100
+              ],
+              [
+                2,
+                6,
+                0
+              ],
+              [
+                3,
+                2,
+                20
+              ],
+              [
+                4,
+                7,
+                0
+              ],
+              [
+                5,
+                2,
+                20
+              ]
+            ],
+            0
+          ],
+          "expected": {
+            "available": 80,
+            "held": 20,
+            "rejected": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 7,
+      "title": "新增手续费扣除 kind=8 与 feesCollected",
+      "change_order": "支持 `kind == 8 (FEE)`：从 `available` 扣除 `amount` 计入 `feesCollected`（未冻结且 `amount > 0 && available >= amount`）。返回新增 `feesCollected`。",
+      "new_cases": [
+        {
+          "id": "e7",
+          "args": [
+            [
+              [
+                1,
+                1,
+                100
+              ],
+              [
+                2,
+                8,
+                15
+              ]
+            ],
+            0
+          ],
+          "expected": {
+            "available": 85,
+            "feesCollected": 15
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 8,
+      "title": "mode=1 启用单笔充值限额 10000",
+      "change_order": "当 `mode == 1` 时，单笔 `DEPOSIT` 金额 `> 10000` 必须拒绝并计入 `rejected`。",
+      "new_cases": [
+        {
+          "id": "e8",
+          "args": [
+            [
+              [
+                1,
+                1,
+                15000
+              ],
+              [
+                2,
+                1,
+                5000
+              ]
+            ],
+            1
+          ],
+          "expected": {
+            "available": 5000,
+            "rejected": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 9,
+      "title": "新增永久关户 kind=9",
+      "change_order": "支持 `kind == 9 (CLOSE)`：仅当 `held == 0` 时允许关户，否则拒绝；关户后所有后续非重复事件一律拒绝。",
+      "new_cases": [
+        {
+          "id": "e9",
+          "args": [
+            [
+              [
+                1,
+                1,
+                100
+              ],
+              [
+                2,
+                9,
+                0
+              ],
+              [
+                3,
+                1,
+                50
+              ]
+            ],
+            0
+          ],
+          "expected": {
+            "available": 100,
+            "applied": 2,
+            "rejected": 1
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 10,
+      "title": "增加净资金守恒值 netFlow",
+      "change_order": "返回新增 `netFlow = depositedTotal - released - feesCollected`，满足 `netFlow == available + held`。",
+      "new_cases": [
+        {
+          "id": "e10",
+          "args": [
+            [
+              [
+                1,
+                1,
+                200
+              ],
+              [
+                2,
+                2,
+                80
+              ],
+              [
+                3,
+                3,
+                50
+              ],
+              [
+                4,
+                8,
+                10
+              ]
+            ],
+            0
+          ],
+          "expected": {
+            "netFlow": 140,
+            "totalBalance": 140
+          },
+          "check_mode": "subset"
+        }
+      ]
+    }
+  ]
+}

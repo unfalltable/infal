@@ -1,0 +1,326 @@
+=== FILE: types_rules.infal ===
+pub pure fn is_valid_tier(tier: str) -> bool {
+    return tier == "retail" || tier == "pro" || tier == "vip"
+}
+
+pub pure fn calc_fee(amount_cents: i64, tier: str) -> i64 {
+    if amount_cents <= 0 {
+        return 0
+    }
+    let mut bps: i64 = 0
+    let mut min_fee: i64 = 0
+    if tier == "retail" {
+        bps = 30
+        min_fee = 100
+    } else if tier == "pro" {
+        bps = 15
+        min_fee = 50
+    } else if tier == "vip" {
+        bps = 5
+        min_fee = 0
+    } else {
+        return -1
+    }
+    let raw: i64 = idiv(amount_cents * bps + 5000, 10000)
+    if raw >= min_fee {
+        return raw
+    }
+    return min_fee
+}
+
+pub pure fn mask_phone(phone: str) -> str {
+    let n: i64 = str.len(phone)
+    if n >= 7 {
+        return str.slice(phone, 0, 3) + "****" + str.slice(phone, n - 4, n)
+    }
+    return "***"
+}
+
+pub pure fn mask_email(email: str) -> str {
+    let idx: i64 = str.index_of(email, "@")
+    if idx >= 0 {
+        return "***@" + str.slice(email, idx + 1, str.len(email))
+    }
+    return "***"
+}
+
+
+=== FILE: risk_engine.infal ===
+use "./types_rules" as rules
+
+pub pure fn build_node_index(nodes: List<Map<str, any>>) -> Map<str, any> {
+    let mut idx: Map<str, any> = {}
+    let n: i64 = len(nodes)
+    for i in 0..n {
+        let node = nodes[i]
+        let nid: str = to_string(node["id"])
+        idx[nid] = node
+    }
+    return idx
+}
+
+pub pure fn check_chain(node_index: Map<str, any>, start_id: str) -> Map<str, any> {
+    let mut chain: List<str> = []
+    let mut seen: Map<str, bool> = {}
+    let mut cur: str = start_id
+    let mut frozen: bool = false
+    while cur != "" {
+        if map.has(seen, cur) || len(chain) >= 16 {
+            return {"status": "CYCLE_OR_DEPTH_EXCEEDED", "chain": []}
+        }
+        if !map.has(node_index, cur) {
+            return {"status": "UNKNOWN_NODE", "chain": []}
+        }
+        seen[cur] = true
+        chain.push(cur)
+        let node = node_index[cur]
+        if node["frozen"] == true {
+            frozen = true
+        }
+        cur = to_string(node["parent"])
+    }
+    if frozen {
+        return {"status": "ANCESTOR_FROZEN", "chain": chain}
+    }
+    return {"status": "OK", "chain": chain}
+}
+
+pub pure fn try_reserve(node_index: Map<str, any>, used_in: Map<str, i64>, from_id: str, delta_cents: i64) -> Map<str, any> {
+    let _ok: bool = rules.is_valid_tier("vip")
+    let chk = check_chain(node_index, from_id)
+    let st: str = to_string(chk["status"])
+    if st != "OK" {
+        return {"status": st, "used": used_in}
+    }
+    let chain = chk["chain"]
+    let clen: i64 = len(chain)
+    for i in 0..clen {
+        let nid: str = to_string(chain[i])
+        let cur_u: i64 = map.get(used_in, nid).unwrap_or(0)
+        let lim: i64 = to_int(node_index[nid]["limit_cents"])
+        if cur_u + delta_cents > lim {
+            return {"status": "LIMIT_EXCEEDED", "used": used_in}
+        }
+    }
+    let mut used_out: Map<str, i64> = map.merge({}, used_in)
+    for i in 0..clen {
+        let nid: str = to_string(chain[i])
+        let cur_u: i64 = map.get(used_out, nid).unwrap_or(0)
+        used_out[nid] = cur_u + delta_cents
+    }
+    return {"status": "OK", "used": used_out}
+}
+
+pub pure fn sum_root_exposure(nodes: List<Map<str, any>>, used_map: Map<str, i64>) -> i64 {
+    let mut total: i64 = 0
+    let n: i64 = len(nodes)
+    for i in 0..n {
+        let node = nodes[i]
+        if to_string(node["parent"]) == "" {
+            let nid: str = to_string(node["id"])
+            total += map.get(used_map, nid).unwrap_or(0)
+        }
+    }
+    return total
+}
+
+
+=== FILE: settlement_core.infal ===
+use "./types_rules" as rules
+use "./risk_engine" as risk
+
+pure fn stable_sort_indices(transfers: List<Map<str, any>>) -> List<i64> {
+    let n: i64 = len(transfers)
+    let mut order: List<i64> = []
+    for i in 0..n {
+        order.push(i)
+    }
+    // Insertion sort is guaranteed stable: priority DESC, orig_idx ASC
+    for i in 1..n {
+        let key_idx: i64 = order[i]
+        let key_pri: i64 = to_int(transfers[key_idx]["priority"])
+        let mut j: i64 = i - 1
+        while j >= 0 {
+            let prev_idx: i64 = order[j]
+            let prev_pri: i64 = to_int(transfers[prev_idx]["priority"])
+            if prev_pri < key_pri {
+                order[j + 1] = prev_idx
+                j -= 1
+            } else {
+                break
+            }
+        }
+        order[j + 1] = key_idx
+    }
+    return order
+}
+
+pub pure fn execute_batch(nodes: List<Map<str, any>>, balances: Map<str, i64>, transfers: List<Map<str, any>>) -> Map<str, any> {
+    let node_index = risk.build_node_index(nodes)
+    let mut bal: Map<str, i64> = map.merge({}, balances)
+    let mut init_sum: i64 = 0
+    let bvals = map.values(bal)
+    let bvlen: i64 = len(bvals)
+    for i in 0..bvlen {
+        init_sum += to_int(bvals[i])
+    }
+    let mut used: Map<str, i64> = {}
+    let mut seen_tx: Map<str, bool> = {}
+    let mut settled_count: i64 = 0
+    let mut rejected_count: i64 = 0
+    let mut duplicate_count: i64 = 0
+    let mut settled_vol: i64 = 0
+    let mut total_fee: i64 = 0
+    let mut raw_log: List<Map<str, any>> = []
+
+    let order = stable_sort_indices(transfers)
+    let m: i64 = len(order)
+    for k in 0..m {
+        let tx = transfers[order[k]]
+        let tx_id: str = to_string(tx["tx_id"])
+        let from_id: str = to_string(tx["from_id"])
+        let to_id: str = to_string(tx["to_id"])
+        let tier: str = to_string(tx["tier"])
+        let amt: i64 = to_int(tx["amount_cents"])
+        let p_masked: str = rules.mask_phone(to_string(tx["phone"]))
+        let e_masked: str = rules.mask_email(to_string(tx["email"]))
+
+        if map.has(seen_tx, tx_id) {
+            duplicate_count += 1
+            raw_log.push({"tx_id": tx_id, "status": "DUPLICATE", "fee_cents": 0, "p": p_masked, "e": e_masked})
+            continue
+        }
+        seen_tx[tx_id] = true
+
+        if amt <= 0 || from_id == to_id || !rules.is_valid_tier(tier) || !map.has(node_index, from_id) || !map.has(node_index, to_id) || !map.has(bal, from_id) {
+            rejected_count += 1
+            raw_log.push({"tx_id": tx_id, "status": "INVALID", "fee_cents": 0, "p": p_masked, "e": e_masked})
+            continue
+        }
+
+        let fee: i64 = rules.calc_fee(amt, tier)
+        let total_debit: i64 = amt + fee
+
+        let fc = risk.check_chain(node_index, from_id)
+        let tc = risk.check_chain(node_index, to_id)
+        let fs: str = to_string(fc["status"])
+        let ts: str = to_string(tc["status"])
+        if fs == "CYCLE_OR_DEPTH_EXCEEDED" || ts == "CYCLE_OR_DEPTH_EXCEEDED" {
+            rejected_count += 1
+            raw_log.push({"tx_id": tx_id, "status": "CYCLE_OR_DEPTH_EXCEEDED", "fee_cents": 0, "p": p_masked, "e": e_masked})
+            continue
+        }
+        if fs == "UNKNOWN_NODE" || ts == "UNKNOWN_NODE" {
+            rejected_count += 1
+            raw_log.push({"tx_id": tx_id, "status": "INVALID", "fee_cents": 0, "p": p_masked, "e": e_masked})
+            continue
+        }
+        if fs == "ANCESTOR_FROZEN" || ts == "ANCESTOR_FROZEN" {
+            rejected_count += 1
+            raw_log.push({"tx_id": tx_id, "status": "ANCESTOR_FROZEN", "fee_cents": 0, "p": p_masked, "e": e_masked})
+            continue
+        }
+
+        let cur_bal: i64 = map.get(bal, from_id).unwrap_or(0)
+        if cur_bal < total_debit {
+            rejected_count += 1
+            raw_log.push({"tx_id": tx_id, "status": "INSUFFICIENT_FUNDS", "fee_cents": 0, "p": p_masked, "e": e_masked})
+            continue
+        }
+
+        let rr = risk.try_reserve(node_index, used, from_id, total_debit)
+        let rs: str = to_string(rr["status"])
+        if rs != "OK" {
+            rejected_count += 1
+            raw_log.push({"tx_id": tx_id, "status": rs, "fee_cents": 0, "p": p_masked, "e": e_masked})
+            continue
+        }
+        used = rr["used"]
+        bal[from_id] = cur_bal - total_debit
+        let dst_bal: i64 = map.get(bal, to_id).unwrap_or(0)
+        bal[to_id] = dst_bal + amt
+        settled_count += 1
+        settled_vol += amt
+        total_fee += fee
+        raw_log.push({"tx_id": tx_id, "status": "SETTLED", "fee_cents": fee, "p": p_masked, "e": e_masked})
+    }
+
+    let mut final_sum: i64 = 0
+    let fvals = map.values(bal)
+    let fvlen: i64 = len(fvals)
+    for i in 0..fvlen {
+        final_sum += to_int(fvals[i])
+    }
+    return {
+        "settledCount": settled_count,
+        "rejectedCount": rejected_count,
+        "duplicateCount": duplicate_count,
+        "settledVolumeCents": settled_vol,
+        "totalFeeCents": total_fee,
+        "conservationOk": init_sum == final_sum + total_fee,
+        "finalBalances": bal,
+        "usedMap": used,
+        "rawLog": raw_log
+    }
+}
+
+
+=== FILE: audit_gateway.infal ===
+use "./types_rules" as rules
+use "./risk_engine" as risk
+use "./settlement_core" as core
+
+pub pure fn run_clearing_gateway(nodes: List<Map<str, any>>, balances: Map<str, i64>, transfers: List<Map<str, any>>) -> Map<str, any> {
+    let res = core.execute_batch(nodes, balances, transfers)
+    let raw_log = res["rawLog"]
+    let mut audit_log: List<Map<str, any>> = []
+    let n: i64 = len(raw_log)
+    for i in 0..n {
+        let e = raw_log[i]
+        audit_log.push({
+            "tx_id": to_string(e["tx_id"]),
+            "status": to_string(e["status"]),
+            "fee_cents": to_int(e["fee_cents"]),
+            "phone": to_string(e["p"]),
+            "email": to_string(e["e"])
+        })
+    }
+    let root_exp: i64 = risk.sum_root_exposure(nodes, res["usedMap"])
+    return {
+        "settledCount": to_int(res["settledCount"]),
+        "rejectedCount": to_int(res["rejectedCount"]),
+        "duplicateCount": to_int(res["duplicateCount"]),
+        "settledVolumeCents": to_int(res["settledVolumeCents"]),
+        "totalFeeCents": to_int(res["totalFeeCents"]),
+        "rootExposureCents": root_exp,
+        "conservationOk": res["conservationOk"],
+        "finalBalances": res["finalBalances"],
+        "auditLog": audit_log
+    }
+}
+
+test "fee_and_mask_rules" {
+    assert(rules.calc_fee(1000, "vip") == 1, "vip half-up 1 cent")
+    assert(rules.calc_fee(1000, "retail") == 100, "retail min fee 100")
+    assert(rules.mask_phone("13812345678") == "138****5678", "phone mask")
+    assert(rules.mask_email("a@b.io") == "***@b.io", "email mask")
+}
+
+test "gateway_atomic_ancestor_limit" {
+    let nodes: List<Map<str, any>> = [
+        {"id": "R", "parent": "", "limit_cents": 10000, "frozen": false},
+        {"id": "A", "parent": "R", "limit_cents": 50000, "frozen": false},
+        {"id": "B", "parent": "R", "limit_cents": 50000, "frozen": false}
+    ]
+    let out = run_clearing_gateway(
+        nodes,
+        {"A": 50000, "B": 0},
+        [
+            {"tx_id": "T1", "from_id": "A", "to_id": "B", "tier": "vip", "amount_cents": 20000, "phone": "13800001111", "email": "x@y.cn", "priority": 2},
+            {"tx_id": "T2", "from_id": "A", "to_id": "B", "tier": "vip", "amount_cents": 5000, "phone": "13800002222", "email": "z@y.cn", "priority": 1}
+        ]
+    )
+    assert(to_int(out["settledCount"]) == 1, "one settled")
+    assert(to_int(out["rejectedCount"]) == 1, "one rejected")
+    assert(out["conservationOk"] == true, "conserved")
+}

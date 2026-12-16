@@ -1,0 +1,259 @@
+{
+  "steps": [
+    {
+      "step": 1,
+      "title": "增加正常采样数 normalCount",
+      "change_order": "返回新增 `normalCount = len(samples) - spikes - drops`。",
+      "new_cases": [
+        {
+          "id": "e1",
+          "args": [
+            [
+              10,
+              250,
+              -50,
+              20
+            ],
+            200,
+            -40,
+            0
+          ],
+          "expected": {
+            "normalCount": 2
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 2,
+      "title": "增加总告警数 alertCount",
+      "change_order": "返回新增 `alertCount = spikes + drops`。",
+      "new_cases": [
+        {
+          "id": "e2",
+          "args": [
+            [
+              10,
+              250,
+              -50,
+              20
+            ],
+            200,
+            -40,
+            0
+          ],
+          "expected": {
+            "alertCount": 2
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 3,
+      "title": "增加最长连续尖峰 maxSpikeStreak",
+      "change_order": "返回新增 `maxSpikeStreak`（连续 `spike` 的最大长度）。",
+      "new_cases": [
+        {
+          "id": "e3",
+          "args": [
+            [
+              250,
+              260,
+              -50,
+              270
+            ],
+            200,
+            -40,
+            0
+          ],
+          "expected": {
+            "maxSpikeStreak": 2
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 4,
+      "title": "增加最长连续跌落 maxDropStreak",
+      "change_order": "返回新增 `maxDropStreak`（连续 `drop` 的最大长度）。",
+      "new_cases": [
+        {
+          "id": "e4",
+          "args": [
+            [
+              -50,
+              -60,
+              -70,
+              250
+            ],
+            200,
+            -40,
+            0
+          ],
+          "expected": {
+            "maxDropStreak": 3
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 5,
+      "title": "增加过零次数 zeroCrossings",
+      "change_order": "返回新增 `zeroCrossings`：相邻两点严格异号（`(prev > 0 && cur < 0) || (prev < 0 && cur > 0)`）的次数。",
+      "new_cases": [
+        {
+          "id": "e5",
+          "args": [
+            [
+              5,
+              -3,
+              0,
+              -2,
+              4,
+              -1
+            ],
+            200,
+            -40,
+            0
+          ],
+          "expected": {
+            "zeroCrossings": 3
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 6,
+      "title": "增加突变次数 rapidDeltas",
+      "change_order": "返回新增 `rapidDeltas`：相邻两点差值绝对值 `> 100` 的次数。",
+      "new_cases": [
+        {
+          "id": "e6",
+          "args": [
+            [
+              0,
+              101,
+              0,
+              50,
+              -60
+            ],
+            200,
+            -40,
+            0
+          ],
+          "expected": {
+            "rapidDeltas": 3
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 7,
+      "title": "增加限幅求和 clampedSum",
+      "change_order": "返回新增 `clampedSum`：将每点钳位到 `[lo, hi]` 后的总和。",
+      "new_cases": [
+        {
+          "id": "e7",
+          "args": [
+            [
+              300,
+              -100,
+              50
+            ],
+            200,
+            -40,
+            0
+          ],
+          "expected": {
+            "clampedSum": 210
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 8,
+      "title": "mode=1 闭区间告警边界",
+      "change_order": "当 `mode == 1` 时，`v >= hi` 视为尖峰、`v <= lo` 视为跌落。",
+      "new_cases": [
+        {
+          "id": "e8",
+          "args": [
+            [
+              200,
+              -40,
+              0
+            ],
+            200,
+            -40,
+            1
+          ],
+          "expected": {
+            "spikes": 1,
+            "drops": 1,
+            "alertCount": 2
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 9,
+      "title": "增加首次告警位置 firstAlertIdx",
+      "change_order": "返回新增 `firstAlertIdx`（首个告警下标，无告警为 `-1`）。",
+      "new_cases": [
+        {
+          "id": "e9",
+          "args": [
+            [
+              0,
+              10,
+              250,
+              -50
+            ],
+            200,
+            -40,
+            0
+          ],
+          "expected": {
+            "firstAlertIdx": 2
+          },
+          "check_mode": "subset"
+        }
+      ]
+    },
+    {
+      "step": 10,
+      "title": "增加末次告警位置 lastAlertIdx",
+      "change_order": "返回新增 `lastAlertIdx`（最后一个告警下标，无告警为 `-1`）。",
+      "new_cases": [
+        {
+          "id": "e10",
+          "args": [
+            [
+              0,
+              10,
+              250,
+              -50,
+              5
+            ],
+            200,
+            -40,
+            0
+          ],
+          "expected": {
+            "firstAlertIdx": 2,
+            "lastAlertIdx": 3
+          },
+          "check_mode": "subset"
+        }
+      ]
+    }
+  ]
+}

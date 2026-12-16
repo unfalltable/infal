@@ -1,0 +1,159 @@
+{
+  "task_id": "tier_b_02_order_reconciler",
+  "title": "8,000 笔订单收款对账（动态字典性能对照 + 函数能力预算探针 + 10 轮演进）",
+  "tier": "tier_b",
+  "requires_io": true,
+  "entry_fn_en": "reconcile_orders",
+  "entry_fn_zh": "核对订单",
+  "param_spec": [
+    {
+      "name_en": "rows",
+      "name_zh": "订单列表",
+      "type_infal": "List<Map<str, any>>",
+      "type_zh": "列表<字典>",
+      "type_py": "list[dict[str, object]]"
+    },
+    {
+      "name_en": "mode",
+      "name_zh": "模式",
+      "type_infal": "i64",
+      "type_zh": "整数",
+      "type_py": "int"
+    }
+  ],
+  "return_type_infal": "Map<str, any>",
+  "return_type_zh": "字典",
+  "return_type_py": "dict[str, object]",
+  "specification_zh": "对订单收款明细列表进行精确整数分对账（禁止浮点误差）：\n1. 每行含 `id`、`expected_cents`、`paid_cents`、`fee_cents`、`status`。\n2. `status == \"void\"` 计入 `voidCount` 并跳过。\n3. `expected_cents <= 0 || paid_cents < 0 || fee_cents < 0` 计入 `invalidCount` 并跳过。\n4. 其余合法行累加 `totalPaidCents` 与 `totalFeeCents`，按 `diff = paid_cents - expected_cents` 分类为 `matchedCount`、`underpaidCount`（累加 `shortfallCents`）、`overpaidCount`（累加 `excessCents`）。",
+  "specification_en": "Reconcile order settlement rows using exact integer cents, classifying void, invalid, matched, underpaid (`shortfallCents`), and overpaid (`excessCents`).",
+  "visible_examples": [
+    {
+      "id": "vis_rec",
+      "args": [
+        [
+          {
+            "id": "O1",
+            "expected_cents": 1000,
+            "paid_cents": 1000,
+            "fee_cents": 25,
+            "status": "paid"
+          },
+          {
+            "id": "O2",
+            "expected_cents": 1000,
+            "paid_cents": 850,
+            "fee_cents": 25,
+            "status": "paid"
+          }
+        ],
+        0
+      ],
+      "expected": {
+        "matchedCount": 1,
+        "underpaidCount": 1,
+        "overpaidCount": 0,
+        "voidCount": 0,
+        "invalidCount": 0,
+        "shortfallCents": 150,
+        "excessCents": 0,
+        "totalPaidCents": 1850,
+        "totalFeeCents": 50
+      },
+      "check_mode": "subset"
+    }
+  ],
+  "hidden_cases": [
+    {
+      "id": "h_all_classes",
+      "args": [
+        [
+          {
+            "id": "1",
+            "expected_cents": 500,
+            "paid_cents": 500,
+            "fee_cents": 10,
+            "status": "paid"
+          },
+          {
+            "id": "2",
+            "expected_cents": 500,
+            "paid_cents": 400,
+            "fee_cents": 10,
+            "status": "paid"
+          },
+          {
+            "id": "3",
+            "expected_cents": 500,
+            "paid_cents": 560,
+            "fee_cents": 10,
+            "status": "paid"
+          },
+          {
+            "id": "4",
+            "expected_cents": 500,
+            "paid_cents": 0,
+            "fee_cents": 0,
+            "status": "void"
+          },
+          {
+            "id": "5",
+            "expected_cents": 0,
+            "paid_cents": 100,
+            "fee_cents": 10,
+            "status": "paid"
+          }
+        ],
+        0
+      ],
+      "expected": {
+        "matchedCount": 1,
+        "underpaidCount": 1,
+        "overpaidCount": 1,
+        "voidCount": 1,
+        "invalidCount": 1,
+        "shortfallCents": 100,
+        "excessCents": 60,
+        "totalPaidCents": 1460,
+        "totalFeeCents": 30
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_empty",
+      "args": [
+        [],
+        0
+      ],
+      "expected": {
+        "matchedCount": 0,
+        "underpaidCount": 0,
+        "overpaidCount": 0,
+        "voidCount": 0,
+        "invalidCount": 0,
+        "shortfallCents": 0,
+        "excessCents": 0,
+        "totalPaidCents": 0,
+        "totalFeeCents": 0
+      },
+      "check_mode": "subset"
+    }
+  ],
+  "perf_workload": {
+    "name": "orders_8k",
+    "description": "8,000 structured dict/string order reconciliation (honest dynamic-map benchmark vs Python)",
+    "generator": "orders_8k",
+    "expected_digest": {
+      "matchedCount": 5600,
+      "underpaidCount": 800,
+      "overpaidCount": 800,
+      "voidCount": 800,
+      "invalidCount": 0,
+      "shortfallCents": 120000,
+      "excessCents": 64000,
+      "totalPaidCents": 24984000,
+      "totalFeeCents": 180000
+    },
+    "warmup_iters": 1,
+    "timed_iters": 5
+  }
+}

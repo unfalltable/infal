@@ -1,0 +1,168 @@
+{
+  "task_id": "tier_a_03_sensor_window",
+  "title": "高频传感器异常检测（200,000 点数值性能负载 + 10 轮演进）",
+  "tier": "tier_a",
+  "entry_fn_en": "scan_sensors",
+  "entry_fn_zh": "扫描传感",
+  "param_spec": [
+    {
+      "name_en": "samples",
+      "name_zh": "采样",
+      "type_infal": "List<i64>",
+      "type_zh": "列表<整数>",
+      "type_py": "list[int]"
+    },
+    {
+      "name_en": "hi",
+      "name_zh": "上限",
+      "type_infal": "i64",
+      "type_zh": "整数",
+      "type_py": "int"
+    },
+    {
+      "name_en": "lo",
+      "name_zh": "下限",
+      "type_infal": "i64",
+      "type_zh": "整数",
+      "type_py": "int"
+    },
+    {
+      "name_en": "mode",
+      "name_zh": "模式",
+      "type_infal": "i64",
+      "type_zh": "整数",
+      "type_py": "int"
+    }
+  ],
+  "return_type_infal": "Map<str, any>",
+  "return_type_zh": "字典",
+  "return_type_py": "dict[str, object]",
+  "specification_zh": "扫描整数传感器序列 `samples`，检测高于上限 `hi` 的尖峰（`spikes`）与低于下限 `lo` 的跌落（`drops`），统计最长连续越界段 `maxStreak`、最小值 `minVal`、最大值 `maxVal` 与总和 `totalSum`（空序列时均返回 0）。",
+  "specification_en": "Scan integer `samples` against `(hi, lo)` returning `spikes` (`v > hi`), `drops` (`v < lo`), `maxStreak` (longest consecutive out-of-range run), `minVal`, `maxVal`, and `totalSum` (all 0 when empty).",
+  "visible_examples": [
+    {
+      "id": "vis_basic",
+      "args": [
+        [
+          10,
+          250,
+          260,
+          -50,
+          20,
+          -60
+        ],
+        200,
+        -40,
+        0
+      ],
+      "expected": {
+        "spikes": 2,
+        "drops": 2,
+        "maxStreak": 3,
+        "minVal": -60,
+        "maxVal": 260,
+        "totalSum": 430
+      },
+      "check_mode": "subset"
+    }
+  ],
+  "hidden_cases": [
+    {
+      "id": "h_empty",
+      "args": [
+        [],
+        100,
+        -100,
+        0
+      ],
+      "expected": {
+        "spikes": 0,
+        "drops": 0,
+        "maxStreak": 0,
+        "minVal": 0,
+        "maxVal": 0,
+        "totalSum": 0
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_boundary_excl",
+      "args": [
+        [
+          200,
+          -40,
+          0
+        ],
+        200,
+        -40,
+        0
+      ],
+      "expected": {
+        "spikes": 0,
+        "drops": 0,
+        "maxStreak": 0,
+        "minVal": -40,
+        "maxVal": 200,
+        "totalSum": 160
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_all_neg",
+      "args": [
+        [
+          -50,
+          -60,
+          -70
+        ],
+        10,
+        -10,
+        0
+      ],
+      "expected": {
+        "spikes": 0,
+        "drops": 3,
+        "maxStreak": 3,
+        "minVal": -70,
+        "maxVal": -50,
+        "totalSum": -180
+      },
+      "check_mode": "subset"
+    },
+    {
+      "id": "h_single",
+      "args": [
+        [
+          300
+        ],
+        200,
+        -40,
+        0
+      ],
+      "expected": {
+        "spikes": 1,
+        "drops": 0,
+        "maxStreak": 1,
+        "minVal": 300,
+        "maxVal": 300,
+        "totalSum": 300
+      },
+      "check_mode": "subset"
+    }
+  ],
+  "perf_workload": {
+    "name": "sensor_200k",
+    "description": "200,000-point integer sensor anomaly scan (numeric loop / JIT benchmark)",
+    "generator": "sensor_200k",
+    "expected_digest": {
+      "spikes": 39902,
+      "drops": 29922,
+      "maxStreak": 2,
+      "minVal": -100,
+      "maxVal": 300,
+      "totalSum": 20000324
+    },
+    "warmup_iters": 1,
+    "timed_iters": 5
+  }
+}

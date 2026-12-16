@@ -1,0 +1,61 @@
+pub fn audit_jobs(priorities: List<i64>, latencies: List<i64>, retries: List<i64>, mode: i64) -> Map<str, any> {
+    let n = len(priorities)
+    if n != len(latencies) || n != len(retries) {
+        return {"ok": false, "error": "LEN_MISMATCH"}
+    }
+    let mut breaches: i64 = 0
+    let mut p1b: i64 = 0
+    let mut p2b: i64 = 0
+    let mut p3b: i64 = 0
+    let mut rheavy: i64 = 0
+    let mut zret: i64 = 0
+    let mut tret: i64 = 0
+    let mut tlat: i64 = 0
+    let mut mlat: i64 = 0
+    let mut crit: i64 = 0
+    for i in range(0, n) {
+        let p = priorities[i]
+        let l = latencies[i]
+        let r = retries[i]
+        tlat = tlat + l
+        tret = tret + r
+        if l > mlat { mlat = l }
+        if r >= 3 { rheavy = rheavy + 1 }
+        if r == 0 { zret = zret + 1 }
+        let mut lim: i64 = 500
+        if p == 1 { lim = 100 }
+        else if p == 2 { lim = 250 }
+        if mode == 1 { lim = to_int(lim / 2) }
+        if l > lim {
+            breaches = breaches + 1
+            if p == 1 {
+                p1b = p1b + 1
+                if r >= 3 { crit = crit + 1 }
+            } else if p == 2 {
+                p2b = p2b + 1
+            } else {
+                p3b = p3b + 1
+            }
+        }
+    }
+    let met = n - breaches
+    let mut pct: i64 = 100
+    let mut avg: i64 = 0
+    if n > 0 {
+        pct = to_int((met * 100) / n)
+        avg = to_int(tlat / n)
+    }
+    let penalty = p1b * 10 + p2b * 5 + p3b * 2 + rheavy
+    return {
+        "ok": true, "totalJobs": n, "slaBreaches": breaches, "retryHeavy": rheavy,
+        "p1Breaches": p1b, "p2Breaches": p2b, "p3Breaches": p3b, "slaMet": met,
+        "slaPct": pct, "zeroRetryCount": zret, "totalRetries": tret,
+        "totalLatency": tlat, "maxLatency": mlat, "avgLatency": avg,
+        "criticalEscalations": crit, "penaltyScore": penalty,
+    }
+}
+
+test "jobs evo" {
+    let r = audit_jobs([1, 2, 3], [150, 300, 600], [3, 0, 0], 0)
+    assert(r["penaltyScore"] == 18 && r["criticalEscalations"] == 1, "evo")
+}

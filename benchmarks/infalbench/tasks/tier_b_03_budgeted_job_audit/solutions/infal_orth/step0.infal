@@ -1,0 +1,61 @@
+pure fn count_breaches(pri: List<i64>, lat: List<i64>, only_p1: i64) -> i64 {
+    let mut c: i64 = 0
+    let n = len(pri)
+    for i in range(0, n) {
+        let p = pri[i]
+        let l = lat[i]
+        let mut lim: i64 = 500
+        if p == 1 { lim = 100 }
+        else if p == 2 { lim = 250 }
+        if l > lim {
+            if only_p1 == 0 || p == 1 { c = c + 1 }
+        }
+    }
+    return c
+}
+
+pure fn count_retry_heavy(ret: List<i64>) -> i64 {
+    let mut c: i64 = 0
+    let n = len(ret)
+    for i in range(0, n) {
+        if ret[i] >= 3 { c = c + 1 }
+    }
+    return c
+}
+
+pure fn sum_lat(lat: List<i64>) -> i64 {
+    let mut s: i64 = 0
+    let n = len(lat)
+    for i in range(0, n) { s = s + lat[i] }
+    return s
+}
+
+pure fn max_lat(lat: List<i64>) -> i64 {
+    let mut m: i64 = 0
+    let n = len(lat)
+    for i in range(0, n) {
+        if lat[i] > m { m = lat[i] }
+    }
+    return m
+}
+
+pub fn audit_jobs(priorities: List<i64>, latencies: List<i64>, retries: List<i64>, mode: i64) -> Map<str, any> {
+    let n = len(priorities)
+    if n != len(latencies) || n != len(retries) {
+        return {"ok": false, "error": "LEN_MISMATCH"}
+    }
+    return {
+        "ok": true,
+        "totalJobs": n,
+        "slaBreaches": count_breaches(priorities, latencies, 0),
+        "retryHeavy": count_retry_heavy(retries),
+        "p1Breaches": count_breaches(priorities, latencies, 1),
+        "totalLatency": sum_lat(latencies),
+        "maxLatency": max_lat(latencies),
+    }
+}
+
+test "jobs basic" {
+    let r = audit_jobs([1, 2, 3], [120, 200, 510], [0, 3, 4], 0)
+    assert(r["slaBreaches"] == 2 && r["p1Breaches"] == 1, "basic")
+}

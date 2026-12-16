@@ -1,0 +1,315 @@
+{
+  "task_id": "tier_b_06_idempotent_payment_ledger",
+  "title": "幂等支付账本状态机（认领、租约接管、防脏写令牌与不可逆完成 · 3 轮演进）",
+  "tier": "tier_b",
+  "requires_io": false,
+  "entry_fn_en": "replay_payment_ledger",
+  "entry_fn_zh": "重放支付账本",
+  "param_spec": [
+    {
+      "name_en": "ops",
+      "name_zh": "操作序列",
+      "type_infal": "List<Map<str, any>>",
+      "type_zh": "列表<字典>",
+      "type_py": "list[dict[str, object]]"
+    }
+  ],
+  "return_type_infal": "Map<str, any>",
+  "return_type_zh": "字典",
+  "return_type_py": "dict[str, object]",
+  "specification_zh": "实现确定性幂等支付账本状态机，按顺序重放操作列表 `ops`（每条含 `op`, `key`, `payload_hash`, `token`, `ts`, `lease_ms`, `result`）：\n每个 `key` 维护 `status`（`PENDING`/`COMPLETED`/`FAILED`）、`payload_hash`、`token`（单调递增执行令牌）、`lease_until`、`result`：\n1. `op == \"claim\"`：\n   - 首次出现：创建 `PENDING`，`token = 1`，`lease_until = ts + lease_ms`，输出 `\"CLAIMED:1\"`；\n   - 若 `payload_hash` 与已存不一致：不修改状态，`conflictCount += 1`，输出 `\"PAYLOAD_CONFLICT\"`；\n   - 若已 `COMPLETED`：输出 `\"ALREADY_COMPLETED:\" + stored.result`；\n   - 若为 `PENDING` 且 `ts < lease_until`：输出 `\"IN_FLIGHT\"`；\n   - 若为 `PENDING` 且 `ts >= lease_until`（租约超时接管），或为 `FAILED`（失败重试）：设为 `PENDING`，`token += 1`，`lease_until = ts + lease_ms`，输出 `\"RECLAIMED:\" + to_string(token)`。\n2. `op == \"complete\"`：\n   - 未见 `key` 输出 `\"UNKNOWN_KEY\"`；已 `COMPLETED` 输出 `\"ALREADY_COMPLETED:\" + stored.result`（**完成态不可逆，禁止覆盖原结果**）；\n   - 非 `PENDING` 输出 `\"INVALID_STATE\"`；\n   - `token != stored.token`（含漏传 `0` 或旧令牌）：`staleTokenCount += 1`，输出 `\"STALE_TOKEN\"`；\n   - 否则设为 `COMPLETED`、`result = op.result`，输出 `\"COMPLETED:\" + op.result`。\n3. `op == \"fail\"`：\n   - 未见 `key` 输出 `\"UNKNOWN_KEY\"`；已 `COMPLETED` 输出 `\"ALREADY_COMPLETED:\" + stored.result`；非 `PENDING` 输出 `\"INVALID_STATE\"`；\n   - `token != stored.token`：`staleTokenCount += 1`，输出 `\"STALE_TOKEN\"`；否则设为 `FAILED`，输出 `\"FAILED\"`。\n4. 返回 `{\"outcomes\", \"completedCount\", \"pendingCount\", \"failedCount\", \"conflictCount\", \"staleTokenCount\"}`。",
+  "specification_en": "Replay idempotent ledger operations (`claim`, `complete`, `fail`) enforcing payload hash conflict checks, monotonic fencing tokens (`CLAIMED:1`, `RECLAIMED:N`, `STALE_TOKEN`), lease expiry (`ts >= lease_until`), and immutable completion (`ALREADY_COMPLETED:<result>`).",
+  "visible_examples": [
+    {
+      "id": "vis_immutable_complete",
+      "args": [
+        [
+          {
+            "op": "claim",
+            "key": "pay-1",
+            "payload_hash": "hA",
+            "token": 0,
+            "ts": 100,
+            "lease_ms": 50,
+            "result": ""
+          },
+          {
+            "op": "claim",
+            "key": "pay-1",
+            "payload_hash": "hA",
+            "token": 0,
+            "ts": 120,
+            "lease_ms": 50,
+            "result": ""
+          },
+          {
+            "op": "complete",
+            "key": "pay-1",
+            "payload_hash": "hA",
+            "token": 1,
+            "ts": 130,
+            "lease_ms": 0,
+            "result": "OK-100"
+          },
+          {
+            "op": "complete",
+            "key": "pay-1",
+            "payload_hash": "hA",
+            "token": 1,
+            "ts": 140,
+            "lease_ms": 0,
+            "result": "OVERWRITE-BAD"
+          }
+        ]
+      ],
+      "expected": {
+        "outcomes": [
+          "CLAIMED:1",
+          "IN_FLIGHT",
+          "COMPLETED:OK-100",
+          "ALREADY_COMPLETED:OK-100"
+        ],
+        "completedCount": 1,
+        "pendingCount": 0,
+        "failedCount": 0,
+        "conflictCount": 0,
+        "staleTokenCount": 0
+      },
+      "check_mode": "exact",
+      "description": "并发认领去重与完成态不可覆盖"
+    }
+  ],
+  "hidden_cases": [
+    {
+      "id": "h_lease_takeover_stale_token",
+      "args": [
+        [
+          {
+            "op": "claim",
+            "key": "k1",
+            "payload_hash": "h1",
+            "token": 0,
+            "ts": 1000,
+            "lease_ms": 100,
+            "result": ""
+          },
+          {
+            "op": "claim",
+            "key": "k1",
+            "payload_hash": "h1",
+            "token": 0,
+            "ts": 1100,
+            "lease_ms": 100,
+            "result": ""
+          },
+          {
+            "op": "complete",
+            "key": "k1",
+            "payload_hash": "h1",
+            "token": 1,
+            "ts": 1120,
+            "lease_ms": 0,
+            "result": "OLD"
+          },
+          {
+            "op": "complete",
+            "key": "k1",
+            "payload_hash": "h1",
+            "token": 0,
+            "ts": 1125,
+            "lease_ms": 0,
+            "result": "OMIT_TOKEN"
+          },
+          {
+            "op": "complete",
+            "key": "k1",
+            "payload_hash": "h1",
+            "token": 2,
+            "ts": 1130,
+            "lease_ms": 0,
+            "result": "NEW"
+          }
+        ]
+      ],
+      "expected": {
+        "outcomes": [
+          "CLAIMED:1",
+          "RECLAIMED:2",
+          "STALE_TOKEN",
+          "STALE_TOKEN",
+          "COMPLETED:NEW"
+        ],
+        "completedCount": 1,
+        "pendingCount": 0,
+        "failedCount": 0,
+        "conflictCount": 0,
+        "staleTokenCount": 2
+      },
+      "check_mode": "exact"
+    },
+    {
+      "id": "h_payload_conflict_and_fail_retry",
+      "args": [
+        [
+          {
+            "op": "claim",
+            "key": "k2",
+            "payload_hash": "h1",
+            "token": 0,
+            "ts": 10,
+            "lease_ms": 50,
+            "result": ""
+          },
+          {
+            "op": "claim",
+            "key": "k2",
+            "payload_hash": "h_other",
+            "token": 0,
+            "ts": 20,
+            "lease_ms": 50,
+            "result": ""
+          },
+          {
+            "op": "fail",
+            "key": "k2",
+            "payload_hash": "h1",
+            "token": 1,
+            "ts": 30,
+            "lease_ms": 0,
+            "result": ""
+          },
+          {
+            "op": "complete",
+            "key": "k2",
+            "payload_hash": "h1",
+            "token": 1,
+            "ts": 35,
+            "lease_ms": 0,
+            "result": "AFTER_FAIL"
+          },
+          {
+            "op": "claim",
+            "key": "k2",
+            "payload_hash": "h1",
+            "token": 0,
+            "ts": 40,
+            "lease_ms": 50,
+            "result": ""
+          },
+          {
+            "op": "fail",
+            "key": "k2",
+            "payload_hash": "h1",
+            "token": 1,
+            "ts": 45,
+            "lease_ms": 0,
+            "result": ""
+          },
+          {
+            "op": "complete",
+            "key": "k2",
+            "payload_hash": "h1",
+            "token": 2,
+            "ts": 50,
+            "lease_ms": 0,
+            "result": "FINAL"
+          },
+          {
+            "op": "fail",
+            "key": "k2",
+            "payload_hash": "h1",
+            "token": 2,
+            "ts": 55,
+            "lease_ms": 0,
+            "result": ""
+          }
+        ]
+      ],
+      "expected": {
+        "outcomes": [
+          "CLAIMED:1",
+          "PAYLOAD_CONFLICT",
+          "FAILED",
+          "INVALID_STATE",
+          "RECLAIMED:2",
+          "STALE_TOKEN",
+          "COMPLETED:FINAL",
+          "ALREADY_COMPLETED:FINAL"
+        ],
+        "completedCount": 1,
+        "pendingCount": 0,
+        "failedCount": 0,
+        "conflictCount": 1,
+        "staleTokenCount": 1
+      },
+      "check_mode": "exact"
+    },
+    {
+      "id": "h_unknown_keys_and_multi",
+      "args": [
+        [
+          {
+            "op": "complete",
+            "key": "ghost",
+            "payload_hash": "",
+            "token": 1,
+            "ts": 10,
+            "lease_ms": 0,
+            "result": "X"
+          },
+          {
+            "op": "fail",
+            "key": "ghost",
+            "payload_hash": "",
+            "token": 1,
+            "ts": 10,
+            "lease_ms": 0,
+            "result": ""
+          },
+          {
+            "op": "claim",
+            "key": "a",
+            "payload_hash": "ha",
+            "token": 0,
+            "ts": 0,
+            "lease_ms": 100,
+            "result": ""
+          },
+          {
+            "op": "claim",
+            "key": "b",
+            "payload_hash": "hb",
+            "token": 0,
+            "ts": 0,
+            "lease_ms": 100,
+            "result": ""
+          },
+          {
+            "op": "fail",
+            "key": "b",
+            "payload_hash": "hb",
+            "token": 1,
+            "ts": 10,
+            "lease_ms": 0,
+            "result": ""
+          }
+        ]
+      ],
+      "expected": {
+        "outcomes": [
+          "UNKNOWN_KEY",
+          "UNKNOWN_KEY",
+          "CLAIMED:1",
+          "CLAIMED:1",
+          "FAILED"
+        ],
+        "completedCount": 0,
+        "pendingCount": 1,
+        "failedCount": 1,
+        "conflictCount": 0,
+        "staleTokenCount": 0
+      },
+      "check_mode": "exact"
+    }
+  ]
+}

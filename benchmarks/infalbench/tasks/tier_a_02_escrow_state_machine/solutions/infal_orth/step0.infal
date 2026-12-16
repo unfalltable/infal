@@ -1,0 +1,59 @@
+pub fn process_escrow(events: List<List<i64>>, mode: i64) -> Map<str, any> {
+    let mut available: i64 = 0
+    let mut held: i64 = 0
+    let mut released: i64 = 0
+    let mut applied: i64 = 0
+    let mut duplicates: i64 = 0
+    let mut rejected: i64 = 0
+    let mut seen: Map<str, i64> = {}
+    let n = len(events)
+    for i in range(0, n) {
+        let ev = events[i]
+        let key = to_string(ev[0])
+        if seen.has(key) {
+            duplicates = duplicates + 1
+        } else {
+            seen[key] = 1
+            let kind = ev[1]
+            let amt = ev[2]
+            if amt <= 0 {
+                rejected = rejected + 1
+            } else if kind == 1 {
+                available = available + amt
+                applied = applied + 1
+            } else if kind == 2 {
+                if available >= amt {
+                    available = available - amt
+                    held = held + amt
+                    applied = applied + 1
+                } else {
+                    rejected = rejected + 1
+                }
+            } else if kind == 3 {
+                if held >= amt {
+                    held = held - amt
+                    released = released + amt
+                    applied = applied + 1
+                } else {
+                    rejected = rejected + 1
+                }
+            } else if kind == 4 {
+                if held >= amt {
+                    held = held - amt
+                    available = available + amt
+                    applied = applied + 1
+                } else {
+                    rejected = rejected + 1
+                }
+            } else {
+                rejected = rejected + 1
+            }
+        }
+    }
+    return {"available": available, "held": held, "released": released, "applied": applied, "duplicates": duplicates, "rejected": rejected}
+}
+
+test "escrow dedup" {
+    let r = process_escrow([[1, 1, 100], [1, 1, 100], [2, 2, 60]], 0)
+    assert(r["available"] == 40 && r["duplicates"] == 1, "dedup")
+}

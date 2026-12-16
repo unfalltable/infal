@@ -1,0 +1,120 @@
+pub fn process_escrow(events: List<List<i64>>, mode: i64) -> Map<str, any> {
+    let mut available: i64 = 0
+    let mut held: i64 = 0
+    let mut released: i64 = 0
+    let mut applied: i64 = 0
+    let mut duplicates: i64 = 0
+    let mut rejected: i64 = 0
+    let mut peak: i64 = 0
+    let mut refunded: i64 = 0
+    let mut fees: i64 = 0
+    let mut deposited: i64 = 0
+    let mut frozen: bool = false
+    let mut closed: bool = false
+    let mut seen: Map<str, i64> = {}
+    let n = len(events)
+    for i in range(0, n) {
+        let ev = events[i]
+        let key = to_string(ev[0])
+        if seen.has(key) {
+            duplicates = duplicates + 1
+        } else {
+            seen[key] = 1
+            let kind = ev[1]
+            let amt = ev[2]
+            if closed {
+                rejected = rejected + 1
+            } else if kind == 6 {
+                frozen = true
+                applied = applied + 1
+            } else if kind == 7 {
+                frozen = false
+                applied = applied + 1
+            } else if kind == 9 {
+                if held == 0 {
+                    closed = true
+                    applied = applied + 1
+                } else {
+                    rejected = rejected + 1
+                }
+            } else if amt <= 0 {
+                rejected = rejected + 1
+            } else if kind == 1 {
+                if mode == 1 && amt > 10000 {
+                    rejected = rejected + 1
+                } else {
+                    available = available + amt
+                    deposited = deposited + amt
+                    applied = applied + 1
+                }
+            } else if kind == 4 {
+                if held >= amt {
+                    held = held - amt
+                    available = available + amt
+                    refunded = refunded + amt
+                    applied = applied + 1
+                } else {
+                    rejected = rejected + 1
+                }
+            } else if frozen {
+                rejected = rejected + 1
+            } else if kind == 2 {
+                if available >= amt {
+                    available = available - amt
+                    held = held + amt
+                    applied = applied + 1
+                } else {
+                    rejected = rejected + 1
+                }
+            } else if kind == 3 {
+                if held >= amt {
+                    held = held - amt
+                    released = released + amt
+                    applied = applied + 1
+                } else {
+                    rejected = rejected + 1
+                }
+            } else if kind == 5 {
+                if available >= amt {
+                    available = available - amt
+                    released = released + amt
+                    applied = applied + 1
+                } else {
+                    rejected = rejected + 1
+                }
+            } else if kind == 8 {
+                if available >= amt {
+                    available = available - amt
+                    fees = fees + amt
+                    applied = applied + 1
+                } else {
+                    rejected = rejected + 1
+                }
+            } else {
+                rejected = rejected + 1
+            }
+            if available > peak {
+                peak = available
+            }
+        }
+    }
+    let net_flow = deposited - released - fees
+    return {
+        "available": available,
+        "held": held,
+        "released": released,
+        "applied": applied,
+        "duplicates": duplicates,
+        "rejected": rejected,
+        "totalBalance": available + held,
+        "peakAvailable": peak,
+        "refundedTotal": refunded,
+        "feesCollected": fees,
+        "netFlow": net_flow,
+    }
+}
+
+test "escrow full" {
+    let r = process_escrow([[1, 1, 200], [2, 2, 80], [3, 3, 50], [4, 8, 10]], 0)
+    assert(r["netFlow"] == 140 && r["totalBalance"] == 140, "conservation")
+}
