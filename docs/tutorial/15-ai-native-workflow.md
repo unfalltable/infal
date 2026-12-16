@@ -17,36 +17,24 @@
 
 运行 `verify-patch` 时从项目根目录启动，先查看验证范围和受影响入口，再考虑写入。MCP 的 `baselinePath` 与 `baselineSource` 二选一，可与候选文件或候选源码交叉使用。多文件基线请提供路径。若遇到 `NO_VALID_INPUTS`，表示没有自动生成满足前置条件的输入，需用显式样例检查，再决定是否可以采用变更。
 
-## 1. 带 `req` / `forbid` / `decision` 宪章的完整示例（正交语法）
+## 1. 带 `#req` / `#forbid` / `#decision` 宪章的完整示例（英文受控自然语言）
 
 ```infal
-req R-001 "订单折扣不可为负且不超过 50%" {
-    status = locked
-    verified_by = [fn::apply_discount, test::discount_bounds]
-}
+#decision D-001 "Store all money internally as integer cents to avoid float drift", locked
+#forbid F-001 "Core pricing function must never access network", caps("net.*", "http.*")
+#req R-001 "Discount must stay within 0..50%", locked, verified_by(fn::apply_discount, test::discount_bounds)
 
-forbid F-001 "核心定价函数严禁访问网络" {
-    cap = ["net.*", "http.*"]
-}
+#fn apply_discount, pub, pure, params(price_cents: i64, pct: i64), returns i64
+  #requires price_cents >= 0 && pct >= 0 && pct <= 50, message "valid price and discount range"
+  #ensures result >= 0 && result <= price_cents, message "discounted price stays in [0, price]"
+  #return price_cents - idiv(price_cents * pct, 100)
 
-decision D-001 "所有货币内部使用整数分存储避免浮点精度误差" {
-    rationale = "Avoid IEEE-754 rounding drift in financial ledgers"
-}
+#test discount_bounds
+  #assert apply_discount(1000, 0) == 1000, message "0% discount"
+  #assert apply_discount(1000, 20) == 800, message "20% discount"
+  #assert apply_discount(1000, 50) == 500, message "50% max discount"
 
-pub pure fn apply_discount(price_cents: i64, pct: i64) -> i64
-    requires(price_cents >= 0 && pct >= 0 && pct <= 50, "valid price and discount range")
-    ensures(result >= 0 && result <= price_cents, "discounted price stays in [0, price]")
-{
-    return price_cents - idiv(price_cents * pct, 100)
-}
-
-test "discount_bounds" {
-    assert(apply_discount(1000, 0) == 1000, "0% discount")
-    assert(apply_discount(1000, 20) == 800, "20% discount")
-    assert(apply_discount(1000, 50) == 500, "50% max discount")
-}
-
-print("discounted=" + to_string(apply_discount(1000, 20)))
+#print "discounted=" + to_string(apply_discount(1000, 20))
 ```
 
 ---

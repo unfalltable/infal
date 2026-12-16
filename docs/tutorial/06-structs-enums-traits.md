@@ -5,7 +5,7 @@
 ## 本节学什么
 - 用 `#数据结构` 定义带静态字段类型的结构体，用 `#枚举` 定义代数数据类型（ADT）。
 - 使用内置 `可选<T>`（`有`/`无`）与 `结果<T, E>`（`成功`/`失败`）消灭空指针与隐式错误。
-- 在正交语法中使用 `trait`、`impl` 与泛型约束实现多态接口。
+- 用 `#特征` / `#实现`（英文 `#trait` / `#impl`）与泛型约束实现受控自然语言多态接口。
 
 ---
 
@@ -55,36 +55,35 @@
 
 ---
 
-## 2. 正交语法的泛型与 Trait 多态对照
+## 2. 受控自然语言的泛型与 Trait 多态（`#trait` / `#impl` / `#特征` / `#实现`）
 
-对于需要接口抽象与方法派发的场景，正交语法提供了 `trait` / `impl` 与类型约束：
+v0.50+ 起，受控自然语言原生支持 `#特征` / `#实现`（英文 `#trait` / `#impl`）与泛型约束方法派发：
 
 ```infal
-trait Describable {
-    pure fn describe(self) -> str
-}
+#trait Describable
+  #fn describe, pure, params(self), returns str
 
-struct Sensor {
-    id: str,
-    temp_c: i64,
-}
+#struct Sensor, with id: str, temp_c: i64
+#struct Motor, with id: str, rpm: i64
 
-impl Describable for Sensor {
-    pure fn describe(self) -> str {
-        return "sensor:" + self.id + "=" + to_string(self.temp_c) + "C"
-    }
-}
+#impl Describable for Sensor
+  #fn describe, pure, params(self), returns str
+    #return "sensor:" + self.id + "=" + to_string(self.temp_c) + "C"
 
-pub pure fn render<T: Describable>(item: T) -> str {
-    return item.describe()
-}
+#impl Describable for Motor
+  #fn describe, pure, params(self), returns str
+    #return "motor:" + self.id + "=" + to_string(self.rpm) + "rpm"
 
-test trait_dispatch_ok {
-    let s = Sensor { id: "s1", temp_c: 24 }
-    assert(render(s) == "sensor:s1=24C", "trait bound dispatch")
-}
+#fn render, pub, pure, params(item: Describable), returns str
+  #return item.describe()
 
-print(render(Sensor { id: "s1", temp_c: 24 }))
+#test trait_dispatch_ok
+  #let s = Sensor { id: "s1", temp_c: 24 }
+  #let m = Motor { id: "m2", rpm: 1200 }
+  #assert render(s) == "sensor:s1=24C", message "sensor trait dispatch"
+  #assert render(m) == "motor:m2=1200rpm", message "motor trait dispatch"
+
+#print render(Sensor { id: "s1", temp_c: 24 })
 ```
 
 ---

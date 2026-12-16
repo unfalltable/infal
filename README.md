@@ -1,10 +1,10 @@
-# Infal (`v0.49.0` Public Preview)
+# Infal (`v0.53.0` Public Preview)
 
 **English** | **[简体中文](README.zh-CN.md)**
 
-**Infal** is a statically verified, capability-sandboxed programming language built specifically for **AI-authored and autonomous software** — shipped as a **single ~11–13.4 MB zero-dependency executable** for **Windows `x86_64`, Linux `x86_64`, and Linux `ARM64`** (no Rust, LLVM, Python, or Node.js required at runtime).
+**Infal** is a statically verified, capability-sandboxed programming language built specifically for **AI-authored and autonomous software** — shipped as a **single ~11–14 MB zero-dependency executable** for **Windows `x86_64`, Linux `x86_64`, and Linux `ARM64`** (no Rust, LLVM, Python, or Node.js required at runtime).
 
-Its primary syntax is **Bilingual Controlled Natural Language (English & Chinese)** saved directly in **`.infal`** files — readable in seconds by humans and natural for LLMs — backed by a **deterministic compiler that translates concise `#req` rules into JIT-accelerated cross-module contracts and DB/HTTP side-effect checks**, plus multi-core AST mutation adequacy gates, 32-level atomic multi-file patch verification, a zero-copy FastVM + Cranelift JIT, compile-time + runtime taint firewalls, and local (`stdio`) + remote (`Streamable HTTP / SSE`) MCP integration with offline `infal.mcp.lock.json` lockfiles.
+Starting with **`v0.50+`**, Infal's sole first-class syntax is **Multilingual Controlled Natural Language** (`en` `#fn`/`#let`, `zh` `#方法`/`#令`, `ja` `#関数`/`#定数`, `es` `#funcion`/`#sea`) saved directly in **`.infal`** files — readable in seconds by humans and compact for LLMs (`infal primer --core --lang en|zh|ja|es` <3.6 KB) — backed by a **deterministic compiler that translates concise `#req` rules into JIT-accelerated cross-module contracts and DB/HTTP side-effect checks**, multi-core AST mutation adequacy gates, 32-level atomic multi-file patch verification, a superinstruction + inline-cached FastVM paired with Cranelift JIT, compile-time + runtime taint firewalls, and local (`stdio`) + remote (`Streamable HTTP / SSE`) MCP integration with offline `infal.mcp.lock.json` lockfiles.
 
 ---
 
@@ -12,7 +12,7 @@ Its primary syntax is **Bilingual Controlled Natural Language (English & Chinese
 
 When an LLM writes and maintains code autonomously, syntax errors are rarely the real danger. The dangerous failures happen **after ordinary tests turn green**:
 
-| Real AI-Coding Failure | What Usually Happens | What Infal Does Built-In (`v0.49.0`) |
+| Real AI-Coding Failure | What Usually Happens | What Infal Does Built-In (`v0.53.0`) |
 |---|---|---|
 | **1. Subtle cross-module math, struct/list & side-effect bugs** | Existing unit tests pass, yet a cross-module formula or struct field calculation is wrong, a duplicate-write path still fires `net.post`, or error paths are never tested. | Write one-line `#req` rules directly in `.infal` (`#req meter.convert: returns (reading - offset) * scale`, `#req call db.exec exactly 1 times`, `#req in duplicate forbid net.post`). The compiler derives contracts over **scalars, lists, maps, and single/multi-line `#struct` types**, probes with **Cranelift JIT acceleration** (e.g., `768/768 EXHAUSTIVELY_PROVED` on `256×256` grids in `4.13s`), verifies DB/HTTP counts/order, and enforces external failure coverage via `--require-checks external_failure_coverage` — **offline with `--no-ai`**. |
 | **2. Self-deceiving weak tests** | AI writes buggy fee logic (`* 3` instead of `* 2`), tests only `0` and `1` items, sees `100% passed`, and declares victory. | `infal progress` & `infal review` run module-qualified, diff-focused **multi-core parallel AST mutation adequacy checks** (default 96 mutants, **3.31×** faster) and degenerate-input detection — blocking delivery (`BLOCKED`, `WEAK`, `80%`) with exact surviving mutants. |
@@ -21,12 +21,23 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
 
 ---
 
+## What's New in `v0.50.0` – `v0.53.0`
+
+- **Pure Multilingual Controlled NL Unification (`v0.50.0`)**: Added the 5 remaining language primitives directly to Controlled NL (`#trait`/`#impl`, `#watch`/`#unwatch`, `#failsafe`, `#policy: envelope`), expanded multilingual Controlled NL to **4 languages (`en`, `zh`, `ja`, `es`)**, added `#let mut` and `map.new()`/`list.new()`, and deprecated legacy orthogonal brace syntax (`LEGACY_ORTHOGONAL_SYNTAX_REJECTED` by default; opt-in `--allow-legacy-orthogonal` for legacy files).
+- **Compact Multilingual Primer & Auto-Repair Patches (`v0.51.0`)**: Cut cold-start `infal primer --core --lang en|zh|ja|es` below **3.6 KB** (>55% smaller than full spec, pure Controlled NL with zero legacy `{ }` examples), and added 1-hunk machine-applicable `repairPatch` emissions for top Turn-0 AI errors (`IMMUTABILITY_ERROR`, postcondition local-variable misuse → `result`/`返回值`, and space-free Chinese `非...` negation).
+- **FastVM Superinstructions + Monomorphic IC & Widened Cranelift JIT (`v0.52.0`)**:
+  - Fused `AddIntConst`, `CmpJmp`, `CmpIntConstJmp`, `CmpStrConstJmp`, `MapFieldStrEqJmp`, and op+`Copy` superinstructions with a per-PC monomorphic map field-index inline cache — speeding up dynamic dict/string **`orders_8k` 9-run median from `6.573 ms` to `3.485 ms` (`1.89×` faster, min `3.193 ms`)**.
+  - Widened Cranelift `Int64MultiSliceRecord` / `Int64SliceRecord` to support non-empty `MapNew` + conditional `MapSet` record builders, read-only local constant `List<i64>` tables, and direct `map.new()`/`list.new()` lowering — hitting **9/9 (`100%`)** AI-style `jobs_32k` JIT eligibility and a **`125.9×` kernel speedup** (`18.90 ms` FastVM → **`0.15 ms`** JIT across 65,536 jobs) with bit-for-bit `--no-jit` parity.
+- **Sustained `infal serve` + SQLite Endurance Verification (`v0.53.0`)**: 90-second concurrent endurance stress test (**16 workers, 110,132 mixed SQLite writes + reads, 0 errors, `1,221.4 req/s`, P50 `3.60 ms`, P95 `44.17 ms`, 18/18 Prometheus `/metrics` checks, live SSE `/_stream`, 100% exact SQLite row-count & sum consistency**).
+
+---
+
 ## 30-Second Quickstart (Zero Toolchain Dependencies)
 
-1. Download the single binary for your platform from **[GitHub Releases](https://github.com/unfalltable/infal/releases)** (`v0.49.0`):
-   - **Windows `x86_64`**: `infal-v0.49.0-windows-x86_64.exe` (~13.1 MB)
-   - **Linux `x86_64`**: `infal-v0.49.0-linux-x86_64` (~13.4 MB)
-   - **Linux `ARM64` (`aarch64`)**: `infal-v0.49.0-linux-arm64` (~11.1 MB)
+1. Download the single binary for your platform from **[GitHub Releases](https://github.com/unfalltable/infal/releases)** (`v0.53.0`):
+   - **Windows `x86_64`**: `infal-v0.53.0-windows-x86_64.exe`
+   - **Linux `x86_64`**: `infal-v0.53.0-linux-x86_64`
+   - **Linux `ARM64` (`aarch64`)**: `infal-v0.53.0-linux-arm64`
 2. Verify the binary and run all **4 live showcase demos**:
 
 ```bash
@@ -42,11 +53,11 @@ You will see four live demonstrations execute end-to-end on your machine:
 
 ---
 
-## Open Benchmark Results (`InfalBench v2.0`, `v0.49.0` Live Blind Run)
+## Open Benchmark Results (`InfalBench v2.0`)
 
 Full reproducible harness, 12 tasks, 8 adapters, and sanitized raw logs are published in **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** ([`results/v049_head_to_head/report.md`](benchmarks/infalbench/results/v049_head_to_head/report.md)).
 
-**Strictly paired 9-task × 3-turn evolution matrix (72/72 zero-error completed runs)** comparing **Infal (`infal-nl` ZH & `infal-en` EN)** vs. **Python 3.14 (`mypy --strict` + `pytest`)** vs. **TypeScript (Node 24 native ESM)**:
+**Strictly paired 9-task × 3-turn evolution matrix (72/72 zero-error completed live blind runs on `v0.49.0`)** comparing **Infal (`infal-nl` ZH & `infal-en` EN)** vs. **Python 3.14 (`mypy --strict` + `pytest`)** vs. **TypeScript (Node 24 native ESM)**:
 
 | Model | Target | Paired Tasks | Pass@1 | Final Pass | Avg Repairs | Silent Defect | 3-Turn Evo (Reg Rate) | Mean Tokens (Primer) | Capability Probes |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -56,22 +67,23 @@ Full reproducible harness, 12 tasks, 8 adapters, and sanitized raw logs are publ
 | `doubao-seed-2-1-lite-260915` | `typescript` | 9/9 | **100.0%** | **100.0%** | **0.00** | 0.0% | 88.9% (7.4%) | **36,347** (186) | 0% (0/9) |
 | `glm-5-3-flash-260828` (`low`) | **`infal-nl`** | 9/9 | 44.4% | 88.9% | 1.33 | **0.0%** | 66.7% (18.5%) | 78,816 (2,766) | **100% (9/9)** |
 | `glm-5-3-flash-260828` (`low`) | **`infal-en`** | 9/9 | 22.2% | 88.9% | 1.78 | **0.0%** | **88.9%** (11.1%) | 66,938 (2,910) | **100% (9/9)** |
-| `glm-5-3-flash-260828` (`low`) | `python-strict` | 9/9 | **88.9%** | **100.0%** | **0.44** | 0.0% | **88.9% (7.4%)** | **30,060** (33) | 0% (0/9) |
+| `glm-5-3-flash-260828` (`low`) | `python-strict` | 9/9 | **88.9%** | **100.0%** | **0.44** | 0.0% | **88.9%** (7.4%) | **30,060** (33) | 0% (0/9) |
 | `glm-5-3-flash-260828` (`low`) | `typescript` | 9/9 | **88.9%** | **100.0%** | 1.11 | 0.0% | 66.7% (14.8%) | 49,229 (186) | 0% (0/9) |
 
-**AI-generated code runtime speed (5-run median, Windows `x86_64`)**:
-- `sensor_200k` (200,000 points): Infal **`1.04–1.30 ms`** vs. Node 24 V8 `1.52–4.21 ms` (**1.2×–4.0× faster**) vs. Python 3.14 `12.64–13.53 ms` (**10.5×–12.1× faster**).
-- `jobs_32k` (32,768 3-slice jobs): Infal JIT **`0.45–0.57 ms`** vs. Node 24 V8 `0.80–0.99 ms` (**1.4×–2.2× faster**) vs. Python 3.14 `3.89–3.96 ms` (**7.0×–8.8× faster**) *(one GLM `infal-nl` sample missed JIT at `12.35 ms`)*.
-- `orders_8k` (8,000 dynamic dict/string rows): Infal `4.38–5.11 ms` vs. Python `2.51–3.75 ms` vs. Node V8 **`1.23 ms`** (end-to-end process wall clock: Infal `43.7–51.8 ms` vs. Python `48.5–51.9 ms` vs. Node `90.6–113.1 ms`).
-- Plus 9-target subset-DP patrol planning (`v0.47` JIT list/slice-bool tiers): **`26.20 ms`** (**4.4×** faster than Python `116 ms`, **6.0×** faster than Node `157 ms`).
+**Measured Runtime Performance (Windows `x86_64`)**:
+- `sensor_200k` (200,000 points, `v0.49` AI-generated): Infal **`1.04–1.30 ms`** vs. Node 24 V8 `1.52–4.21 ms` (**1.2×–4.0× faster**) vs. Python 3.14 `12.64–13.53 ms` (**10.5×–12.1× faster**).
+- `jobs_32k` (32,768 3-slice jobs): Infal JIT **`0.45–0.57 ms`** vs. Node 24 V8 `0.80–0.99 ms` (**1.4×–2.2× faster**) vs. Python 3.14 `3.89–3.96 ms` (**7.0×–8.8× faster**); on `v0.52+`, **9/9 (`100%`)** AI-style variants (including conditional non-empty record builders + local constant threshold tables) hit `Int64MultiSliceRecord` (**`0.15 ms`** kernel for 2×32,768 jobs = **`125.9×`** faster than FastVM).
+- `orders_8k` (8,000 dynamic dict/string rows): accelerated on `v0.52+` from `6.573 ms` (`v0.51`) down to **`3.485 ms` 9-run median** (min **`3.193 ms`**, **`1.89×` faster** via FastVM superinstructions + monomorphic field IC).
+- 9-target subset-DP patrol planning (`v0.47+` JIT list/slice-bool tiers): **`26.20 ms`** (**4.4×** faster than Python `116 ms`, **6.0×** faster than Node `157 ms`).
+- Sustained `infal serve` + SQLite stress (`v0.53.0`, 90s, 16 concurrent clients): **110,132 requests** (`73,416` writes + `36,716` reads), **`0` errors**, **`1,221.4 req/s`**, P50 **`3.60 ms`**, P95 **`44.17 ms`**, 100% exact post-run SQLite consistency.
 
-> *Transparent disclosures*: Tasks 11–12 (`tier_c_02` & `tier_c_03`) hit an API account balance cutoff (`HTTP 403 AccountOverdueError`) during evolution (though `tier_c_02` completed 8/8 Step 0 passes first); `typescript` ran under Node 24 native TS without `tsc` installed (strict signature annotation validator + `test_*` runner); and Infal still pays a clear pretraining cold-start tax in Pass@1 and total tokens (1.5×–2.6×) vs. Python/TypeScript.
+> *Transparent disclosures*: The live LLM matrix above is from the `v0.49.0` head-to-head run (tasks 11–12 hit an API account balance cutoff); a fresh live multi-model re-run measuring the `v0.51` compact Primer + `repairPatch` gains awaits external API balance replenishment. `typescript` ran under Node 24 native TS without `tsc` installed.
 
 ---
 
 ## What `.infal` Looks Like
 
-Write concise natural-language requirements, capability policies, code, and mock tests in a single `.infal` file (runnable copy in [`examples/01-nl-requirement-guard/main_en.infal`](examples/01-nl-requirement-guard/main_en.infal); see [README.zh-CN.md](README.zh-CN.md) for the 1:1 Chinese Controlled Natural Language version):
+Write concise natural-language requirements, capability policies, traits/impls, code, and mock tests in a single `.infal` file (runnable copy in [`examples/01-nl-requirement-guard/main_en.infal`](examples/01-nl-requirement-guard/main_en.infal); see [README.zh-CN.md](README.zh-CN.md) for the 1:1 Chinese Controlled Natural Language version):
 
 ```infal
 #import "./meter_en.infal" as meter
@@ -96,38 +108,53 @@ Write concise natural-language requirements, capability policies, code, and mock
   #assert report("A", 9) == 21
 ```
 
+Polymorphic traits and safety reflexes also live directly in Controlled Natural Language (`v0.50+`):
+
+```infal
+#trait Describable
+  #fn describe, pure, params(self), returns str
+
+#struct Sensor, with id: str, temp_c: i64
+
+#impl Describable for Sensor
+  #fn describe, pure, params(self), returns str
+    #return "sensor:" + self.id + "=" + to_string(self.temp_c) + "C"
+```
+
 ```bash
-infal check main_en.infal --no-ai --json  # Types, effects, JIT contract probing, DB/HTTP checks & symbolic proof
-infal test main_en.infal --no-ai --json   # Declarative tests, property tests, deterministic mocks & failure coverage
-infal progress main_en.infal --json       # Compiler-computed completion %, stubs, parallel AST mutation & blockers
-infal review main_en.infal --json         # 1-minute human ship-risk review card (permission/export/test deltas)
-infal caps lock                           # Freeze workspace stdio/HTTP-SSE MCP schemas into offline infal.mcp.lock.json
-infal serve app.infal --port 4320         # Async Tokio + TLS 1.3 + Prometheus /metrics + X-Trace-Id + SSE /_stream
-infal mcp                                 # Start built-in 19-tool MCP server for Claude Code / Codex / Cursor
+infal primer --core --lang en            # Compact (<3.6 KB) pure Controlled NL LLM primer (en|zh|ja|es)
+infal check main_en.infal --no-ai --json # Types, effects, JIT contract probing, DB/HTTP checks & symbolic proof
+infal test main_en.infal --no-ai --json  # Declarative tests, property tests, deterministic mocks & failure coverage
+infal progress main_en.infal --json      # Compiler-computed completion %, stubs, parallel AST mutation & blockers
+infal review main_en.infal --json        # 1-minute human ship-risk review card (permission/export/test deltas)
+infal caps lock                          # Freeze workspace stdio/HTTP-SSE MCP schemas into offline infal.mcp.lock.json
+infal serve app.infal --port 4320        # Async Tokio + TLS 1.3 + Prometheus /metrics + X-Trace-Id + SSE /_stream
+infal mcp                                # Start built-in 19-tool MCP server for Claude Code / Codex / Cursor
 ```
 
 ---
 
 ## Honest Status, Scope & Current Limitations
 
-| Dimension | Current State (`v0.49.0` Public Preview) |
+| Dimension | Current State (`v0.53.0` Public Preview) |
 |---|---|
 | **Distribution** | Zero-dependency single-file binaries for **Windows `x86_64`**, **Linux `x86_64`**, and **Linux `ARM64` (`aarch64`)**. |
-| **Requirement & Effect Verification** | Bilingual English (`#req`) & Chinese (`#需求`) over 1–16 typed parameters (scalars, lists, maps, single/multi-line structs), string/Option/Result/quantifier predicates, **Cranelift JIT contract probing**, adaptive budgets, minimal counterexample shrinking, DB/HTTP order/count/forbid checks, and opt-in `--require-checks external_failure_coverage` gate. |
-| **Performance** | Cranelift JIT beats both Python (4×–12×) and Node 24 V8 (1.2×–6×) on numerical, multi-slice, and subset-DP workloads; dynamic string/map-heavy loops (`orders_8k`) still compute slower than V8/Python (though total process startup + wall time is already faster than Node). |
+| **Unified Multilingual Surface** | Pure Controlled Natural Language in **4 languages (`en`, `zh`, `ja`, `es`)** covering traits/impls, safety watches/envelopes/failsafes, requirements, and policies; legacy orthogonal syntax deprecated (`--allow-legacy-orthogonal` opt-in). |
+| **Requirement & Effect Verification** | Bilingual English (`#req`) & Chinese (`#需求`) over 1–16 typed parameters (scalars, lists, maps, single/multi-line structs), string/Option/Result/quantifier predicates, **Cranelift JIT contract probing**, adaptive budgets, minimal counterexample shrinking, DB/HTTP order/count/forbid checks, and `--require-checks external_failure_coverage`. |
+| **Performance & Endurance** | Cranelift JIT beats both Python (4×–12×) and Node 24 V8 (1.2×–6×) on numerical, multi-slice, and subset-DP workloads (9/9 AI `jobs_32k` variants JIT-eligible on `v0.52+`); FastVM superinstructions + monomorphic IC cut dynamic `orders_8k` by `1.89×` (`3.485 ms` median); 90s concurrent `infal serve` + SQLite stress passed 110,132 reqs with `0` errors. |
 | **Ecosystem Strategy** | Native **Local `stdio` + Remote Streamable HTTP/SSE (`mcp-http-v1`, pure-Rust TLS 1.3)** MCP Client Bridge (`infal.mcp.json`) + deterministic offline **`infal caps lock`** — reuse any language's tools under Infal's `#policy` domain/capability sandbox and static+runtime taint firewall. |
-| **Known Limitations** | • **Pretraining Cold-Start Tax**: Today's frontier/light LLMs know Python/TS natively and still need ~1.5×–2.6× more tokens and lower Pass@1 on Infal until models see Infal in training or persistent project primers.<br>• **Platform Verification Scope**: Linux ARM64 binary & ARM64 Cranelift JIT are verified via `qemu-aarch64` (20/21 tutorial chapters with `libsqlite3-0:arm64` + ch11 concurrency in clean cross-sysroot), awaiting physical bare-metal ARM64 validation; native **macOS Apple Silicon (ARM64)** binary is not yet built.<br>• **Effect Verification Scope**: Checks mocked scenarios deterministically — real DB transactions, network delivery, and distributed concurrency still require integration tests. |
+| **Known Limitations** | • **Pending Live `v0.51+` LLM Re-Benchmark**: Compact Primer (<3.6 KB) and Turn-0 `repairPatch` are unit-tested offline; re-measuring live cross-model Pass@1/Token savings vs. `v0.49` awaits external LLM API top-up.<br>• **Platform Verification Scope**: Linux ARM64 binary & ARM64 Cranelift JIT are verified via `qemu-aarch64` (**21/21** tutorial chapters + JIT smoke), awaiting physical bare-metal ARM64 validation; native **macOS Apple Silicon (ARM64)** binary is not yet built.<br>• **Endurance Scope**: Verified 90-second single-node SQLite burst (110k reqs, RSS grew `10.8 -> 33.05 MB` alongside 73.4k unindexed SQLite rows + WAL page cache); multi-hour production soak with bounded connection pools remains future work. |
 
-See [ROADMAP.md](ROADMAP.md) for upcoming `v0.50+` milestones.
+See [ROADMAP.md](ROADMAP.md) for upcoming milestones.
 
 ---
 
 ## What's Inside This Repository
 
-- **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** — Reproducible **InfalBench v2.0** (12 tasks, 8 targets, 9 probes, 3 perf workloads + sanitized `v0.49.0` live head-to-head results).
+- **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** — Reproducible **InfalBench v2.0** (12 tasks, 8 targets, 9 probes, 3 perf workloads + sanitized live head-to-head results).
 - **[`examples/`](examples/README.md)** — 4 runnable 30-second demos (`python scripts/run-demos.py --infal <path>`).
 - **[`docs/REQUIREMENT_INFERENCE.md`](docs/REQUIREMENT_INFERENCE.md)** — Detailed specification of compile-time ZH/EN requirement inference, JIT probing, and DB/HTTP effect constraints.
-- **[`docs/tutorial/`](docs/tutorial/README.md)** — Progressive 16-chapter Chinese tutorial with **21/21** automatically verified runnable `.infal` code blocks (`python scripts/verify-tutorial.py --infal <path>`).
+- **[`docs/tutorial/`](docs/tutorial/README.md)** — Progressive 16-chapter tutorial with **21/21** automatically verified pure Controlled NL `.infal` code blocks (`python scripts/verify-tutorial.py --infal <path>`).
 - **[`packages/`](packages/README.md)** — Composable `.infal` standard kits (`web_kit`, `data_kit`, `agent_kit`).
 - **[`ROADMAP.md`](ROADMAP.md)** & **[`SECURITY.md`](SECURITY.md)** — Public roadmap and private vulnerability reporting.
 

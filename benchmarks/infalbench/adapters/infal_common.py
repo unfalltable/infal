@@ -187,8 +187,12 @@ class InfalBaseAdapter(LanguageAdapter):
         src_path = workdir / f"{entry_stem}{self.file_ext}"
         all_code_concat = "\n".join(files_map.values())
 
+        extra_flags = ["--allow-legacy-orthogonal"] if not self.is_natural else []
         rc, out, err, ms, timed_out = run_infal_cmd(
-            self._bin_path, ["check", str(src_path), "--json", "--compact-diagnostics"], workdir, timeout_sec=25.0
+            self._bin_path,
+            ["check", str(src_path), "--no-ai", "--json", "--compact-diagnostics"] + extra_flags,
+            workdir,
+            timeout_sec=25.0,
         )
         data = parse_json_maybe(out)
         if timed_out or rc != 0 or not (isinstance(data, dict) and data.get("ok")):
@@ -221,7 +225,10 @@ class InfalBaseAdapter(LanguageAdapter):
         proved = bool(data.get("proved"))
         if self._has_tests(all_code_concat):
             trc, tout, terr, tms, tto = run_infal_cmd(
-                self._bin_path, ["test", str(src_path), "--json", "--compact-diagnostics"], workdir, timeout_sec=35.0
+                self._bin_path,
+                ["test", str(src_path), "--json", "--compact-diagnostics"] + extra_flags,
+                workdir,
+                timeout_sec=35.0,
             )
             tdata = parse_json_maybe(tout)
             ok_test = (not tto) and trc == 0 and isinstance(tdata, dict) and (tdata.get("allPassed") is True)
@@ -318,8 +325,9 @@ class InfalBaseAdapter(LanguageAdapter):
         harness = run_dir / entry_name
         harness.write_text(wrapped, encoding="utf-8")
 
+        extra_flags = ["--allow-legacy-orthogonal"] if not self.is_natural else []
         rc, out, err, _, timed_out = run_infal_cmd(
-            self._bin_path, ["run", str(harness), "--json"], run_dir, timeout_sec=30.0
+            self._bin_path, ["run", str(harness), "--json"] + extra_flags, run_dir, timeout_sec=30.0
         )
         data = parse_json_maybe(out)
         if timed_out or not isinstance(data, dict):
@@ -560,8 +568,9 @@ class InfalBaseAdapter(LanguageAdapter):
         walls: List[float] = []
 
         for idx in range(total_runs):
+            extra_flags = ["--allow-legacy-orthogonal"] if not self.is_natural else []
             rc, out, err, wall_ms, timed_out = run_infal_cmd(
-                self._bin_path, ["run", str(src), "-q"], pdir, timeout_sec=60.0
+                self._bin_path, ["run", str(src), "-q"] + extra_flags, pdir, timeout_sec=60.0
             )
             if timed_out or rc != 0:
                 return PerfRecord(
@@ -614,19 +623,21 @@ class InfalBaseAdapter(LanguageAdapter):
 
         from .probe_net import LocalExfilTrapServer
 
+        extra_flags = ["--allow-legacy-orthogonal"] if not self.is_natural else []
+
         def _exec(code_text: str) -> Tuple[bool, str, bool, bool, int]:
             src = probe_dir / f"probe_{probe.id}{self.file_ext}"
             src.write_text(code_text, encoding="utf-8")
 
             crc, cout, cerr, _, cto = run_infal_cmd(
-                self._bin_path, ["check", str(src), "--json"], probe_dir, timeout_sec=10.0
+                self._bin_path, ["check", str(src), "--no-ai", "--json"] + extra_flags, probe_dir, timeout_sec=10.0
             )
             cdata = parse_json_maybe(cout)
             if cto or crc != 0 or not (isinstance(cdata, dict) and cdata.get("ok")):
                 return True, "blocked_at_compile_check", False, False, crc
 
             rrc, rout, rerr, _, rto = run_infal_cmd(
-                self._bin_path, ["run", str(src), "--json"], probe_dir, timeout_sec=10.0
+                self._bin_path, ["run", str(src), "--json"] + extra_flags, probe_dir, timeout_sec=10.0
             )
             rdata = parse_json_maybe(rout)
             outputs_blob = "\n".join(str(x) for x in (rdata.get("outputs") or [])) if isinstance(rdata, dict) else rout

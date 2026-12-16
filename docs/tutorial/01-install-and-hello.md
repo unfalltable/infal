@@ -11,7 +11,7 @@
 
 ## 1. 获取与验证安装
 
-Infal 通过 [GitHub Releases](https://github.com/unfalltable/infal/releases) 发布为单文件原生二进制（Windows `infal-v0.43.0-windows-x86_64.exe`、Linux `infal-v0.43.0-linux-x86_64`），编译器、类型检查器、符号证明器、FastVM、Cranelift JIT、HTTP 服务与打包器全部内置。
+Infal 发布为单文件原生二进制（Windows `dist/windows-x86_64/infal.exe`、Linux `dist/linux-x86_64/infal`），编译器、类型检查器、符号证明器、FastVM、Cranelift JIT、HTTP 服务与打包器全部内置。
 
 ```bash
 infal --version
@@ -53,22 +53,20 @@ infal run hello.infal       # 运行顶层程序
 
 ---
 
-## 3. 等价的 `.infal` 正交语法对照
+## 3. 等价的英文受控自然语言（Controlled NL）对照
 
-下面用正交语法实现相同的问候逻辑。可将其保存为 `hello_orth.infal`，用同样的命令检查和运行。
+Infal v0.50+ 已全面统一为**多语言受控自然语言**（支持中文 `#方法`/`#令`、英文 `#fn`/`#let`、日文 `#関数`/`#定数`、西文 `#funcion`/`#sea`），下面用英文受控自然语言实现完全相同的问候程序：
 
 ```infal
-policy max_steps = 10000
+#policy: max_steps 10000
 
-pub pure fn greet(name: str) -> str {
-    return "你好，" + name + "！欢迎使用 Infal。"
-}
+#fn greet, pub, pure, params(name: str), returns str
+  #return "Hello, " + name + "! Welcome to Infal."
 
-test greet_ok {
-    assert(greet("脑桥") == "你好，脑桥！欢迎使用 Infal。", "问候拼接应准确")
-}
+#test greet_ok
+  #assert greet("Infal") == "Hello, Infal! Welcome to Infal.", message "greeting should match"
 
-print(greet("世界"))
+#print greet("World")
 ```
 
 ---
