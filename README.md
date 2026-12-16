@@ -4,7 +4,7 @@
 
 **Infal** is a statically verified, capability-sandboxed programming language built specifically for **AI-authored and autonomous software** — shipped as a **single ~11–13.4 MB zero-dependency executable** for **Windows `x86_64`, Linux `x86_64`, and Linux `ARM64`** (no Rust, LLVM, Python, or Node.js required at runtime).
 
-Its primary syntax is **Bilingual Controlled Natural Language (Chinese & English)** saved directly in **`.infal`** files — readable in seconds by humans and natural for LLMs — backed by a **deterministic compiler that translates concise `#需求` / `#req` rules into JIT-accelerated cross-module contracts and DB/HTTP side-effect checks**, plus multi-core AST mutation adequacy gates, 32-level atomic multi-file patch verification, a zero-copy FastVM + Cranelift JIT, compile-time + runtime taint firewalls, and local (`stdio`) + remote (`Streamable HTTP / SSE`) MCP integration with offline `infal.mcp.lock.json` lockfiles.
+Its primary syntax is **Bilingual Controlled Natural Language (English & Chinese)** saved directly in **`.infal`** files — readable in seconds by humans and natural for LLMs — backed by a **deterministic compiler that translates concise `#req` rules into JIT-accelerated cross-module contracts and DB/HTTP side-effect checks**, plus multi-core AST mutation adequacy gates, 32-level atomic multi-file patch verification, a zero-copy FastVM + Cranelift JIT, compile-time + runtime taint firewalls, and local (`stdio`) + remote (`Streamable HTTP / SSE`) MCP integration with offline `infal.mcp.lock.json` lockfiles.
 
 ---
 
@@ -14,10 +14,10 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
 
 | Real AI-Coding Failure | What Usually Happens | What Infal Does Built-In (`v0.49.0`) |
 |---|---|---|
-| **1. Subtle cross-module math, struct/list & side-effect bugs** | Existing unit tests pass, yet a cross-module formula or struct field calculation is wrong, a duplicate-write path still fires `net.post`, or error paths are never tested. | Write one-line Chinese `#需求` or English `#req` rules directly in `.infal` (`仪表.换算：返回（读数减去偏差）乘以倍率`, `#req meter.convert: returns (reading - offset) * scale`, `#req in duplicate forbid net.post`). The compiler derives contracts over **scalars, lists, maps, and single/multi-line `#数据结构`/`#struct`**, probes with **Cranelift JIT acceleration** (e.g., `768/768 EXHAUSTIVELY_PROVED` on `256×256` grids in `4.13s`), verifies DB/HTTP counts/order, and enforces external failure coverage via `--require-checks external_failure_coverage` — **offline with `--no-ai`**. |
+| **1. Subtle cross-module math, struct/list & side-effect bugs** | Existing unit tests pass, yet a cross-module formula or struct field calculation is wrong, a duplicate-write path still fires `net.post`, or error paths are never tested. | Write one-line `#req` rules directly in `.infal` (`#req meter.convert: returns (reading - offset) * scale`, `#req call db.exec exactly 1 times`, `#req in duplicate forbid net.post`). The compiler derives contracts over **scalars, lists, maps, and single/multi-line `#struct` types**, probes with **Cranelift JIT acceleration** (e.g., `768/768 EXHAUSTIVELY_PROVED` on `256×256` grids in `4.13s`), verifies DB/HTTP counts/order, and enforces external failure coverage via `--require-checks external_failure_coverage` — **offline with `--no-ai`**. |
 | **2. Self-deceiving weak tests** | AI writes buggy fee logic (`* 3` instead of `* 2`), tests only `0` and `1` items, sees `100% passed`, and declares victory. | `infal progress` & `infal review` run module-qualified, diff-focused **multi-core parallel AST mutation adequacy checks** (default 96 mutants, **3.31×** faster) and degenerate-input detection — blocking delivery (`BLOCKED`, `WEAK`, `80%`) with exact surviving mutants. |
 | **3. "Fix A, break deep downstream B" or silent test weakening** | AI edits a shared library and breaks an app nested 5 directories deep, or weakens an assertion to make CI green. | `infal verify-patch` supports **atomic multi-file `{ "patches": [...] }` transactions**, auto-discovers upstream importers up to **32 levels deep**, blocks assertion weakening, replays Ed25519-signed frozen acceptance locks, and rolls back atomically before touching disk. |
-| **4. Unsafe external tool / MCP integration** | AI glues external MCP responses straight into SQL queries, hangs on stalled servers, or breaks offline CI builds. | Native **Local `stdio` + Remote Streamable HTTP/SSE (`mcp-http-v1`, pure-Rust TLS 1.3)** MCP Client Bridge (`infal.mcp.json`) enforces `#底线：允许域名`, `${ENV_VAR}` header expansion with zero secret logging, per-call timeouts, mandatory `TAINT_UNTRUSTED` taint floor (**compile-time `TAINT_LEAK` + runtime `PLUGIN_TAINT_BLOCK`**), and **`infal caps lock`** -> secret-free SHA-256 `infal.mcp.lock.json` for zero-subprocess offline/CI verification. |
+| **4. Unsafe external tool / MCP integration** | AI glues external MCP responses straight into SQL queries, hangs on stalled servers, or breaks offline CI builds. | Native **Local `stdio` + Remote Streamable HTTP/SSE (`mcp-http-v1`, pure-Rust TLS 1.3)** MCP Client Bridge (`infal.mcp.json`) enforces `#policy: allow_domain`, `${ENV_VAR}` header expansion with zero secret logging, per-call timeouts, mandatory `TAINT_UNTRUSTED` taint floor (**compile-time `TAINT_LEAK` + runtime `PLUGIN_TAINT_BLOCK`**), and **`infal caps lock`** -> secret-free SHA-256 `infal.mcp.lock.json` for zero-subprocess offline/CI verification. |
 
 ---
 
@@ -35,7 +35,7 @@ python scripts/run-demos.py --infal /path/to/infal
 ```
 
 You will see four live demonstrations execute end-to-end on your machine:
-1. **`examples/01-nl-requirement-guard`** — One-line `#需求` declarations verify a 3-parameter cross-module formula and DB/HTTP call order/count rules; on `main_buggy.infal`, `infal check --no-ai` catches **both** the cross-module math counterexample and the forbidden duplicate `net.post` call in one pass.
+1. **`examples/01-nl-requirement-guard`** — One-line `#req` / `#需求` declarations (includes runnable English `main_en.infal` and Chinese `main.infal`) verify a 3-parameter cross-module formula and DB/HTTP call order/count rules; on `main_buggy.infal`, `infal check --no-ai` catches **both** the cross-module math counterexample and the forbidden duplicate `net.post` call in one pass.
 2. **`examples/02-anti-weak-test`** — A buggy `.infal` billing function whose own unit test passes `100%`, yet `infal progress` & `infal review` catch the weak test and block delivery (`BLOCKED`, `80%`, `WEAK`).
 3. **`examples/03-deep-patch-guard`** — A patch against a shared library that passes shallow checks but breaks an importer nested 5 levels deep (`web/src/views/time/form/app.infal`); `infal verify-patch --apply` catches the deep regression and leaves disk unchanged.
 4. **`examples/04-mcp-taint-firewall`** — Zero-flag discovery and invocation of an external stdio MCP server via workspace `infal.mcp.json` (`mcpServers` format), followed by Infal's compile-time taint firewall (`TAINT_LEAK`) blocking unsanitized `[UNTRUSTED]` MCP output before `db.exec(...)` can even compile!
@@ -69,44 +69,41 @@ Full reproducible harness, 12 tasks, 8 adapters, and sanitized raw logs are publ
 
 ---
 
-## What `.infal` Looks Like (Bilingual ZH / EN)
+## What `.infal` Looks Like
 
-Write concise natural-language requirements and code in a single `.infal` file (see [docs/REQUIREMENT_INFERENCE.md](docs/REQUIREMENT_INFERENCE.md)):
-
-```infal
-#引入 "./meter.infal" 作为 仪表
-#底线：允许表 readings
-#底线：允许域名 example.invalid
-
-#需求 仪表.换算：返回（读数减去偏差）乘以倍率
-#需求 调用 db.exec 恰好 1 次
-#需求 在 新增 中先调用 db.exec 再调用 net.post
-#需求 在 重复 中禁止调用 net.post
-
-#方法 上报，参数（编号: 文本，原始值: 整数），返回 整数
-  #返回 仪表.保存(编号, 仪表.换算(原始值, 2, 3))
-```
-
-Equivalent English Controlled Natural Language (`#req`, `#fn`, `#policy`, `#test`):
+Write concise natural-language requirements, capability policies, code, and mock tests in a single `.infal` file (runnable copy in [`examples/01-nl-requirement-guard/main_en.infal`](examples/01-nl-requirement-guard/main_en.infal); see [README.zh-CN.md](README.zh-CN.md) for the 1:1 Chinese Controlled Natural Language version):
 
 ```infal
-#import "./meter.infal" as meter
+#import "./meter_en.infal" as meter
+#policy: allow_table readings
+#policy: allow_domain example.invalid
+
 #req meter.convert: returns (reading - offset) * scale
 #req call db.exec exactly 1 times
+#req in insert call db.exec before net.post
 #req in duplicate forbid net.post
 
 #fn report, public, params(id: str, raw: i64), returns i64
   #return meter.save(id, meter.convert(raw, 2, 3))
+
+#test insert
+  #mock_cap "db.exec", [{"changes": 1}]
+  #mock_cap "net.post", [{"status": 200}]
+  #assert report("A", 9) == 21
+
+#test duplicate
+  #mock_cap "db.exec", [{"changes": 0}]
+  #assert report("A", 9) == 21
 ```
 
 ```bash
-infal check main.infal --no-ai --json   # Types, effects, JIT contract probing, DB/HTTP checks & symbolic proof
-infal test main.infal --no-ai --json    # Declarative tests, property tests, deterministic mocks & failure coverage
-infal progress main.infal --json        # Compiler-computed completion %, stubs, parallel AST mutation & blockers
-infal review main.infal --json          # 1-minute human ship-risk review card (permission/export/test deltas)
-infal caps lock                         # Freeze workspace stdio/HTTP-SSE MCP schemas into offline infal.mcp.lock.json
-infal serve app.infal --port 4320       # Async Tokio + TLS 1.3 + Prometheus /metrics + X-Trace-Id + SSE /_stream
-infal mcp                               # Start built-in 19-tool MCP server for Claude Code / Codex / Cursor
+infal check main_en.infal --no-ai --json  # Types, effects, JIT contract probing, DB/HTTP checks & symbolic proof
+infal test main_en.infal --no-ai --json   # Declarative tests, property tests, deterministic mocks & failure coverage
+infal progress main_en.infal --json       # Compiler-computed completion %, stubs, parallel AST mutation & blockers
+infal review main_en.infal --json         # 1-minute human ship-risk review card (permission/export/test deltas)
+infal caps lock                           # Freeze workspace stdio/HTTP-SSE MCP schemas into offline infal.mcp.lock.json
+infal serve app.infal --port 4320         # Async Tokio + TLS 1.3 + Prometheus /metrics + X-Trace-Id + SSE /_stream
+infal mcp                                 # Start built-in 19-tool MCP server for Claude Code / Codex / Cursor
 ```
 
 ---
@@ -116,9 +113,9 @@ infal mcp                               # Start built-in 19-tool MCP server for 
 | Dimension | Current State (`v0.49.0` Public Preview) |
 |---|---|
 | **Distribution** | Zero-dependency single-file binaries for **Windows `x86_64`**, **Linux `x86_64`**, and **Linux `ARM64` (`aarch64`)**. |
-| **Requirement & Effect Verification** | Bilingual ZH (`#需求`) & EN (`#req`) over 1–16 typed parameters (scalars, lists, maps, single/multi-line structs), string/Option/Result/quantifier predicates, **Cranelift JIT contract probing**, adaptive budgets, minimal counterexample shrinking, DB/HTTP order/count/forbid checks, and opt-in `--require-checks external_failure_coverage` gate. |
+| **Requirement & Effect Verification** | Bilingual English (`#req`) & Chinese (`#需求`) over 1–16 typed parameters (scalars, lists, maps, single/multi-line structs), string/Option/Result/quantifier predicates, **Cranelift JIT contract probing**, adaptive budgets, minimal counterexample shrinking, DB/HTTP order/count/forbid checks, and opt-in `--require-checks external_failure_coverage` gate. |
 | **Performance** | Cranelift JIT beats both Python (4×–12×) and Node 24 V8 (1.2×–6×) on numerical, multi-slice, and subset-DP workloads; dynamic string/map-heavy loops (`orders_8k`) still compute slower than V8/Python (though total process startup + wall time is already faster than Node). |
-| **Ecosystem Strategy** | Native **Local `stdio` + Remote Streamable HTTP/SSE (`mcp-http-v1`, pure-Rust TLS 1.3)** MCP Client Bridge (`infal.mcp.json`) + deterministic offline **`infal caps lock`** — reuse any language's tools under Infal's `#底线` domain/capability policies and static+runtime taint firewall. |
+| **Ecosystem Strategy** | Native **Local `stdio` + Remote Streamable HTTP/SSE (`mcp-http-v1`, pure-Rust TLS 1.3)** MCP Client Bridge (`infal.mcp.json`) + deterministic offline **`infal caps lock`** — reuse any language's tools under Infal's `#policy` domain/capability sandbox and static+runtime taint firewall. |
 | **Known Limitations** | • **Pretraining Cold-Start Tax**: Today's frontier/light LLMs know Python/TS natively and still need ~1.5×–2.6× more tokens and lower Pass@1 on Infal until models see Infal in training or persistent project primers.<br>• **Platform Verification Scope**: Linux ARM64 binary & ARM64 Cranelift JIT are verified via `qemu-aarch64` (20/21 tutorial chapters with `libsqlite3-0:arm64` + ch11 concurrency in clean cross-sysroot), awaiting physical bare-metal ARM64 validation; native **macOS Apple Silicon (ARM64)** binary is not yet built.<br>• **Effect Verification Scope**: Checks mocked scenarios deterministically — real DB transactions, network delivery, and distributed concurrency still require integration tests. |
 
 See [ROADMAP.md](ROADMAP.md) for upcoming `v0.50+` milestones.

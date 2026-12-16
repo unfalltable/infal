@@ -1,0 +1,11 @@
+#fn adjust, pure, params(reading: i64, offset: i64), returns i64
+  #return reading - offset
+
+#fn convert, public, pure, params(reading: i64, offset: i64, scale: i64), returns i64
+  #return adjust(reading, offset) * scale
+
+#fn save, public, params(id: str, value: i64), returns i64
+  #let written = db.exec("INSERT OR IGNORE INTO readings(id,value) VALUES (?,?)", [id, value])
+  #if clean(written["changes"]) == 1
+    #let _notified = net.post("https://example.invalid/notify", id)
+  #return value
