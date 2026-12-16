@@ -1,0 +1,96 @@
+{
+  "schemaVersion": "infal.goal.v1",
+  "projectName": "Order Billing Core",
+  "entry": "billing.infal",
+  "goals": [
+    {
+      "id": "G-01",
+      "title": "运费计费规则（首件 5 元，续件 2 元，非正数量为 0）",
+      "description": "根据商品件数计算基础运费：<=0 件免运费，首件 5 元，超出部分每件加收 2 元。",
+      "acceptanceCriteria": [
+        "0 件返回 0",
+        "1 件返回 5",
+        "6 件返回 15"
+      ],
+      "boundReqs": ["R-001"],
+      "boundFunctions": ["算运费"],
+      "boundTests": ["测运费"],
+      "showcaseCalls": [
+        {
+          "label": "正常订单 6 件运费",
+          "function": "算运费",
+          "args": [6],
+          "expected": 15
+        },
+        {
+          "label": "边界 0 件免运费",
+          "function": "算运费",
+          "args": [0],
+          "expected": 0
+        }
+      ],
+      "required": true
+    },
+    {
+      "id": "G-02",
+      "title": "满 100 减 15 阶梯优惠",
+      "description": "商品原价满 100 元立减 15 元，不满 100 原价返回，非正金额归 0。",
+      "acceptanceCriteria": [
+        "负数与 0 返回 0",
+        "99 元返回 99",
+        "100 元返回 85，120 元返回 105"
+      ],
+      "boundReqs": [],
+      "boundFunctions": ["算满减"],
+      "boundTests": ["测满减"],
+      "showcaseCalls": [
+        {
+          "label": "满 120 立减 15",
+          "function": "算满减",
+          "args": [120],
+          "expected": 105
+        },
+        {
+          "label": "未满 99 不减",
+          "function": "算满减",
+          "args": [99],
+          "expected": 99
+        }
+      ],
+      "required": true
+    },
+    {
+      "id": "G-03",
+      "title": "订单应付总额汇总",
+      "description": "将折后商品额与基础运费相加得到最终应付金额。",
+      "acceptanceCriteria": [
+        "6 件 120 元订单应付 120 元（105 + 15）",
+        "1 件 50 元订单应付 55 元（50 + 5）"
+      ],
+      "boundReqs": [],
+      "boundFunctions": ["算应付"],
+      "boundTests": ["测应付"],
+      "showcaseCalls": [
+        {
+          "label": "6 件 120 元订单最终应付",
+          "function": "算应付",
+          "args": [6, 120],
+          "expected": 120
+        }
+      ],
+      "required": true
+    }
+  ],
+  "outOfScope": {
+    "forbiddenExtraExports": true,
+    "allowedExtraExports": [],
+    "forbiddenCaps": ["proc.exec"],
+    "forbiddenImports": ["std.net"],
+    "forbiddenPatterns": ["TODO_MOCK"],
+    "maxStepsCeiling": 500000,
+    "notes": [
+      "禁止 AI 擅自新增未约定的公开导出函数（Scope Creep）",
+      "禁止引入网络调用或占位假实现"
+    ]
+  }
+}

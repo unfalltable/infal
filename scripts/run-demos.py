@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run all 4 Infal public showcase demos end-to-end in isolated temp directories.
+"""Run all 5 Infal public showcase demos end-to-end in isolated temp directories.
 
 Usage:
     python scripts/run-demos.py --infal /path/to/infal
@@ -68,7 +68,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 01: One-Line Natural-Language Requirements (Cross-Module Math + DB/HTTP Effects)
     # ------------------------------------------------------------------
-    print("=== [Demo 1/4] Natural-Language Requirement & Effect Verification (01-nl-requirement-guard) ===")
+    print("=== [Demo 1/5] Natural-Language Requirement & Effect Verification (01-nl-requirement-guard) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "01-nl-requirement-guard", w / "d1")
@@ -101,7 +101,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 02: Anti-Self-Deception (Buggy Code + Weak Tests)
     # ------------------------------------------------------------------
-    print("=== [Demo 2/4] Anti-Weak-Test Mutation Gate (02-anti-weak-test) ===")
+    print("=== [Demo 2/5] Anti-Weak-Test Mutation Gate (02-anti-weak-test) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "02-anti-weak-test", w / "d2")
@@ -135,7 +135,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 03: Deep 5-Level Cross-File Patch Regression Guard
     # ------------------------------------------------------------------
-    print("=== [Demo 3/4] Deep 5-Level Cross-File Patch Guard (03-deep-patch-guard) ===")
+    print("=== [Demo 3/5] Deep 5-Level Cross-File Patch Guard (03-deep-patch-guard) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "03-deep-patch-guard", w / "d3")
@@ -160,7 +160,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 04: Zero-Flag Workspace `infal.mcp.json` + Compile-Time & Runtime Taint Firewall
     # ------------------------------------------------------------------
-    print("=== [Demo 4/4] Workspace infal.mcp.json + Static/Runtime Taint Firewall (04-mcp-taint-firewall) ===")
+    print("=== [Demo 4/5] Workspace infal.mcp.json + Static/Runtime Taint Firewall (04-mcp-taint-firewall) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "04-mcp-taint-firewall", w / "d4")
@@ -204,7 +204,60 @@ def main() -> int:
             "BLOCKED at compile time (`TAINT_LEAK` forbids `[UNTRUSTED]` MCP output in `db.exec` sql)!\n"
         )
 
-    print("ALL 4/4 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
+    # ------------------------------------------------------------------
+    # Demo 05: Project Goal Constitution, Anti-Drift & Live Human Outcome Showcase
+    # ------------------------------------------------------------------
+    print("=== [Demo 5/5] Goal Constitution, Drift Audit & Live Outcome Showcase (05-goal-drift-and-progress) ===")
+    with tempfile.TemporaryDirectory() as td:
+        w = Path(td)
+        shutil.copytree(examples_dir / "05-goal-drift-and-progress", w / "d5")
+        d5 = w / "d5"
+
+        lk = run_cmd(
+            [str(exe), "goal", "lock", "billing_v1_incomplete.infal", "--goals", "infal.goals.json", "-o", "infal.goals.lock.json", "--json"],
+            d5,
+        )
+        lkj = parse_json_stdout(lk, "demo5 goal lock")
+        assert lk.returncode == 0 and lkj.get("ok") is True and lkj.get("frozenGoalCount") == 3, lkj
+
+        st1 = run_cmd(
+            [str(exe), "goal", "status", "billing_v1_incomplete.infal", "--goals", "infal.goals.json", "--lock", "infal.goals.lock.json", "--json"],
+            d5,
+        )
+        s1j = parse_json_stdout(st1, "demo5 goal status v1")
+        assert st1.returncode != 0 and s1j.get("deliveryGate") == "INCOMPLETE", s1j
+        assert s1j.get("verifiedRequiredGoals") == 1 and s1j.get("totalRequiredGoals") == 3, s1j
+        print(
+            f"  1) Initial `infal goal status`: deliveryGate={s1j['deliveryGate']}, "
+            f"verified={s1j['verifiedRequiredGoals']}/{s1j['totalRequiredGoals']}, remainingWork={len(s1j['remainingWork'])}"
+        )
+
+        dr = run_cmd(
+            [str(exe), "goal", "drift", "billing_v2_drifted.infal", "--goals", "infal.goals.drifted.json", "--lock", "infal.goals.lock.json", "--json"],
+            d5,
+        )
+        drj = parse_json_stdout(dr, "demo5 goal drift v2")
+        dcodes = {f.get("code") for f in drj.get("findings", [])}
+        assert dr.returncode != 0 and drj.get("driftDetected") is True, drj
+        assert {"GOAL_DELETED_OR_TAMPERED", "UNBOUND_SCOPE_CREEP_EXPORT", "OUT_OF_SCOPE_VIOLATION", "GOAL_REGRESSION"}.issubset(dcodes), dcodes
+        print(
+            f"  2) Drifted `infal goal drift`: BLOCKED ({drj['blockingCount']} blocking findings: {', '.join(sorted(dcodes))})!"
+        )
+
+        sc = run_cmd(
+            [str(exe), "goal", "showcase", "billing_v3_complete.infal", "--goals", "infal.goals.json", "--lock", "infal.goals.lock.json", "--json"],
+            d5,
+        )
+        scj = parse_json_stdout(sc, "demo5 goal showcase v3")
+        assert sc.returncode == 0 and scj.get("deliveryGate") == "COMPLETE_READY_TO_STOP", scj
+        assert scj.get("verifiedRequiredGoals") == 3 and scj.get("totalRequiredGoals") == 3, scj
+        assert scj.get("drift", {}).get("blockingCount") == 0, scj
+        print(
+            f"  3) Completed `infal goal showcase`: deliveryGate={scj['deliveryGate']} "
+            f"({scj['verifiedRequiredGoals']}/{scj['totalRequiredGoals']} verified, 0 drift, all live showcase calls matched)!\n"
+        )
+
+    print("ALL 5/5 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
     return 0
 
 

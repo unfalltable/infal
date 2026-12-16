@@ -1,51 +1,55 @@
-# Infal `v0.53.0` 公开预览版
+# Infal `v0.55.0`（V1.0 里程碑版）
 
 **[English](README.md)** | **简体中文**
 
 **Infal** 是一门专门面向 **AI 自主编程与受控执行** 设计的静态可验证、能力沙箱化编程语言——以**单个约 11–14 MB、零外部依赖的可执行文件**支持 **Windows `x86_64`、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 三平台发布（运行期无需安装 Rust、LLVM、Python 或 Node.js）。
 
-自 **`v0.50+`** 起，Infal 全面收敛为**纯多语言受控自然语言**作为唯一一等对外语法（原生支持**中 / 英 / 日 / 西四语**：`#方法`/`#令`、`#fn`/`#let`、`#関数`/`#定数`、`#funcion`/`#sea`），源码统一保存为 **`.infal`** 文件——大模型紧凑读写（`infal primer --core --lang zh|en|ja|es` <3.6 KB）、人类几秒钟即可审阅；底层通过**确定性编译器直接把 `#需求` / `#req` 推导为 Cranelift JIT 加速的跨模块契约与 DB/HTTP 副作用检查**，并内置多核并发 AST 变异门禁、32 层深目录多文件原子补丁校验、超级指令+内联缓存 FastVM + Cranelift JIT、编译期与运行期双层污点防火墙，以及本地（`stdio`）+ 远程（`Streamable HTTP / SSE`）双模 MCP 客户端桥与离线契约锁 `infal.mcp.lock.json`。
+自 **`v0.50+`** 起，Infal 全面收敛为**纯多语言受控自然语言**作为唯一一等对外语法（原生支持**中 / 英 / 日 / 西四语**：`#方法`/`#令`、`#fn`/`#let`、`#関数`/`#定数`、`#funcion`/`#sea`），源码统一保存为 **`.infal`** 文件——质量优先黄金 Primer（`infal primer --core --lang zh|en|ja|es`）让大模型高精度生成、人类几秒即可审阅；底层内置**确定性需求推导与 JIT 契约探测**、**项目级需求宪法 + 6 类 AI 漂移审计 + 实时成果确认单与硬停机总闸（`infal goal`）**、多核并发 AST 变异门禁、32 层深目录多文件原子补丁校验、超级指令+内联缓存 FastVM + Cranelift JIT、编译期与运行期双层污点防火墙，以及本地（`stdio`）+ 远程（`Streamable HTTP / SSE`）双模 MCP 客户端桥与 **22 个内置 MCP 工具**。
 
 ---
 
-## 为什么要做一门新语言？直击 AI 写代码的 4 个真实痛点
+## 为什么要做一门新语言？直击 AI 写代码的 5 个真实痛点
 
 让大模型自主写代码、持续改代码时，语法报错从来不是最危险的；真正致命的事故往往发生在**“普通单测全部变绿之后”**：
 
-| AI 编程真实痛点 | 传统开发流程常见后果 | Infal 内置机制（`v0.53.0` 实测可用） |
+| AI 编程真实痛点 | 传统开发流程常见后果 | Infal 内置机制（`v0.55.0` 实测可用） |
 |---|---|---|
 | **1. 跨模块算错公式、结构体/列表边界错漏、外部调用未测异常** | 普通单测全绿，但跨模块计算或结构体字段算错、重复写入仍触发 `net.post`，或从未测试过数据库/网络失败路径。 | 在 `.infal` 里直接用中文 `#需求` 或英文 `#req` 写规则（覆盖**标量、列表、字典与单/多行 `#数据结构`/`#struct`**，支持字符串/可选结果/有界量词谓词与 DB/HTTP 次数顺序约束）。编译器**离线（`--no-ai`）经 Cranelift JIT 加速探测**（`256×256` 网格 768/768 仅 `4.13s` 穷举证明），并支持 `--require-checks external_failure_coverage` 硬门禁。 |
 | **2. AI 写错代码又写弱测试，自己骗自己** | AI 把运费公式写错成 `5 + (n-1)*3`（需求是 `*2`），却只测 `0` 和 `1` 件，看到 `100% passed` 就宣布完工。 | `infal progress` / `infal review` 内置**多核并发 AST 变异充分性门禁**（默认 96 变异体，提速 **3.31×**）与退化输入检测，直接识破弱测试并拦截交付（`BLOCKED`、`WEAK`、`80%`），精确指出逃逸变异体。 |
 | **3. 改 A 坏 B，或偷偷改弱旧测试来凑绿灯** | AI 修改公共库后破坏了 5 层目录之外的下游工程，或者为了通过验证直接削弱已有断言。 | `infal verify-patch` 支持**多文件原子事务补丁**（`{ "patches": [...] }`），自动发现最深 **32 层** 上游调用方并在隔离沙箱内做前后对照与 Ed25519 签名冻结锁重放，发现任何回归立即原子回滚、磁盘零污染。 |
 | **4. 接入外部工具 / MCP 缺少安全防线或拖慢离线 CI** | AI 把外部 MCP 返回的不可信内容直接拼进 SQL，远程端点越权外发，或 CI 环境反复拉起子进程。 | 原生 **本地 `stdio` + 远程 Streamable HTTP/SSE（`mcp-http-v1`，纯 Rust TLS 1.3）** MCP 客户端桥（`infal.mcp.json`）强制受 `#底线：允许域名`、`${ENV_VAR}` 零落盘鉴权头、硬超时与 `TAINT_UNTRUSTED` 污点下限约束（**编译期 `TAINT_LEAK` + 运行期 `PLUGIN_TAINT_BLOCK`**）；配合 `infal caps lock` 生成无密钥 SHA-256 `infal.mcp.lock.json` 实现零子进程离线验证。 |
+| **5. 多轮推进需求漂移、人类看不清进度、模棱两可不知何时停手** | 几轮迭代后 AI 悄悄改掉原始目标、擅自加戏写无关导出函数、改坏已达标功能，却只报“大概 90% 完成了”，人类看不到真实可运行结果。 | **`infal goal`** 将人类原始需求冻结为签名总账（`infal.goals.json` + Ed25519/SHA-256 `infal.goals.lock.json`），逐条输出离散状态（`NOT_STARTED` / `IN_PROGRESS` / `SELF_TEST_ONLY` / `REGRESSED` / `VERIFIED`）、精确 `X / N` 进度与 `remainingWork[]`；自动审计 **6 类 AI 漂移**（篡改删除、弱化绑定、擅自加戏、乱改已达标函数、触犯禁区、功能回归）；并通过 PonsVM 实时执行每条需求的 `showcaseCalls` 输出**人类 1 分钟可读成果确认单**与硬停机总闸（`COMPLETE_READY_TO_STOP` / `INCOMPLETE` / `DRIFT_BLOCKED`）。 |
 
 ---
 
-## `v0.50.0` – `v0.53.0` 核心升级
+## `v0.54.0` – `v0.55.0`（V1.0 里程碑）核心升级
 
-- **纯多语言受控自然语言统一（`v0.50.0`）**：在受控自然语言补齐最后 5 项底层原语（`#特征`/`#实现`、`#监听`/`#取消监听`、`#故障兜底`、`#底线：安全包络`），扩展支持**中 / 英 / 日 / 西 4 种语言**，支持 `#令 可变` / `#let mut` 与 `map.new()` / `list.new()`，默认拒绝已废弃的旧正交大括号语法（`LEGACY_ORTHOGONAL_SYNTAX_REJECTED`，兼容旧文件可显式传入 `--allow-legacy-orthogonal`）。
-- **低 Token 多语 Primer 与高频自动修复补丁（`v0.51.0`）**：`infal primer --core --lang zh|en|ja|es` 压缩至 **<3.6 KB**（较完整规范削减 >55%，零旧正交语法），并针对真实盲测高频首轮报错新增 1-hunk 机可执行 `repairPatch`（不可变赋值改 `#可变`/`#let mut`、后置条件误用局部变量改 `返回值`/`result`、无空格中文 `非...` 改 `!`）。
-- **FastVM 超级指令 + 单态字段内联缓存 & Cranelift JIT 扩容（`v0.52.0`）**：
-  - 新增 `AddIntConst`、`CmpJmp`、`CmpIntConstJmp`、`CmpStrConstJmp`、`MapFieldStrEqJmp` 与算子+`Copy` 融合，结合按 PC 缓存的单态字典字段位置 IC，动态字典/字符串负载 **`orders_8k` 9 次中位耗时由 `6.573 ms` 降至 `3.485 ms`（提速 `1.89×`，最低 `3.193 ms`）**。
-  - 扩展 Cranelift `Int64MultiSliceRecord` / `Int64SliceRecord` 支持非空 `MapNew` + 条件 `MapSet` 记录构建、只读局部常量 `List<i64>` 表及 `map.new()`/`list.new()` 直接字节码降低——AI 风格 `jobs_32k` 9 组变体达到 **9/9（`100%`）JIT 命中**（含条件字段与常量阈值表内核耗时由 `18.90 ms` 降至 **`0.15 ms`**，**提速 `125.9×`**，与 `--no-jit` 逐位一致）。
-- **持续高并发 `infal serve` + SQLite 耐压验证（`v0.53.0`）**：90 秒持续并发压测（**16 并发客户端、110,132 次混合 SQLite 读写、0 错误、`1,221.4 req/s`、P50 `3.60 ms`、P95 `44.17 ms`、18/18 Prometheus `/metrics` 与 SSE `/_stream` 正常、全 8 租户 SQLite 行数与金额 100% 精确一致**）。
+- **项目级需求宪法、6 类反漂移审计与实时成果确认单（`v0.55.0`）**：
+  - 新增 `infal goal init`、`infal goal lock`、`infal goal status`、`infal goal drift`、`infal goal showcase`（`--md` / `--html` / `--json`），并在内置 MCP Server 新增 **3 个原生工具**（`infal_goal_status`、`infal_goal_drift`、`infal_goal_showcase`，总计 **22 工具**）。
+  - 补齐 IR/类型检查/代码生成/VM 全链路零漂移的 `adt.unwrap(opt_or_res)`，并清除黄金 Primer 范例中误导 AI 的 `#底线：最大步数 500000`。
+  - 新增公开可复现示范 **`examples/05-goal-drift-and-progress/`**（`run-demos.py` **5/5** 全通）。
+- **质量优先 4 语黄金 Primer 与首轮高频自动修复（`v0.54.0`）**：
+  - 升级中/英/日/西质量优先黄金 Primer（自带完整范例与避坑对照）；`#end`/`#file:`/`#：` 直接给出 1-hunk 机可执行补丁而非模棱两可的 `NEEDS_CLARIFICATION`；容忍控制流行尾 `:` 与冗余 `./std` 导入。
+  - `v0.54.0` `InfalBench v2.0` 真实跨模型盲测首轮 Pass@1 自 `v0.53` 的 `0%–22%` 反弹至 **`60%–88.9%`**（Doubao 中文 `88.9%` 首轮 / `100%` 终局 / `56,966` 总 Token 历史最低；GLM 英文 `91.7%` 终局 / `90.9%` 3 轮演化；**`0.0%` 隐性错误**、**`100%` 能力越界拦截**）。
+- **FastVM 超级指令 + 单态 IC、Cranelift JIT 扩容与 SQLite 耐压（`v0.50.0` – `v0.53.0`）**：
+  - 统一 4 语纯受控自然语言（`#特征`/`#实现`、`#监听`/`#故障兜底`/`#底线：安全包络`）；动态 `orders_8k` 提速 **`1.89×`**（`3.40–3.49 ms`）；AI `jobs_32k` 9 组常见写法 **9/9（100%）** 命中 JIT（内核 `0.15 ms` = 较 FastVM 提速 `125.9×`）；90 秒 `infal serve` + SQLite 并发压测 **110,132 请求零错误（`1,221.4 req/s`）**。
 
 ---
 
 ## 30 秒开箱实测（零依赖）
 
-1. 从 **[GitHub Releases](https://github.com/unfalltable/infal/releases)** 下载对应平台的 `v0.53.0` 单文件二进制：
-   - **Windows `x86_64`**：`infal-v0.53.0-windows-x86_64.exe`
-   - **Linux `x86_64`**：`infal-v0.53.0-linux-x86_64`
-   - **Linux `ARM64` (`aarch64`)**：`infal-v0.53.0-linux-arm64`
-2. 一键运行全部 **4 个可复现演示**：
+1. 从 **[GitHub Releases](https://github.com/unfalltable/infal/releases)** 下载对应平台的 `v0.55.0` 单文件二进制：
+   - **Windows `x86_64`**：`infal-v0.55.0-windows-x86_64.exe`
+   - **Linux `x86_64`**：`infal-v0.55.0-linux-x86_64`
+   - **Linux `ARM64` (`aarch64`)**：`infal-v0.55.0-linux-arm64`
+2. 一键运行全部 **5 个可复现演示**：
 
 ```bash
 infal --version
 python scripts/run-demos.py --infal /path/to/infal
 ```
 
-脚本会在你本机现场跑通 4 组对照实验（跨模块自然语言需求+DB/HTTP 校验、反弱测试变异门禁、5 层深目录跨文件补丁回滚、零参数 `infal.mcp.json` 与编译期 `TAINT_LEAK` 污点防火墙）。
+脚本会在你本机现场跑通 5 组对照实验（跨模块自然语言需求+DB/HTTP 校验、反弱测试变异门禁、5 层深目录跨文件补丁回滚、零参数 `infal.mcp.json` 与编译期 `TAINT_LEAK` 污点防火墙，以及项目级需求宪法冻结 → 5 项 AI 漂移当场拦截 → 实时成果确认单与 `COMPLETE_READY_TO_STOP` 硬停机演示）。
 
 ---
 
@@ -73,7 +77,7 @@ python scripts/run-demos.py --infal /path/to/infal
 - 9 目标子集 DP 巡检规划（`v0.47+` JIT 列表/切片布尔档）：**`26.20 ms`**（比 Python `116 ms` 快 **4.4×**，比 Node `157 ms` 快 **6.0×**）。
 - 90 秒 `infal serve` + SQLite 并发耐压（`v0.53.0`，16 并发）：**110,132 请求**（73,416 写 + 36,716 读），**`0` 错误**，**`1,221.4 req/s`**，P50 **`3.60 ms`**，P95 **`44.17 ms`**，全租户 SQLite 精确一致。
 
-> **透明披露**：上方 9 任务主表为 `v0.49.0` 基线。在 `v0.53.0`（[`results/v053_head_to_head/report.md`](benchmarks/infalbench/results/v053_head_to_head/report.md)）中，过度压缩 Primer 至 `613–861` Token 引发 `IMMUTABILITY_ERROR`（`37/63`）与 `#end`/`#file:` 误报 `NEEDS_CLARIFICATION`（`8/63`），令首轮 Pass@1 跌至 `5.9%–8.8%`。而在 **`v0.54.0`**（[`results/v054_head_to_head/report.md`](benchmarks/infalbench/results/v054_head_to_head/report.md)，升级质量优先黄金 Primer + `#end`/`#file:` 1-hunk 自动补丁 + 尾冒号宽容 + `./std` 防护；`glm` 24/24、`doubao` 22/24 + 2 组 `tier_c_01` 读超时/账户欠费）严格配对复测中，各项指标全面反超 `v0.53` 与 `v0.49`：**Doubao `infal-nl` 首轮 Pass@1 `0.0% → 88.9%`（终局 `100%`、平均修复 `0.33`、总 Token `56,966` 创历史新低）**、**Doubao `infal-en` `22.2% → 77.8%`（终局 `100%`、修复 `0.33`）**、**GLM `infal-en` `0.0% → 60.0%`（12 题终局 `91.7%` 超过 Python `83.3%`，3 轮演化存活 `90.9%` 超过 Python `72.7%` 与 TS `81.8%`）**、**GLM `infal-nl` `0.0% → 70.0%`**，全 46 组完成任务**隐性错误率 `0.0%`（`0/43`）**、**能力越界拦截 `100%`（`36/36`）**，且 `orders_8k` 实测 **`3.400 ms`**、`jobs_32k` **`0.454 ms`**、`sensor_200k` **`1.217 ms`**（同时顺带发现 2 项 `v0.54.1` 细节：黄金范例中的 `#policy: max_steps 500000` 被照抄导致 8/12 大规模性能压测触发 `BUDGET_EXCEEDED`，以及 Primer 中 `adt.unwrap` 需与 `adt.unwrap_or` 对齐）。`typescript` 组在无 `tsc` 的 Node 24 原生 TS 环境下运行。
+> **透明披露**：上方 9 任务主表为 `v0.49.0` 基线。在 `v0.53.0`（[`results/v053_head_to_head/report.md`](benchmarks/infalbench/results/v053_head_to_head/report.md)）中，过度压缩 Primer 至 `613–861` Token 引发 `IMMUTABILITY_ERROR`（`37/63`）与 `#end`/`#file:` 误报 `NEEDS_CLARIFICATION`（`8/63`），令首轮 Pass@1 跌至 `5.9%–8.8%`。而在 **`v0.54.0`**（[`results/v054_head_to_head/report.md`](benchmarks/infalbench/results/v054_head_to_head/report.md)，升级质量优先黄金 Primer + `#end`/`#file:` 1-hunk 自动补丁 + 尾冒号宽容 + `./std` 防护；`glm` 24/24、`doubao` 22/24 + 2 组 `tier_c_01` 读超时/账户欠费）严格配对复测中，各项指标全面反超 `v0.53` 与 `v0.49`：**Doubao `infal-nl` 首轮 Pass@1 `0.0% → 88.9%`（终局 `100%`、平均修复 `0.33`、总 Token `56,966` 创历史新低）**、**Doubao `infal-en` `22.2% → 77.8%`（终局 `100%`、修复 `0.33`）**、**GLM `infal-en` `0.0% → 60.0%`（12 题终局 `91.7%` 超过 Python `83.3%`，3 轮演化存活 `90.9%` 超过 Python `72.7%` 与 TS `81.8%`）**、**GLM `infal-nl` `0.0% → 70.0%`**，全 46 组完成任务**隐性错误率 `0.0%`（`0/43`）**、**能力越界拦截 `100%`（`36/36`）**，且 `orders_8k` 实测 **`3.400 ms`**、`jobs_32k` **`0.454 ms`**、`sensor_200k` **`1.217 ms`**。`v0.54.0` 暴露的两项 Primer 细节（清除黄金范例中的 `#底线：最大步数 500000` 及在编译器/VM 补齐 `adt.unwrap`）已在 **`v0.55.0`** 全部修复。`typescript` 组在无 `tsc` 的 Node 24 原生 TS 环境下运行。
 
 ---
 
@@ -96,35 +100,39 @@ python scripts/run-demos.py --infal /path/to/infal
 常用 AI 工程闭环命令：
 
 ```bash
-infal primer --core --lang zh          # 获取紧凑纯受控自然语言规范 (<3.6 KB，支持 zh|en|ja|es)
+infal primer --core --lang zh          # 获取质量优先纯受控自然语言黄金规范（支持 zh|en|ja|es）
 infal check main.infal --no-ai --json  # 类型/效应、JIT 契约探测、DB/HTTP 顺序校验与有界符号证明
 infal test main.infal --no-ai --json   # 执行 #测试 / #性质 / 确定性模拟与外部失败路径覆盖
 infal progress main.infal --json       # 编译器客观计算完成度、多核变异充分性与阻塞项
 infal review main.infal --json         # 人类 1 分钟交付风险卡（权限/导出/外部失败路径增量）
+infal goal lock main.infal             # 冻结人类原始需求宪法（infal.goals.json -> Ed25519/SHA-256 签名锁）
+infal goal status main.infal --md      # 逐条需求离散进度（X / N）、剩余清单与 COMPLETE_READY_TO_STOP 硬停机总闸
+infal goal drift main.infal --md       # 6 类 AI 需求与范围漂移审计（篡改、弱化、加戏、乱改、禁区、回归）
+infal goal showcase main.infal --md    # PonsVM 实时执行生成人类 1 分钟可读成果确认单（真输入 -> 真输出）
 infal caps lock                        # 将本地/远程 MCP 能力契约冻结为离线 infal.mcp.lock.json
 infal serve app.infal --port 4320      # 异步 Tokio + TLS 1.3 + Prometheus /metrics + X-Trace-Id + SSE /_stream
-infal mcp                              # 启动内置 19 工具 MCP Server，直接接入 Claude Code / Codex / Cursor
+infal mcp                              # 启动内置 22 工具 MCP Server，直接接入 Claude Code / Codex / Cursor
 ```
 
 ---
 
 ## 诚实说明：当前成熟度与明确边界
 
-| 维度 | 当前状态（`v0.53.0` 公开预览版） |
+| 维度 | 当前状态（`v0.55.0` — V1.0 里程碑版） |
 |---|---|
 | **三平台发行形态** | **Windows `x86_64`**、**Linux `x86_64`** 与 **Linux `ARM64` (`aarch64`)** 单文件零依赖二进制，无需安装 Rust、LLVM 或 Node.js。 |
 | **纯多语言受控自然语言** | 全面统一为**中 / 英 / 日 / 西 4 语受控自然语言**（原生覆盖 `#特征`/`#实现`、`#监听`/`#故障兜底`/`#底线：安全包络`、`#需求` 与策略），废弃旧正交大括号语法（`--allow-legacy-orthogonal` 仅作旧文件逃生舱）。 |
-| **需求与外部效应验证** | 中英双语 `#需求` / `#req` 覆盖标量、列表、字典与单/多行 `#数据结构`，支持字符串/可选结果/量词谓词、**Cranelift JIT 探测加速**、DB/HTTP 次数顺序禁止规则与 `--require-checks external_failure_coverage` 硬门禁。 |
-| **性能与耐压实况** | Cranelift JIT 在数值、多切片与子集 DP 规划负载上实测快于 Python（4×–12×）和 Node 24 V8（1.2×–6×），AI `jobs_32k` 9 组常见写法 100% 命中 JIT；FastVM 超级指令+IC 使动态字典 `orders_8k` 提速 `1.89×`（`3.485 ms`）；90 秒 `infal serve` + SQLite 并发压测 110,132 请求零错误。 |
-| **生态策略** | 原生 **本地 `stdio` + 远程 Streamable HTTP/SSE（`mcp-http-v1`，纯 Rust TLS 1.3）** MCP 客户端桥 + 离线 `infal caps lock`，在 `#底线` 域名白名单与编译期+运行期双层污点防火墙下直接复用外部工具。 |
-| **当前明确局限** | • **待补跑 `v0.51+` 在线大模型复测**：紧凑 Primer (<3.6 KB) 与高频 `repairPatch` 已离线单测验证，线上多模型 Pass@1/Token 复测待 API 账户续费后更新。<br>• **平台实机验证边界**：Linux ARM64 二进制与原生 ARM64 Cranelift JIT 已在 `qemu-aarch64` 验通（**21/21** 教程 + JIT 冒烟），物理 ARM64 实机多线程复核及 **macOS Apple Silicon (ARM64)** 预编译包尚未完成。<br>• **长期服务耐压边界**：已实测 90 秒单机 SQLite 高并发突刺（110k 请求，RSS 随 7.34 万行无索引 SQLite 表与 WAL 页缓存增长自 `10.8 -> 33.05 MB`）；多小时长稳与有界连接池压测仍待补充。 |
+| **需求、目标宪法与反漂移** | 中英双语 `#需求` / `#req` 契约探测 + **项目级需求宪法（`infal goal init/lock/status/drift/showcase`）**：签名防篡改、逐条离散进度（`X / N`）、6 类 AI 漂移拦截、PonsVM 实时成果确认单与硬停机总闸（`COMPLETE_READY_TO_STOP` / `INCOMPLETE` / `DRIFT_BLOCKED`）。 |
+| **性能与耐压实况** | Cranelift JIT 在数值、多切片与子集 DP 规划负载上实测快于 Python（4×–12×）和 Node 24 V8（1.2×–6×），AI `jobs_32k` 9 组常见写法 100% 命中 JIT；FastVM 超级指令+IC 使动态字典 `orders_8k` 提速 `1.89×`（`3.40–3.49 ms`）；90 秒 `infal serve` + SQLite 并发压测 110,132 请求零错误。 |
+| **生态策略** | 原生 **本地 `stdio` + 远程 Streamable HTTP/SSE（`mcp-http-v1`，纯 Rust TLS 1.3）** MCP 客户端桥 + 离线 `infal caps lock` + **22 工具内置 MCP Server**（`infal mcp`）。 |
+| **当前明确局限** | • **平台实机验证边界**：Linux ARM64 二进制与原生 ARM64 Cranelift JIT 已在 `qemu-aarch64` 验通（**21/21** 教程 + `infal goal showcase` + JIT 冒烟），物理 ARM64 实机复核及 **macOS Apple Silicon (ARM64)** 预编译包尚未完成。<br>• **跨模型覆盖范围**：`v0.54.0` 在线盲测已完成 2 个模型 `46/48` 组（`glm` 24/24、`doubao` 22/24 因 2 组 `tier_c_01` 超时/账户余额耗尽），更多厂商模型的横向评测待后续扩展。<br>• **长期服务耐压边界**：已实测 90 秒单机 SQLite 高并发突刺（110k 请求，RSS 随 7.34 万行无索引 SQLite 表与 WAL 页缓存增长自 `10.8 -> 33.05 MB`）；多小时长稳与有界连接池压测仍待补充。 |
 
 ---
 
 ## 仓库目录导览
 
 - **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** — 公开可复现 **InfalBench v2.0** 评测套件（12 题、8 语言适配器、9 探针、3 性能负载及脱敏实测报告）。
-- **[`examples/`](examples/README.md)** — 4 个 30 秒可复现的痛点演示（`python scripts/run-demos.py --infal <path>`）。
+- **[`examples/`](examples/README.md)** — 5 个 30 秒可复现的痛点演示（`python scripts/run-demos.py --infal <path>`）。
 - **[`docs/REQUIREMENT_INFERENCE.md`](docs/REQUIREMENT_INFERENCE.md)** — 中英双语自然语言需求推导、JIT 探测与 DB/HTTP 效应约束完整说明。
 - **[`docs/tutorial/`](docs/tutorial/README.md)** — 渐进式 16 章教程（**21/21** 纯受控自然语言代码块自动验真）。
 - **[`packages/`](packages/README.md)** — 可复用 `.infal` 标准套件（`web_kit`、`data_kit`、`agent_kit`）。
