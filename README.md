@@ -56,10 +56,9 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
 
 ## 30-Second Quickstart (Zero Toolchain Dependencies)
 
-1. Download the single binary for your platform from **[GitHub Releases](https://github.com/unfalltable/infal/releases)** (`v0.57.0`):
-   - **Windows `x86_64`**: `infal-v0.57.0-windows-x86_64.exe` (+ `infal_embed-v0.57.0-windows-x86_64.dll`)
-   - **Linux `x86_64`**: `infal-v0.57.0-linux-x86_64` (+ `libinfal_embed-v0.57.0-linux-x86_64.so`)
-   - **Linux `ARM64` (`aarch64`)**: `infal-v0.57.0-linux-arm64` (+ `libinfal_embed-v0.57.0-linux-arm64.so`)
+1. Download the precompiled single binary from **[GitHub Releases](https://github.com/unfalltable/infal/releases/tag/v0.57.0)** (`v0.57.0`):
+   - **Windows `x86_64`** *(available now)*: `infal-v0.57.0-windows-x86_64.exe` (`15.35 MB`) + `infal_embed-v0.57.0-windows-x86_64.dll` (`11.01 MB`) + `SHA256SUMS.txt`
+   - **Linux `x86_64` & `ARM64` (`aarch64`)**: built from the same codebase; `v0.57.0` Linux binaries will be attached to this release upon the next Linux build-host sync.
 2. Verify the binary and run all **7 live showcase demos**:
 
 ```bash

@@ -56,10 +56,9 @@
 
 ## 30 秒开箱实测（零依赖）
 
-1. 从 **[GitHub Releases](https://github.com/unfalltable/infal/releases)** 下载对应平台的 `v0.57.0` 单文件二进制：
-   - **Windows `x86_64`**：`infal-v0.57.0-windows-x86_64.exe`（附 `infal_embed-v0.57.0-windows-x86_64.dll`）
-   - **Linux `x86_64`**：`infal-v0.57.0-linux-x86_64`（附 `libinfal_embed-v0.57.0-linux-x86_64.so`）
-   - **Linux `ARM64` (`aarch64`)**：`infal-v0.57.0-linux-arm64`（附 `libinfal_embed-v0.57.0-linux-arm64.so`）
+1. 从 **[GitHub Releases (`v0.57.0`)](https://github.com/unfalltable/infal/releases/tag/v0.57.0)** 下载预编译单文件二进制：
+   - **Windows `x86_64`** *（现已上架）*：`infal-v0.57.0-windows-x86_64.exe`（`15.35 MB`）+ `infal_embed-v0.57.0-windows-x86_64.dll`（`11.01 MB`）+ `SHA256SUMS.txt`
+   - **Linux `x86_64` 与 `ARM64` (`aarch64`)**：同源支持，待下一次 Linux 构建机同步后追加上传至本 Release。
 2. 一键运行全部 **7 个可复现演示**：
 
 ```bash
