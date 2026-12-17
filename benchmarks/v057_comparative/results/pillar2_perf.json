@@ -1,0 +1,181 @@
+{
+  "pillar": "Pillar 2: 4-Workload x 5-Language Bit-Exact Compute Performance",
+  "os": "Windows-11-10.0.22631-SP0",
+  "cpu": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel",
+  "cores": 12,
+  "binarySizeMB": 15.36,
+  "workloads": [
+    {
+      "id": "W1_SENSOR_200K",
+      "title": "200,000-Point Sensor Anomaly Scan",
+      "batchReps": 10,
+      "jitTier": "Int64Slice",
+      "checksum": "71323001314",
+      "warmup": 2,
+      "iters": 15,
+      "metrics": {
+        "Infal 0.57": {
+          "medianMs": 1.0553,
+          "p95Ms": 1.1846,
+          "minMs": 0.9754,
+          "checksum": "71323001314"
+        },
+        "Python 3.14": {
+          "medianMs": 10.6387,
+          "p95Ms": 12.9739,
+          "minMs": 10.0838,
+          "checksum": "71323001314"
+        },
+        "Node.js 24 (V8)": {
+          "medianMs": 0.9977,
+          "p95Ms": 1.0893,
+          "minMs": 0.8872,
+          "checksum": "71323001314"
+        },
+        "Go 1.27": {
+          "medianMs": 0.115,
+          "p95Ms": 0.175,
+          "minMs": 0.0585,
+          "checksum": "71323001314"
+        },
+        "Rust 1.100 (-O)": {
+          "medianMs": 0.0937,
+          "p95Ms": 0.1263,
+          "minMs": 0.0899,
+          "checksum": "71323001314"
+        }
+      },
+      "speedupVsPython": 10.08,
+      "speedupVsNode": 0.95
+    },
+    {
+      "id": "W2_JOBS_32K",
+      "title": "32,768 Multi-Slice Job Audit",
+      "batchReps": 40,
+      "jitTier": "Int64MultiSlice",
+      "checksum": "1078047072",
+      "warmup": 2,
+      "iters": 15,
+      "metrics": {
+        "Infal 0.57": {
+          "medianMs": 0.37,
+          "p95Ms": 0.4382,
+          "minMs": 0.3237,
+          "checksum": "1078047072"
+        },
+        "Python 3.14": {
+          "medianMs": 5.3247,
+          "p95Ms": 7.509,
+          "minMs": 4.3972,
+          "checksum": "1078047072"
+        },
+        "Node.js 24 (V8)": {
+          "medianMs": 0.3993,
+          "p95Ms": 0.4633,
+          "minMs": 0.3397,
+          "checksum": "1078047072"
+        },
+        "Go 1.27": {
+          "medianMs": 0.189,
+          "p95Ms": 0.2148,
+          "minMs": 0.1417,
+          "checksum": "1078047072"
+        },
+        "Rust 1.100 (-O)": {
+          "medianMs": 0.0335,
+          "p95Ms": 0.0662,
+          "minMs": 0.0294,
+          "checksum": "1078047072"
+        }
+      },
+      "speedupVsPython": 14.39,
+      "speedupVsNode": 1.08
+    },
+    {
+      "id": "W3_ORDERS_8K",
+      "title": "8,000-Row Structured Order Reconciliation (List<Map>)",
+      "batchReps": 100,
+      "jitTier": "Int64MultiSliceRecord",
+      "checksum": "5600:800:800:800:200000:25120000",
+      "warmup": 2,
+      "iters": 15,
+      "metrics": {
+        "Infal 0.57": {
+          "medianMs": 0.4577,
+          "p95Ms": 0.5302,
+          "minMs": 0.3035,
+          "checksum": "5600:800:800:800:200000:25120000"
+        },
+        "Python 3.14": {
+          "medianMs": 1.4125,
+          "p95Ms": 1.6054,
+          "minMs": 1.2226,
+          "checksum": "5600:800:800:800:200000:25120000"
+        },
+        "Node.js 24 (V8)": {
+          "medianMs": 0.0208,
+          "p95Ms": 0.054,
+          "minMs": 0.0202,
+          "checksum": "5600:800:800:800:200000:25120000"
+        },
+        "Go 1.27": {
+          "medianMs": 0.0106,
+          "p95Ms": 0.0167,
+          "minMs": 0.005,
+          "checksum": "5600:800:800:800:200000:25120000"
+        },
+        "Rust 1.100 (-O)": {
+          "medianMs": 0.0073,
+          "p95Ms": 0.008,
+          "minMs": 0.0072,
+          "checksum": "5600:800:800:800:200000:25120000"
+        }
+      },
+      "speedupVsPython": 3.09,
+      "speedupVsNode": 0.05
+    },
+    {
+      "id": "W4_PATROL_DP_9",
+      "title": "9-Target Subset-DP Robot Patrol Planning (non-JIT FastVM baseline)",
+      "batchReps": 20,
+      "jitTier": "FastVM (interpreted)",
+      "checksum": "90021",
+      "warmup": 2,
+      "iters": 15,
+      "metrics": {
+        "Infal 0.57": {
+          "medianMs": 8.4067,
+          "p95Ms": 12.1946,
+          "minMs": 7.2884,
+          "checksum": "90021"
+        },
+        "Python 3.14": {
+          "medianMs": 2.774,
+          "p95Ms": 3.1429,
+          "minMs": 2.6389,
+          "checksum": "90021"
+        },
+        "Node.js 24 (V8)": {
+          "medianMs": 0.254,
+          "p95Ms": 0.3751,
+          "minMs": 0.223,
+          "checksum": "90021"
+        },
+        "Go 1.27": {
+          "medianMs": 0.1522,
+          "p95Ms": 0.1845,
+          "minMs": 0.1165,
+          "checksum": "90021"
+        },
+        "Rust 1.100 (-O)": {
+          "medianMs": 0.0259,
+          "p95Ms": 0.0344,
+          "minMs": 0.0228,
+          "checksum": "90021"
+        }
+      },
+      "speedupVsPython": 0.33,
+      "speedupVsNode": 0.03
+    }
+  ]
+}

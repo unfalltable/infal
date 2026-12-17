@@ -12,7 +12,7 @@ Starting with **`v0.50+`**, Infal's sole first-class syntax is **Multilingual Co
 
 When an LLM writes and maintains code autonomously, syntax errors are rarely the real danger. The dangerous failures happen **after ordinary tests turn green**:
 
-| Real AI-Coding Failure | What Usually Happens | What Infal Does Built-In (`v0.55.0`) |
+| Real AI-Coding Failure | What Usually Happens | What Infal Does Built-In (`v0.57.0`) |
 |---|---|---|
 | **1. Subtle cross-module math, struct/list & side-effect bugs** | Existing unit tests pass, yet a cross-module formula or struct field calculation is wrong, a duplicate-write path still fires `net.post`, or error paths are never tested. | Write one-line `#req` rules directly in `.infal` (`#req meter.convert: returns (reading - offset) * scale`, `#req call db.exec exactly 1 times`, `#req in duplicate forbid net.post`). The compiler derives contracts over **scalars, lists, maps, and single/multi-line `#struct` types**, probes with **Cranelift JIT acceleration** (e.g., `768/768 EXHAUSTIVELY_PROVED` on `256×256` grids in `4.13s`), verifies DB/HTTP counts/order, and enforces external failure coverage via `--require-checks external_failure_coverage` — **offline with `--no-ai`**. |
 | **2. Self-deceiving weak tests** | AI writes buggy fee logic (`* 3` instead of `* 2`), tests only `0` and `1` items, sees `100% passed`, and declares victory. | `infal progress` & `infal review` run module-qualified, diff-focused **multi-core parallel AST mutation adequacy checks** (default 96 mutants, **3.31×** faster) and degenerate-input detection — blocking delivery (`BLOCKED`, `WEAK`, `80%`) with exact surviving mutants. |
@@ -78,7 +78,21 @@ You will see seven live demonstrations execute end-to-end on your machine:
 
 ---
 
-## Open Benchmark Results (`InfalBench v2.0`)
+## Open Benchmark Results (`v0.57.0` 3-Pillar Comparative Suite & `InfalBench v2.0`)
+
+### New: `v0.57.0` 5-Language Head-to-Head Comparative Benchmark Suite
+Full reproducible scripts and raw JSON logs are published in **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/README.md)** ([简体中文报告](benchmarks/v057_comparative/REPORT.zh-CN.md)), comparing **Infal `0.57.0`** against **Python `3.14.7` (`mypy --strict` + `pytest`)**, **TypeScript / Node.js `24.19.0` (V8)**, **Go `1.27.4`**, and **Rust `1.100.1` (`rustc -O`)**:
+
+| Comparative Pillar | Infal `0.57.0` (`15.36 MB`) | Python `3.14` | TypeScript (`Node 24`) | Go `1.27` | Rust `1.100` |
+|---|---:|---:|---:|---:|---:|
+| **Pillar 1: 12 Executable AI-Coding Safety & Governance Scenarios** *(zero external toolchain)* | **12 / 12 (`100%`)** | 0 / 12 (`0%`) | 0 / 12 (`0%`) | 0 / 12 (`0%`) | 0 / 12 (`0%`) |
+| **Pillar 2: `W1_SENSOR_200K`** *(200k points, `Int64Slice` JIT, median)* | **1.055 ms** (`10.08×` vs Py) | 10.639 ms | 0.998 ms | 0.115 ms | 0.094 ms |
+| **Pillar 2: `W2_JOBS_32K`** *(32k multi-slice, `Int64MultiSlice` JIT, median)* | **0.370 ms** (`14.39×` vs Py, **`1.08×` vs V8**) | 5.325 ms | 0.399 ms | 0.189 ms | 0.034 ms |
+| **Pillar 2: `W3_ORDERS_8K`** *(8k `List<Map>`, columnar JIT, median)* | **0.458 ms** (`3.09×` vs Py) | 1.413 ms | 0.021 ms | 0.011 ms | 0.007 ms |
+| **Pillar 2: `W4_PATROL_DP_9`** *(9-target subset DP, non-JIT FastVM honest baseline)* | 8.407 ms (`0.33×` vs Py) | 2.774 ms | 0.254 ms | 0.152 ms | 0.026 ms |
+| **Pillar 3: Live `deepseek-chat` Blind Run** *(3 ambiguous specs, V2.1 MCP clarify)* | **3/3 pass · 19 assumptions surfaced · 2/2 `SUPERVISED` blocked · 0 `AUTONOMOUS` stalls** | 3/3 pass · **0** surfaced · **0/2** risky blocks | — | — | — |
+
+### Multi-Model Evolution Harness (`InfalBench v2.0`)
 
 Full reproducible harness, 12 tasks, 8 adapters, and sanitized raw logs are published in **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** ([`results/v049_head_to_head/report.md`](benchmarks/infalbench/results/v049_head_to_head/report.md)).
 
@@ -158,21 +172,22 @@ infal goal drift main_en.infal --md      # 6-class AI requirement/scope drift au
 infal goal showcase main_en.infal --md   # Live VM Human Outcome Showcase card (real inputs -> real outputs)
 infal caps lock                          # Freeze workspace stdio/HTTP-SSE MCP schemas into offline infal.mcp.lock.json
 infal serve app.infal --port 4320        # Async Tokio + TLS 1.3 + Prometheus /metrics + X-Trace-Id + SSE /_stream
-infal mcp                                # Start built-in 22-tool MCP server for Claude Code / Codex / Cursor
+infal clarify review main_en.infal --json # V2.1 static L0/L1/L2 risk floor & collaborative assumption review
+infal mcp                                # Start built-in 25-tool MCP server for Claude Code / Codex / Cursor
 ```
 
 ---
 
 ## Honest Status, Scope & Current Limitations
 
-| Dimension | Current State (`v0.55.0` — V1.0 Milestone) |
+| Dimension | Current State (`v0.57.0` — V2.1 Release) |
 |---|---|
-| **Distribution** | Zero-dependency single-file binaries for **Windows `x86_64`**, **Linux `x86_64`**, and **Linux `ARM64` (`aarch64`)**. |
-| **Unified Multilingual Surface** | Pure Controlled Natural Language in **4 languages (`en`, `zh`, `ja`, `es`)** covering traits/impls, safety watches/envelopes/failsafes, requirements, and policies; legacy orthogonal syntax deprecated (`--allow-legacy-orthogonal` opt-in). |
-| **Requirement, Goal & Anti-Drift Verification** | Bilingual English (`#req`) & Chinese (`#需求`) over 1–16 typed parameters + **Project Goal Constitution (`infal goal init/lock/status/drift/showcase`)** with signed lockfiles, exact discrete per-goal progress (`X / N`), 6-class AI drift detection, live VM outcome showcase cards, and hard stop gate (`COMPLETE_READY_TO_STOP` / `INCOMPLETE` / `DRIFT_BLOCKED`). |
-| **Performance & Endurance** | Cranelift JIT beats both Python (4×–12×) and Node 24 V8 (1.2×–6×) on numerical, multi-slice, and subset-DP workloads (9/9 AI `jobs_32k` variants JIT-eligible); FastVM superinstructions + monomorphic IC cut dynamic `orders_8k` by `1.89×` (`3.40–3.49 ms`); 90s concurrent `infal serve` + SQLite stress passed 110,132 reqs with `0` errors. |
-| **Ecosystem Strategy** | Native **Local `stdio` + Remote Streamable HTTP/SSE (`mcp-http-v1`, pure-Rust TLS 1.3)** MCP Client Bridge (`infal.mcp.json`) + deterministic offline **`infal caps lock`** + **22-tool built-in MCP Server** (`infal mcp`). |
-| **Known Limitations** | • **Platform Verification Scope**: Linux ARM64 binary & ARM64 Cranelift JIT are verified via `qemu-aarch64` (**21/21** tutorial chapters + `infal goal showcase` + JIT smoke), awaiting physical bare-metal ARM64 silicon validation; native **macOS Apple Silicon (ARM64)** binary is not yet built.<br>• **Live Benchmark Coverage**: `v0.54.0` live `InfalBench v2.0` completed `46/48` runs across 2 models (`glm` 24/24, `doubao` 22/24 due to 2 `tier_c_01` provider timeout/balance cutoffs); multi-vendor evaluation beyond those two providers remains open.<br>• **Endurance Scope**: Verified 90-second single-node SQLite burst (110k reqs, RSS grew `10.8 -> 33.05 MB` alongside 73.4k unindexed SQLite rows + WAL page cache); multi-hour production soak with bounded connection pools remains future work. |
+| **Distribution** | Zero-dependency single-file binaries (`~13–15 MB`, zero bundled LLM) + embeddable C ABI (`infal_embed`) for **Windows `x86_64`**, **Linux `x86_64`**, and **Linux `ARM64` (`aarch64`)**, plus 4-platform CI including `macos-14`. |
+| **Unified Multilingual Surface** | Pure Controlled Natural Language in **4 languages (`en`, `zh`, `ja`, `es`)** covering traits/impls, safety watches/envelopes/failsafes, requirements, critical-rule qualifiers (`critical`/`关键规则`), and policies; legacy orthogonal syntax deprecated (`--allow-legacy-orthogonal` opt-in). |
+| **Verification, Goal Constitution & V2.1 Clarification** | Bilingual `#req`/`#需求` + **Project Goal Constitution (`infal goal`)** + **V2.1 Static `L0`/`L1`/`L2` Risk Floor, Host-LLM Collaborative Clarification Ledger (`infal clarify`), and `AUTONOMOUS`/`SUPERVISED` Dual-Mode Gate**. |
+| **Performance & Endurance** | Cranelift JIT (`Int64Slice`, `Int64MultiSlice`, `Int64MultiSliceRecord`) runs `3.09×`–`14.39×` faster than Python 3.14 and beats Node 24 V8 on `W2_JOBS_32K` (`0.370 ms` vs `0.399 ms`); bare-Linux 5-minute concurrent HTTP + SQLite + WebSocket soak passed `141,032` ops with `0` errors and flat `RssAnon` (`4.66 → 5.24 MB`). |
+| **Ecosystem Strategy** | Native **Local `stdio` + Remote Streamable HTTP/SSE** MCP Client Bridge (`infal.mcp.json`), 1-command **`infal caps wrap-py`/`wrap-node`**, pure-Rust **`wasmi` WebAssembly sandbox (`wasm.call`, `47.8 µs/call`)**, reverse C/Python/Node host embedding (**`infal_embed`**), pooled **PostgreSQL/MySQL/Redis**, and **25-tool built-in MCP Server** (`infal mcp`). |
+| **Known Limitations** | • **Platform Verification Scope**: Linux ARM64 binary & ARM64 Cranelift JIT are verified via `qemu-aarch64`; physical bare-metal ARM64 silicon and signed native macOS `.dmg`/binary release validation remain open.<br>• **Non-JIT Interpreter Path**: Dynamic nested mutable array algorithms such as `W4_PATROL_DP_9` (`8.407 ms`) still execute on `FastVM (interpreted)` rather than Cranelift JIT.<br>• **Multi-Model Coverage**: Live blind benchmarks currently span 3 external models (`doubao`, `glm`, `deepseek-chat`); broader multi-vendor blind runs remain ongoing. |
 
 See [ROADMAP.md](ROADMAP.md) for upcoming milestones.
 
@@ -180,8 +195,9 @@ See [ROADMAP.md](ROADMAP.md) for upcoming milestones.
 
 ## What's Inside This Repository
 
+- **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/README.md)** — **`v0.57.0` 3-Pillar 5-Language Comparative Benchmark Suite** (12 safety/governance scenarios, 4 bit-exact perf workloads × 5 languages, live `deepseek-chat` V2.1 blind runs + raw JSON logs).
 - **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** — Reproducible **InfalBench v2.0** (12 tasks, 8 targets, 9 probes, 3 perf workloads + sanitized live head-to-head results).
-- **[`examples/`](examples/README.md)** — 5 runnable 30-second demos (`python scripts/run-demos.py --infal <path>`).
+- **[`examples/`](examples/README.md)** — 7 runnable 30-second demos (`python scripts/run-demos.py --infal <path>`).
 - **[`docs/REQUIREMENT_INFERENCE.md`](docs/REQUIREMENT_INFERENCE.md)** — Detailed specification of compile-time ZH/EN requirement inference, JIT probing, and DB/HTTP effect constraints.
 - **[`docs/tutorial/`](docs/tutorial/README.md)** — Progressive 16-chapter tutorial with **21/21** automatically verified pure Controlled NL `.infal` code blocks (`python scripts/verify-tutorial.py --infal <path>`).
 - **[`packages/`](packages/README.md)** — Composable `.infal` standard kits (`web_kit`, `data_kit`, `agent_kit`).

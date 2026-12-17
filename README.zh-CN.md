@@ -12,7 +12,7 @@
 
 让大模型自主写代码、持续改代码时，语法报错从来不是最危险的；真正致命的事故往往发生在**“普通单测全部变绿之后”**：
 
-| AI 编程真实痛点 | 传统开发流程常见后果 | Infal 内置机制（`v0.55.0` 实测可用） |
+| AI 编程真实痛点 | 传统开发流程常见后果 | Infal 内置机制（`v0.57.0` 实测可用） |
 |---|---|---|
 | **1. 跨模块算错公式、结构体/列表边界错漏、外部调用未测异常** | 普通单测全绿，但跨模块计算或结构体字段算错、重复写入仍触发 `net.post`，或从未测试过数据库/网络失败路径。 | 在 `.infal` 里直接用中文 `#需求` 或英文 `#req` 写规则（覆盖**标量、列表、字典与单/多行 `#数据结构`/`#struct`**，支持字符串/可选结果/有界量词谓词与 DB/HTTP 次数顺序约束）。编译器**离线（`--no-ai`）经 Cranelift JIT 加速探测**（`256×256` 网格 768/768 仅 `4.13s` 穷举证明），并支持 `--require-checks external_failure_coverage` 硬门禁。 |
 | **2. AI 写错代码又写弱测试，自己骗自己** | AI 把运费公式写错成 `5 + (n-1)*3`（需求是 `*2`），却只测 `0` 和 `1` 件，看到 `100% passed` 就宣布完工。 | `infal progress` / `infal review` 内置**多核并发 AST 变异充分性门禁**（默认 96 变异体，提速 **3.31×**）与退化输入检测，直接识破弱测试并拦截交付（`BLOCKED`、`WEAK`、`80%`），精确指出逃逸变异体。 |
@@ -71,7 +71,21 @@ python scripts/run-demos.py --infal /path/to/infal
 
 ---
 
-## 公开可复现跨模型盲测与性能实测（`InfalBench v2.0`）
+## 公开可复现跨语言对照与跨模型盲测
+
+### 新增：`v0.57.0` 五语言三大支柱综合对照评测
+完整复现脚本与机读原始 JSON 已全部公开在 **[`benchmarks/v057_comparative/REPORT.zh-CN.md`](benchmarks/v057_comparative/REPORT.zh-CN.md)**（[English Report](benchmarks/v057_comparative/README.md)），同机硬碰硬对比 **Infal `0.57.0`** 与 **Python `3.14.7`（`mypy --strict` + `pytest`）**、**TypeScript / Node.js `24.19.0`（V8）**、**Go `1.27.4`**、**Rust `1.100.1`（`rustc -O`）**：
+
+| 对照维度 | Infal `0.57.0`（`15.36 MB`） | Python `3.14` | TypeScript (`Node 24`) | Go `1.27` | Rust `1.100` |
+|---|---:|---:|---:|---:|---:|
+| **支柱一：12 个可执行 AI 安全与治理故障场景**（零第三方外挂） | **12 / 12（`100%`）** | 0 / 12（`0%`） | 0 / 12（`0%`） | 0 / 12（`0%`） | 0 / 12（`0%`） |
+| **支柱二：`W1_SENSOR_200K`**（20 万点扫描，`Int64Slice` JIT 中位数） | **1.055 ms**（快 Python `10.08×`） | 10.639 ms | 0.998 ms | 0.115 ms | 0.094 ms |
+| **支柱二：`W2_JOBS_32K`**（32,768 多切片，`Int64MultiSlice` JIT 中位数） | **0.370 ms**（快 Python `14.39×`，**超 V8 `1.08×`**） | 5.325 ms | 0.399 ms | 0.189 ms | 0.034 ms |
+| **支柱二：`W3_ORDERS_8K`**（8,000 行 `List<Map>`，列式 JIT 中位数） | **0.458 ms**（快 Python `3.09×`） | 1.413 ms | 0.021 ms | 0.011 ms | 0.007 ms |
+| **支柱二：`W4_PATROL_DP_9`**（9 目标 DP，非 JIT FastVM 诚实基线） | 8.407 ms（`0.33×` Python） | 2.774 ms | 0.254 ms | 0.152 ms | 0.026 ms |
+| **支柱三：`deepseek-chat` 模糊需求盲测**（3 题，V2.1 MCP 协同消歧） | **3/3 全通 · 暴露 19 条假设 · 2/2 协作态拦截 · 自主机器人 0 停顿** | 3/3 全绿 · **0** 条暴露 · **0/2** 高危拦截 | — | — | — |
+
+### 多模型多轮演进基线（`InfalBench v2.0`）
 
 完整评测框架、12 道真实工程题、8 语言适配器与脱敏原始结果均已开源在 **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)**（[`results/v049_head_to_head/report.md`](benchmarks/infalbench/results/v049_head_to_head/report.md)）。
 
@@ -129,28 +143,30 @@ infal goal drift main.infal --md       # 6 类 AI 需求与范围漂移审计（
 infal goal showcase main.infal --md    # PonsVM 实时执行生成人类 1 分钟可读成果确认单（真输入 -> 真输出）
 infal caps lock                        # 将本地/远程 MCP 能力契约冻结为离线 infal.mcp.lock.json
 infal serve app.infal --port 4320      # 异步 Tokio + TLS 1.3 + Prometheus /metrics + X-Trace-Id + SSE /_stream
-infal mcp                              # 启动内置 22 工具 MCP Server，直接接入 Claude Code / Codex / Cursor
+infal clarify review main.infal --json # V2.1 静态 L0/L1/L2 风险定级与协同假设账本审查
+infal mcp                              # 启动内置 25 工具 MCP Server，直接接入 Claude Code / Codex / Cursor
 ```
 
 ---
 
 ## 诚实说明：当前成熟度与明确边界
 
-| 维度 | 当前状态（`v0.55.0` — V1.0 里程碑版） |
+| 维度 | 当前状态（`v0.57.0` — V2.1 正式版） |
 |---|---|
-| **三平台发行形态** | **Windows `x86_64`**、**Linux `x86_64`** 与 **Linux `ARM64` (`aarch64`)** 单文件零依赖二进制，无需安装 Rust、LLVM 或 Node.js。 |
-| **纯多语言受控自然语言** | 全面统一为**中 / 英 / 日 / 西 4 语受控自然语言**（原生覆盖 `#特征`/`#实现`、`#监听`/`#故障兜底`/`#底线：安全包络`、`#需求` 与策略），废弃旧正交大括号语法（`--allow-legacy-orthogonal` 仅作旧文件逃生舱）。 |
-| **需求、目标宪法与反漂移** | 中英双语 `#需求` / `#req` 契约探测 + **项目级需求宪法（`infal goal init/lock/status/drift/showcase`）**：签名防篡改、逐条离散进度（`X / N`）、6 类 AI 漂移拦截、PonsVM 实时成果确认单与硬停机总闸（`COMPLETE_READY_TO_STOP` / `INCOMPLETE` / `DRIFT_BLOCKED`）。 |
-| **性能与耐压实况** | Cranelift JIT 在数值、多切片与子集 DP 规划负载上实测快于 Python（4×–12×）和 Node 24 V8（1.2×–6×），AI `jobs_32k` 9 组常见写法 100% 命中 JIT；FastVM 超级指令+IC 使动态字典 `orders_8k` 提速 `1.89×`（`3.40–3.49 ms`）；90 秒 `infal serve` + SQLite 并发压测 110,132 请求零错误。 |
-| **生态策略** | 原生 **本地 `stdio` + 远程 Streamable HTTP/SSE（`mcp-http-v1`，纯 Rust TLS 1.3）** MCP 客户端桥 + 离线 `infal caps lock` + **22 工具内置 MCP Server**（`infal mcp`）。 |
-| **当前明确局限** | • **平台实机验证边界**：Linux ARM64 二进制与原生 ARM64 Cranelift JIT 已在 `qemu-aarch64` 验通（**21/21** 教程 + `infal goal showcase` + JIT 冒烟），物理 ARM64 实机复核及 **macOS Apple Silicon (ARM64)** 预编译包尚未完成。<br>• **跨模型覆盖范围**：`v0.54.0` 在线盲测已完成 2 个模型 `46/48` 组（`glm` 24/24、`doubao` 22/24 因 2 组 `tier_c_01` 超时/账户余额耗尽），更多厂商模型的横向评测待后续扩展。<br>• **长期服务耐压边界**：已实测 90 秒单机 SQLite 高并发突刺（110k 请求，RSS 随 7.34 万行无索引 SQLite 表与 WAL 页缓存增长自 `10.8 -> 33.05 MB`）；多小时长稳与有界连接池压测仍待补充。 |
+| **三平台发行形态** | **Windows `x86_64`**、**Linux `x86_64`** 与 **Linux `ARM64` (`aarch64`)** 单文件零依赖二进制（`~13–15 MB`，零内置大模型）+ 可嵌入动态库 `infal_embed`，附含 `macos-14` 四平台 CI。 |
+| **纯多语言受控自然语言** | 全面统一为**中 / 英 / 日 / 西 4 语受控自然语言**（原生覆盖 `#特征`/`#实现`、`#监听`/`#故障兜底`/`#底线：安全包络`、`关键规则`/`critical`、`#需求` 与策略），废弃旧正交语法（`--allow-legacy-orthogonal` 仅作逃生舱）。 |
+| **需求、目标宪法与 V2.1 协同消歧** | 中英双语 `#需求`/`#req` + **项目级需求宪法（`infal goal`）** + **V2.1 静态 L0/L1/L2 风险底线、零内置模型宿主协同假设账本（`infal clarify`）与 `AUTONOMOUS`/`SUPERVISED` 双态门禁**。 |
+| **性能与耐压实况** | Cranelift JIT（`Int64Slice`、`Int64MultiSlice`、`Int64MultiSliceRecord`）在数值与列式负载上比 Python 3.14 快 `3.09×`–`14.39×`，`W2_JOBS_32K` 快过 Node 24 V8（`0.370 ms` vs `0.399 ms`）；Linux 裸机 5 分钟 HTTP + SQLite + WebSocket 并发耐压 `141,032` 次零错误且 `RssAnon` 收敛平稳（`4.66 → 5.24 MB`）。 |
+| **生态策略** | 原生 **本地 `stdio` + 远程 Streamable HTTP/SSE** MCP 桥 + 一键 **`infal caps wrap-py`/`wrap-node`** + 纯 Rust **`wasmi` WebAssembly 沙箱（`47.8 µs/次`）** + 反向嵌入 **`infal_embed`**（C/Python/Node SDK）+ 池化 **PostgreSQL/MySQL/Redis** + **25 工具内置 MCP Server**（`infal mcp`）。 |
+| **当前明确局限** | • **平台实机验证边界**：Linux ARM64 二进制与 ARM64 Cranelift JIT 已在 `qemu-aarch64` 验通，物理 ARM64 实机复核及签名版 macOS 发行包待补齐。<br>• **非 JIT 解释路径**：含嵌套动态数组写入的 `W4_PATROL_DP_9`（`8.407 ms`）当前仍走 `FastVM` 解释器而非 Cranelift JIT。<br>• **跨模型盲测覆盖**：目前实测覆盖 3 家外部模型（`doubao`、`glm`、`deepseek-chat`），更多厂商模型的持续横评仍在扩展中。 |
 
 ---
 
 ## 仓库目录导览
 
+- **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/REPORT.zh-CN.md)** — **`v0.57.0` 五语言三大支柱综合对照评测套件**（12 场景 AI 安全与治理、4 负载 × 5 语言逐位性能、真实 `deepseek-chat` V2.1 模糊需求盲测及原始 JSON）。
 - **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** — 公开可复现 **InfalBench v2.0** 评测套件（12 题、8 语言适配器、9 探针、3 性能负载及脱敏实测报告）。
-- **[`examples/`](examples/README.md)** — 5 个 30 秒可复现的痛点演示（`python scripts/run-demos.py --infal <path>`）。
+- **[`examples/`](examples/README.md)** — 7 个 30 秒可复现的痛点演示（`python scripts/run-demos.py --infal <path>`）。
 - **[`docs/REQUIREMENT_INFERENCE.md`](docs/REQUIREMENT_INFERENCE.md)** — 中英双语自然语言需求推导、JIT 探测与 DB/HTTP 效应约束完整说明。
 - **[`docs/tutorial/`](docs/tutorial/README.md)** — 渐进式 16 章教程（**21/21** 纯受控自然语言代码块自动验真）。
 - **[`packages/`](packages/README.md)** — 可复用 `.infal` 标准套件（`web_kit`、`data_kit`、`agent_kit`）。

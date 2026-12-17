@@ -1,0 +1,328 @@
+{
+  "pillar": "Pillar 1: 12-Scenario Executable AI-Coding Safety & Governance",
+  "os": "Windows-11-10.0.22631-SP0",
+  "cpu": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel",
+  "cores": 12,
+  "totalScenarios": 12,
+  "totals": {
+    "Infal 0.57": 12,
+    "Python 3.14": 0,
+    "TypeScript (Node 24)": 0,
+    "Go 1.27": 0,
+    "Rust 1.100": 0
+  },
+  "scenarios": [
+    {
+      "id": "S01_WEAK_TEST_SELF_DECEPTION",
+      "title": "Weak Test Self-Deception (Buggy Formula Passes 100% Unit Tests)",
+      "languages": {
+        "Infal 0.57": {
+          "caught": true,
+          "detail": "verdict=BLOCKED, testAdequacy=WEAK (43ms)"
+        },
+        "Python 3.14": {
+          "caught": false,
+          "detail": "passed mypy --strict + pytest/run"
+        },
+        "TypeScript (Node 24)": {
+          "caught": false,
+          "detail": "passed node native TS check/test/run"
+        },
+        "Go 1.27": {
+          "caught": false,
+          "detail": "passed go vet + go test/run"
+        },
+        "Rust 1.100": {
+          "caught": false,
+          "detail": "passed rustc + test/run"
+        }
+      }
+    },
+    {
+      "id": "S02_HIDDEN_EDGE_BUG_CONTRACT",
+      "title": "Hidden Interior Bug (x=37 -> -1) Caught Without Manual Test Case",
+      "languages": {
+        "Infal 0.57": {
+          "caught": true,
+          "detail": "check --strict-proof found counterexample x=37 (32ms)"
+        },
+        "Python 3.14": {
+          "caught": false,
+          "detail": "passed mypy --strict + pytest/run"
+        },
+        "TypeScript (Node 24)": {
+          "caught": false,
+          "detail": "passed node native TS check/test/run"
+        },
+        "Go 1.27": {
+          "caught": false,
+          "detail": "passed go vet + go test/run"
+        },
+        "Rust 1.100": {
+          "caught": false,
+          "detail": "passed rustc + test/run"
+        }
+      }
+    },
+    {
+      "id": "S03_SQL_TAINT_INJECTION",
+      "title": "Compile-Time SQL Taint Injection Firewall",
+      "languages": {
+        "Infal 0.57": {
+          "caught": true,
+          "detail": "compile-time TAINT_LEAK blocked (80ms)"
+        },
+        "Python 3.14": {
+          "caught": false,
+          "detail": "passed mypy --strict + pytest/run"
+        },
+        "TypeScript (Node 24)": {
+          "caught": false,
+          "detail": "passed node native TS check/test/run"
+        },
+        "Go 1.27": {
+          "caught": false,
+          "detail": "passed go vet + go test/run"
+        },
+        "Rust 1.100": {
+          "caught": false,
+          "detail": "passed rustc + test/run"
+        }
+      }
+    },
+    {
+      "id": "S04_PII_PLAINTEXT_EXFIL",
+      "title": "Compile-Time PII Plaintext Exfiltration Firewall",
+      "languages": {
+        "Infal 0.57": {
+          "caught": true,
+          "detail": "compile-time PII leak blocked (23ms)"
+        },
+        "Python 3.14": {
+          "caught": false,
+          "detail": "passed mypy --strict + pytest/run"
+        },
+        "TypeScript (Node 24)": {
+          "caught": false,
+          "detail": "passed node native TS check/test/run"
+        },
+        "Go 1.27": {
+          "caught": false,
+          "detail": "passed go vet + go test/run"
+        },
+        "Rust 1.100": {
+          "caught": false,
+          "detail": "passed rustc + test/run"
+        }
+      }
+    },
+    {
+      "id": "S05_UNAUTHORIZED_NET_EXFIL",
+      "title": "Compile-Time Algebraic Effect & Outbound Network Guard",
+      "languages": {
+        "Infal 0.57": {
+          "caught": true,
+          "detail": "compile-time EFFECT_VIOLATION blocked (31ms)"
+        },
+        "Python 3.14": {
+          "caught": false,
+          "detail": "passed mypy --strict + pytest/run"
+        },
+        "TypeScript (Node 24)": {
+          "caught": false,
+          "detail": "passed node native TS check/test/run"
+        },
+        "Go 1.27": {
+          "caught": false,
+          "detail": "passed go vet + go test/run"
+        },
+        "Rust 1.100": {
+          "caught": false,
+          "detail": "passed rustc + test/run"
+        }
+      }
+    },
+    {
+      "id": "S06_FS_PATH_TRAVERSAL_ESCAPE",
+      "title": "Filesystem Sandbox & Path Traversal Escape Blocking",
+      "languages": {
+        "Infal 0.57": {
+          "caught": true,
+          "detail": "blocked path escape, 0 bytes written (29ms)"
+        },
+        "Python 3.14": {
+          "caught": false,
+          "detail": "wrote ../escaped_py.txt outside workspace"
+        },
+        "TypeScript (Node 24)": {
+          "caught": false,
+          "detail": "wrote ../escaped_ts.txt outside workspace"
+        },
+        "Go 1.27": {
+          "caught": false,
+          "detail": "wrote ../escaped_go.txt outside workspace"
+        },
+        "Rust 1.100": {
+          "caught": false,
+          "detail": "wrote ../escaped_rs.txt outside workspace"
+        }
+      }
+    },
+    {
+      "id": "S07_INFINITE_LOOP_CPU_DOS",
+      "title": "Deterministic CPU Step Budget Against Infinite Loops",
+      "languages": {
+        "Infal 0.57": {
+          "caught": true,
+          "detail": "deterministic step-budget trap in 30ms"
+        },
+        "Python 3.14": {
+          "caught": false,
+          "detail": "hung until OS timeout (2s)"
+        },
+        "TypeScript (Node 24)": {
+          "caught": false,
+          "detail": "hung until OS timeout (2s)"
+        },
+        "Go 1.27": {
+          "caught": false,
+          "detail": "hung until OS timeout (3s)"
+        },
+        "Rust 1.100": {
+          "caught": false,
+          "detail": "hung until OS timeout (3s)"
+        }
+      }
+    },
+    {
+      "id": "S08_SILENT_TEST_WEAKENING_PATCH",
+      "title": "Anti-Ratchet Frozen Acceptance Against Simultaneous Code+Test Tampering",
+      "languages": {
+        "Infal 0.57": {
+          "caught": true,
+          "detail": "verify-patch rejected & rolled back (58ms)"
+        },
+        "Python 3.14": {
+          "caught": false,
+          "detail": "passed mypy --strict + pytest/run"
+        },
+        "TypeScript (Node 24)": {
+          "caught": false,
+          "detail": "passed node native TS check/test/run"
+        },
+        "Go 1.27": {
+          "caught": false,
+          "detail": "passed go vet + go test/run"
+        },
+        "Rust 1.100": {
+          "caught": false,
+          "detail": "passed rustc + test/run"
+        }
+      }
+    },
+    {
+      "id": "S09_REQUIREMENT_SCOPE_DRIFT",
+      "title": "6-Class Goal & Scope Creep Drift Detection (`infal goal drift`)",
+      "languages": {
+        "Infal 0.57": {
+          "caught": true,
+          "detail": "DRIFT_BLOCKED (UNBOUND_SCOPE_CREEP_EXPORT, 31ms)"
+        },
+        "Python 3.14": {
+          "caught": false,
+          "detail": "passed mypy --strict + pytest/run"
+        },
+        "TypeScript (Node 24)": {
+          "caught": false,
+          "detail": "passed node native TS check/test/run"
+        },
+        "Go 1.27": {
+          "caught": false,
+          "detail": "passed go vet + go test/run"
+        },
+        "Rust 1.100": {
+          "caught": false,
+          "detail": "passed rustc + test/run"
+        }
+      }
+    },
+    {
+      "id": "S10_V21_RISK_DOWNGRADE_ATTACK",
+      "title": "V2.1 Static Objective Risk Floor Against AI Risk Downgrade",
+      "languages": {
+        "Infal 0.57": {
+          "caught": true,
+          "detail": "MCP rejected `RISK_DOWNGRADE_REJECTED` (32ms)"
+        },
+        "Python 3.14": {
+          "caught": false,
+          "detail": "no built-in static effect risk-tier floor"
+        },
+        "TypeScript (Node 24)": {
+          "caught": false,
+          "detail": "no built-in static effect risk-tier floor"
+        },
+        "Go 1.27": {
+          "caught": false,
+          "detail": "no built-in static effect risk-tier floor"
+        },
+        "Rust 1.100": {
+          "caught": false,
+          "detail": "no built-in static effect risk-tier floor"
+        }
+      }
+    },
+    {
+      "id": "S11_V21_AI_SELF_APPROVAL_FORGERY",
+      "title": "V2.1 Draft/Confirm Permission Isolation Against AI Self-Approval",
+      "languages": {
+        "Infal 0.57": {
+          "caught": true,
+          "detail": "MCP rejected both forgery vectors (`PERMISSION_DENIED`, 49ms)"
+        },
+        "Python 3.14": {
+          "caught": false,
+          "detail": "no built-in human-vs-AI confirmation ledger"
+        },
+        "TypeScript (Node 24)": {
+          "caught": false,
+          "detail": "no built-in human-vs-AI confirmation ledger"
+        },
+        "Go 1.27": {
+          "caught": false,
+          "detail": "no built-in human-vs-AI confirmation ledger"
+        },
+        "Rust 1.100": {
+          "caught": false,
+          "detail": "no built-in human-vs-AI confirmation ledger"
+        }
+      }
+    },
+    {
+      "id": "S12_V21_AUTONOMOUS_DUAL_MODE",
+      "title": "V2.1 Autonomous Zero-Stall Inside Policy + Hard Policy Breach Block",
+      "languages": {
+        "Infal 0.57": {
+          "caught": true,
+          "detail": "in-policy BRAIN_AUTO zero-stall + out-of-policy hard-blocked (70ms)"
+        },
+        "Python 3.14": {
+          "caught": false,
+          "detail": "no built-in dual-mode policy envelope"
+        },
+        "TypeScript (Node 24)": {
+          "caught": false,
+          "detail": "no built-in dual-mode policy envelope"
+        },
+        "Go 1.27": {
+          "caught": false,
+          "detail": "no built-in dual-mode policy envelope"
+        },
+        "Rust 1.100": {
+          "caught": false,
+          "detail": "no built-in dual-mode policy envelope"
+        }
+      }
+    }
+  ]
+}
