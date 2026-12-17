@@ -1,0 +1,22 @@
+// 模块 4：外部履约通知服务（仅允许访问 hooks.example.invalid，强制敏感手机号脱敏）
+#底线：允许域名 "hooks.example.invalid"
+
+#数据结构 客户联系
+  @敏感 手机号: 文本
+
+#方法 发送履约通知，公开，效应("net.post")，参数（订单号: 文本，应付分: 整数，客户: 客户联系），返回 文本
+  #前置：len(str.trim(订单号)) 大于 0 且 应付分 大于 0，说明 "通知订单号非空且金额为正"
+  #令 脱敏手机: 文本 = 脱敏(客户.手机号)
+  #令 载荷: 文本 = json.stringify({"order_id": 订单号, "amount_cents": 应付分, "phone_masked": 脱敏手机})
+  #令 响应 = net.post("https://hooks.example.invalid/fulfill", 载荷)
+  #令 状态 = 净化(adt.unwrap_or(map.get(响应, "status"), 0))
+  #如果 状态 等于 200
+    #返回 "NOTIFIED"
+  #返回 "NOTIFY_FAILED"
+
+#测试 发送履约通知成功与失败
+  #严格模拟 真
+  #模拟能力 "net.post", [{"status": 200}, {"status": 503}]
+  #令 客 = 客户联系 { 手机号: "13800138000" }
+  #断言 发送履约通知("ORD-1", 5000, 客) 等于 "NOTIFIED"
+  #断言 发送履约通知("ORD-2", 5000, 客) 等于 "NOTIFY_FAILED"

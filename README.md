@@ -97,6 +97,7 @@ Full reproducible scripts and raw JSON logs are published in **[`benchmarks/v057
 | **Pillar 2: `W3_ORDERS_8K`** *(8k `List<Map>`, columnar JIT, median)* | **0.286 ms** (`5.0×` vs Py) | 1.430 ms | 0.028 ms | 0.011 ms | 0.010 ms |
 | **Pillar 2: `W4_PATROL_DP_9`** *(9-target subset DP, `Int64MultiSlice` + `JitListArena`)* | **0.744 ms** (**`4.83×` vs Py**, `11.3×` vs `v0.57.0`) | 3.594 ms | 0.379 ms | 0.238 ms | 0.035 ms |
 | **Pillar 3: Live 3-Model Blind Runs** *(`deepseek-chat` API · `GPT 6.3 Astra` Codex · `Gemini 4 Neon` Web Chat)* | **9/9 single-file pass (`65` assumptions surfaced · `6/6` `SUPERVISED` blocked · `0/3` `AUTONOMOUS` stalls) · 5 cross-module counterexamples on `T4`** | 10/10 green · **0** surfaced · **0/7** risky blocks | — | — | — |
+| **Pillar 4: Hardcore 5-Module & 4-Level Brownfield Evolution** *([`pillar4_hardcore/`](benchmarks/v057_comparative/pillar4_hardcore/README.md))* | **10 / 10 (`100%`) cross-module & evolution guards caught · `2/2` clean refactors pass (`48/48 STRONG`, `COMPLETE_READY_TO_STOP`)** | 0 / 10 (`0%`) built-in guards · `2/2` clean baselines pass | — | — | — |
 
 ### Multi-Model Evolution Harness (`InfalBench v2.0`)
 

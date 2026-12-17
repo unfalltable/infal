@@ -1,0 +1,18 @@
+// 模块 3：幂等结算账本服务（仅允许操作 settlement_ledger 表）
+#底线：允许表 settlement_ledger
+
+#方法 登记结算入账，公开，效应("db.exec")，参数（订单号: 文本，应付分: 整数，渠道回执: 文本），返回 布尔
+  #前置：len(str.trim(订单号)) 大于 0 且 应付分 大于 0，说明 "订单号非空且应付分须大于 0"
+  #令 洁净单号: 文本 = 白名单净化(str.trim(订单号), "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", "!")
+  #如果 str.contains(洁净单号, "!") 或 len(洁净单号) 等于 0
+    #返回 假
+  #令 安全回执: 文本 = 白名单净化(str.trim(渠道回执), "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_:", "!")
+  #令 回执 = db.exec("INSERT OR IGNORE INTO settlement_ledger (order_id, amount_cents, ref_code, status) VALUES (?, ?, ?, 'SETTLED')", [洁净单号, 应付分, 安全回执])
+  #令 变更 = 净化(adt.unwrap_or(map.get(回执, "changes"), 0))
+  #返回 变更 等于 1
+
+#测试 账本幂等入账与防重
+  #严格模拟 真
+  #模拟能力 "db.exec", [{"changes": 1}, {"changes": 0}]
+  #断言 登记结算入账("ORD-9001", 19000, "REF-OK") 等于 真
+  #断言 登记结算入账("ORD-9001", 19000, "REF-OK") 等于 假

@@ -90,6 +90,7 @@ python scripts/run-demos.py --infal /path/to/infal
 | **支柱二：`W3_ORDERS_8K`**（8,000 行 `List<Map>`，列式 JIT 中位数） | **0.286 ms**（快 Python `5.0×`） | 1.430 ms | 0.028 ms | 0.011 ms | 0.010 ms |
 | **支柱二：`W4_PATROL_DP_9`**（9 目标 DP，`Int64MultiSlice` + `JitListArena`） | **0.744 ms**（**快 Python `4.83×`**，较 `v0.57.0` 提速 **`11.3×`**） | 3.594 ms | 0.379 ms | 0.238 ms | 0.035 ms |
 | **支柱三：三模型模糊需求盲测** *（`deepseek-chat` API · `GPT 6.3 Astra` Codex · `Gemini 4 Neon` 纯网页盲测）* | **单文件 9/9 全通（暴露 `65` 条假设 · 协作态 `6/6` 拦截 · 自主态 `0/3` 停顿）· 3 文件 `T4` 检出 5 个跨模块契约反例** | 10/10 全绿 · **0** 条暴露 · **0/7** 高危拦截 | — | — | — |
+| **支柱四：硬核 5 模块架构与 4 层深目录老项目演进** *（[`pillar4_hardcore/`](benchmarks/v057_comparative/pillar4_hardcore/README.md)）* | **10 / 10（`100%`）跨模块/演进故障全拦截 · `2/2` 合法演进全通过（`48/48 STRONG`、`COMPLETE_READY_TO_STOP`）** | 0 / 10（`0%`）内置拦截 · `2/2` 基线通过 | — | — | — |
 
 ### 多模型多轮演进基线（`InfalBench v2.0`）
 

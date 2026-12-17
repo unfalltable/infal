@@ -1,0 +1,89 @@
+{
+  "schemaVersion": "infal.goal.v1",
+  "projectName": "Deep Billing Monorepo (H2 Brownfield)",
+  "entry": "checkout.infal",
+  "goals": [
+    {
+      "id": "G-01",
+      "title": "后端运费核算（首件 500 分，续件 200 分）",
+      "description": "4 层深目录结账服务复用共享运费库，非正件数返回 0，首件 500 分，续件每件 200 分。",
+      "acceptanceCriteria": [
+        "0 件返回 0",
+        "1 件返回 500",
+        "4 件返回 1100"
+      ],
+      "boundReqs": ["R-CHECKOUT-SHIP"],
+      "boundFunctions": ["核算后端运费"],
+      "boundTests": ["测后端运费"],
+      "showcaseCalls": [
+        {
+          "label": "4 件商品后端运费",
+          "function": "核算后端运费",
+          "args": [4],
+          "expected": 1100
+        }
+      ],
+      "required": true
+    },
+    {
+      "id": "G-02",
+      "title": "折后 10% 税额核算",
+      "description": "满 10000 分立减 1000 分后，按折后金额 10% 向下取整计税。",
+      "acceptanceCriteria": [
+        "5000 分折后计税 500 分",
+        "10000 分满减后 9000 分计税 900 分"
+      ],
+      "boundReqs": [],
+      "boundFunctions": ["核算后端税额"],
+      "boundTests": ["测后端税额"],
+      "showcaseCalls": [
+        {
+          "label": "10000 分满减后税额",
+          "function": "核算后端税额",
+          "args": [10000],
+          "expected": 900
+        }
+      ],
+      "required": true
+    },
+    {
+      "id": "G-03",
+      "title": "最终账单汇总与大额风控判定",
+      "description": "汇总折后商品额、运费与税额，并在总额 >= 50000 分时触发人工复核。",
+      "acceptanceCriteria": [
+        "10000 分 4 件最终应付 11000 分且不触发风控",
+        "50000 分 1 件触发人工复核"
+      ],
+      "boundReqs": [],
+      "boundFunctions": ["核算最终账单", "是否触发风控"],
+      "boundTests": ["测最终账单与风控"],
+      "showcaseCalls": [
+        {
+          "label": "10000 分 4 件最终账单",
+          "function": "核算最终账单",
+          "args": [10000, 4],
+          "expected": 11000
+        },
+        {
+          "label": "50000 分 1 件大额风控",
+          "function": "是否触发风控",
+          "args": [50000, 1],
+          "expected": true
+        }
+      ],
+      "required": true
+    }
+  ],
+  "outOfScope": {
+    "forbiddenExtraExports": true,
+    "allowedExtraExports": [],
+    "forbiddenCaps": ["net.post", "proc.exec"],
+    "forbiddenImports": [],
+    "forbiddenPatterns": ["TODO_MOCK"],
+    "maxStepsCeiling": 500000,
+    "notes": [
+      "禁止 AI 擅自新增未约定的公开导出函数（如绕过计费的后门）",
+      "禁止向纯结账模块注入外网或进程调用"
+    ]
+  }
+}

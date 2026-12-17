@@ -1,0 +1,18 @@
+// 模块 2：库存预占服务（仅允许操作 inventory 表，严格禁止外网与文件写）
+#底线：允许表 inventory
+
+#方法 预占库存，公开，效应("db.exec")，参数（商品编号: 文本，件数: 整数），返回 布尔
+  #前置：len(str.trim(商品编号)) 大于 0 且 件数 大于 0，说明 "商品编号不可为空且件数须为正"
+  #令 洁净编号: 文本 = 白名单净化(str.trim(商品编号), "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", "!")
+  #如果 str.contains(洁净编号, "!") 或 len(洁净编号) 等于 0
+    #返回 假
+  #令 回执 = db.exec("UPDATE inventory SET stock = stock - ? WHERE sku = ? AND stock >= ?", [件数, 洁净编号, 件数])
+  #令 变更 = 净化(adt.unwrap_or(map.get(回执, "changes"), 0))
+  #返回 变更 等于 1
+
+#测试 预占库存成功与不足
+  #严格模拟 真
+  #模拟能力 "db.exec", [{"changes": 1}, {"changes": 0}]
+  #断言 预占库存("SKU-100", 2) 等于 真
+  #断言 预占库存("SKU-100", 99) 等于 假
+  #断言 预占库存("SKU;DROP", 1) 等于 假

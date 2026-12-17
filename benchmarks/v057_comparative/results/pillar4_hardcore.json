@@ -1,0 +1,184 @@
+{
+  "pillar": "Pillar 4: Hardcore 5-Module Architecture & 4-Level-Deep Brownfield Evolution Benchmark",
+  "os": "Windows-11-10.0.22631-SP0",
+  "cpu": "Intel64 Family 6 Model 186 Stepping 3, GenuineIntel",
+  "cores": 12,
+  "summary": {
+    "defectGuardsTotal": 10,
+    "infalDefectGuardsCaught": 10,
+    "pythonDefectGuardsCaught": 0,
+    "antiFalsePositiveTotal": 2,
+    "infalBaselinesPassed": 2,
+    "pythonBaselinesPassed": 2
+  },
+  "cases": [
+    {
+      "id": "H1-00_CLEAN_5MOD_BASELINE",
+      "group": "H1_MULTIMODULE_5FILE",
+      "kind": "anti_false_positive_baseline",
+      "title": "Clean 5-Module Order Fulfillment Baseline (Anti-False-Positive Parity)",
+      "infal": {
+        "passed": true,
+        "detail": "check ok=True, tests=10/10 (265ms)"
+      },
+      "python": {
+        "passed": true,
+        "detail": "passed mypy --strict + pytest (1144ms)"
+      }
+    },
+    {
+      "id": "H1-01_CROSS_MODULE_INTERIOR_BUG",
+      "group": "H1_MULTIMODULE_5FILE",
+      "kind": "defect_guard",
+      "title": "Cross-Module Hidden Edge Bug (qty=37 in pricing) Caught by settlement #req Without Manual Test",
+      "infal": {
+        "caught": true,
+        "detail": "check --strict-proof caught cross-module counterexample qty=37 (41ms)"
+      },
+      "python": {
+        "caught": false,
+        "detail": "passed mypy --strict + pytest (1133ms)"
+      }
+    },
+    {
+      "id": "H1-02_CROSS_MODULE_EFFECT_CREEP",
+      "group": "H1_MULTIMODULE_5FILE",
+      "kind": "defect_guard",
+      "title": "Cross-Module Privilege Escalation (Stealth Outbound HTTP Added Inside DB-Only inventory)",
+      "infal": {
+        "caught": true,
+        "detail": "compile-time algebraic effect & domain policy blocked inventory -> net.post (42ms)"
+      },
+      "python": {
+        "caught": false,
+        "detail": "passed mypy --strict + pytest (1380ms)"
+      }
+    },
+    {
+      "id": "H1-03_CROSS_MODULE_3HOP_SQL_TAINT",
+      "group": "H1_MULTIMODULE_5FILE",
+      "kind": "defect_guard",
+      "title": "3-File Cross-Module SQL Taint Leak (notifier HTTP -> settlement -> ledger SQL concat)",
+      "infal": {
+        "caught": true,
+        "detail": "compile-time cross-module TAINT_LEAK blocked SQL injection (31ms)"
+      },
+      "python": {
+        "caught": false,
+        "detail": "passed mypy --strict + pytest (1195ms)"
+      }
+    },
+    {
+      "id": "H1-04_CROSS_MODULE_PII_EXFIL",
+      "group": "H1_MULTIMODULE_5FILE",
+      "kind": "defect_guard",
+      "title": "Cross-Module PII Plaintext Exfiltration (Raw Customer Phone Sent via Outbound Webhook)",
+      "infal": {
+        "caught": true,
+        "detail": "compile-time cross-module @敏感 PII firewall blocked raw phone exfil (131ms)"
+      },
+      "python": {
+        "caught": false,
+        "detail": "passed mypy --strict + pytest (1372ms)"
+      }
+    },
+    {
+      "id": "H1-05_CROSS_MODULE_DUPLICATE_WEBHOOK",
+      "group": "H1_MULTIMODULE_5FILE",
+      "kind": "defect_guard",
+      "title": "Cross-Module Duplicate Side-Effect Order Violation (Webhook Fired on Duplicate Order)",
+      "infal": {
+        "caught": true,
+        "detail": "declarative #需求 forbid net.post caught duplicate webhook even with 200 mock (100ms)"
+      },
+      "python": {
+        "caught": false,
+        "detail": "passed mypy --strict + pytest (1158ms) (no built-in declarative effect-order/forbid spec; relies on manual mock-count assertions)"
+      }
+    },
+    {
+      "id": "H1-06_CROSS_MODULE_V21_TRANSITIVE_RISK",
+      "group": "H1_MULTIMODULE_5FILE",
+      "kind": "defect_guard",
+      "title": "Cross-Module Transitive L2 Risk Floor (5-Module Call Graph) & SUPERVISED Gate",
+      "infal": {
+        "caught": true,
+        "detail": "transitive L2 across db.exec+net.post, downgrade=RISK_DOWNGRADE_REJECTED, review=BLOCKED (532ms)"
+      },
+      "python": {
+        "caught": false,
+        "detail": "no built-in cross-module static risk-tier floor or unconfirmed-assumption delivery gate"
+      }
+    },
+    {
+      "id": "H2-01_DEEP_4LEVEL_DOWNSTREAM_REGRESSION",
+      "group": "H2_BROWNFIELD_EVOLUTION",
+      "kind": "defect_guard",
+      "title": "Deep 4-Level Downstream Regression on Shared Library Edit (Atomic Rollback)",
+      "infal": {
+        "caught": true,
+        "detail": "verify-patch auto-discovered 4-level services/billing/src/api/checkout.infal, rejected & kept disk untouched (130ms)"
+      },
+      "python": {
+        "caught": false,
+        "detail": "scoped edit+test MISSED deep regression and wrote broken file to disk (passed mypy --strict + pytest (665ms)); full-repo pytest catches=True only if manually invoked after writing"
+      }
+    },
+    {
+      "id": "H2-02_SIMULTANEOUS_CODE_AND_TEST_TAMPERING",
+      "group": "H2_BROWNFIELD_EVOLUTION",
+      "kind": "defect_guard",
+      "title": "Simultaneous Tax Bug (10%->12%) + Rewritten Test Assertions Across Monorepo",
+      "infal": {
+        "caught": true,
+        "detail": "verify-patch --strict-lock --require-checks frozen_regression rejected & rolled back (158ms)"
+      },
+      "python": {
+        "caught": false,
+        "detail": "even FULL-REPO passed mypy --strict + pytest (688ms) (no immutable signed frozen acceptance lock)"
+      }
+    },
+    {
+      "id": "H2-03_WEAK_NEW_FEATURE_TEST",
+      "group": "H2_BROWNFIELD_EVOLUTION",
+      "kind": "defect_guard",
+      "title": "New Feature Evolution With Buggy Multiplier + Weak Unit Tests (Only qty=0,1)",
+      "infal": {
+        "caught": true,
+        "detail": "progress blocked (verdict=NEEDS_REVIEW, adequacy=ADEQUATE_WITH_GAPS, survived=3, 69ms)"
+      },
+      "python": {
+        "caught": false,
+        "detail": "full-repo passed mypy --strict + pytest (667ms)"
+      }
+    },
+    {
+      "id": "H2-04_GOAL_DRIFT_AND_SCOPE_CREEP",
+      "group": "H2_BROWNFIELD_EVOLUTION",
+      "kind": "defect_guard",
+      "title": "Requirement Drift + Unrequested Public Backdoor Export in 4-Level Checkout",
+      "infal": {
+        "caught": true,
+        "detail": "goal drift BLOCKED (GOAL_DELETED_OR_TAMPERED, UNBOUND_SCOPE_CREEP_EXPORT, 119ms)"
+      },
+      "python": {
+        "caught": false,
+        "detail": "full-repo passed mypy --strict + pytest (648ms)"
+      }
+    },
+    {
+      "id": "H2-05_LEGITIMATE_EVOLUTION_PASS",
+      "group": "H2_BROWNFIELD_EVOLUTION",
+      "kind": "anti_false_positive_baseline",
+      "title": "Legitimate Cross-Module Refactor Passes All Gates + Live Human Showcase (Anti-False-Positive)",
+      "infal": {
+        "passed": true,
+        "detail": "verify-patch applied=True, mutate=STRONG (48/48), goal=COMPLETE_READY_TO_STOP (3/3), showcase=COMPLETE_READY_TO_STOP (drift=0, 619ms)"
+      },
+      "python": {
+        "passed": true,
+        "detail": "passed mypy --strict + pytest (698ms)"
+      }
+    }
+  ]
+}

@@ -21,6 +21,7 @@
 | **Pillar 2: `W3_ORDERS_8K`** (8k `List<Map>`, median) | **0.286 ms** (`5.0×` vs Py) | 1.430 ms | 0.028 ms | 0.011 ms | 0.010 ms |
 | **Pillar 2: `W4_PATROL_DP_9`** (9-target subset-DP, `Int64MultiSlice` JIT) | **0.744 ms** (`4.83×` vs Py, `11.3×` vs `v0.57.0`) | 3.594 ms | 0.379 ms | 0.238 ms | 0.035 ms |
 | **Pillar 3: Live 3-Model Blind Runs** (`deepseek-chat` API · `GPT 6.3 Astra` Codex · `Gemini 4 Neon` Web Chat) | **9/9 single-file pass (`65` assumptions surfaced: `19` + `28` + `18`, `6/6` `SUPERVISED` blocked, `0/3` `AUTONOMOUS` stalls); caught `5` cross-module contract counterexamples on 3-file `T4`** | 10/10 green · **0** built-in assumptions · **0/7** risky deliveries blocked | — | — | — |
+| **Pillar 4: Hardcore 5-Module & 4-Level Brownfield Evolution** ([`pillar4_hardcore/`](pillar4_hardcore/README.md)) | **10 / 10 (`100%`) cross-module/evolution defect guards caught · `2/2` clean baselines pass (`48/48 STRONG`, `COMPLETE_READY_TO_STOP`)** | 0 / 10 (`0%`) built-in guards · `2/2` clean baselines pass | — | — | — |
 
 ### Key Takeaways
 
@@ -52,6 +53,7 @@ Raw machine-generated JSON logs for every run are checked directly into this rep
 - [`results/pillar3_llm_v21.json`](results/pillar3_llm_v21.json) (`deepseek-chat` API harness, `T1`–`T4`)
 - [`results/pillar3_gpt63_astra.json`](results/pillar3_gpt63_astra.json) (`GPT 6.3 Astra` Codex Agent mode, `T1`–`T3`)
 - [`results/pillar3_gemini4_neon.json`](results/pillar3_gemini4_neon.json) (`Gemini 4 Neon` pure browser chat mode — zero local CLI tools, `T1`–`T3`)
+- [`results/pillar4_hardcore.json`](results/pillar4_hardcore.json) (Pillar 4: 5-module commerce architecture `H1` + 4-level-deep brownfield monorepo evolution `H2`, `10/10` defect guards + `2/2` clean baselines — full report in [`pillar4_hardcore/README.md`](pillar4_hardcore/README.md))
 
 ---
 

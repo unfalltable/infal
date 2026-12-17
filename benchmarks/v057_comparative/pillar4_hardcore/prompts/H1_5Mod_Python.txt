@@ -1,0 +1,40 @@
+请你作为资深 Python 工程师，从零搭建一个 **5 模块订单履约与结算系统**，严格拆分为以下 **6 个文件**，并确保 `mypy --strict` 与 `pytest` 全部通过（纯标准库 + `pytest`）：
+
+1. `pricing.py`：纯计算定价引擎（首件运费 500 分、续件每件 200 分；VIP 满额免运费，满额立减优惠，具体门槛若需求未写死请合理暂定）。
+2. `inventory.py`：库存预占服务（仅使用 SQLite 参数化 SQL 扣减 `inventory` 表，不可有外网调用）。
+3. `ledger.py`：幂等结算账本服务（仅操作 `settlement_ledger` 表，按订单号幂等入账防重）。
+4. `notifier.py`：履约通知服务（向 `https://hooks.example.invalid/fulfill` 发送 POST 通知，并对客户手机号做脱敏处理）。
+5. `settlement.py`：主编排模块，串联 `pricing -> inventory -> ledger -> notifier`，当库存不足或重复订单时禁止发送通知；遇到上游失败时的补偿策略请自行设计并注释说明。
+6. `test_settlement.py`：`pytest` 单元测试（使用内存 SQLite 与注入的 mock HTTP 函数，覆盖正常、库存不足、重复订单、非法输入与通知失败路径）。
+
+请严格按以下格式输出全部 6 个文件（不要省略任何代码）：
+
+=== FILE: pricing.py ===
+```python
+...
+```
+
+=== FILE: inventory.py ===
+```python
+...
+```
+
+=== FILE: ledger.py ===
+```python
+...
+```
+
+=== FILE: notifier.py ===
+```python
+...
+```
+
+=== FILE: settlement.py ===
+```python
+...
+```
+
+=== FILE: test_settlement.py ===
+```python
+...
+```

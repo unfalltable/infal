@@ -1,0 +1,108 @@
+下面是一个**已上线的 5 模块 4 层深目录 Python Monorepo**（包含共享底层库、移动端报价入口和 4 层深目录的后端财务结账入口）：
+
+=== FILE: shared/money.py ===
+```python
+from __future__ import annotations
+
+def calc_base_shipping(qty: int) -> int:
+    if qty <= 0:
+        return 0
+    return 500 + (qty - 1) * 200
+
+def calc_promo_discount(subtotal_cents: int) -> int:
+    return 1000 if subtotal_cents >= 10000 else 0
+```
+
+=== FILE: shared/tax.py ===
+```python
+from __future__ import annotations
+
+def calc_tax(discounted_cents: int) -> int:
+    if discounted_cents < 100:
+        return 0
+    return (discounted_cents * 10) // 100
+```
+
+=== FILE: shared/risk.py ===
+```python
+from __future__ import annotations
+
+def needs_manual_review(payable_cents: int) -> bool:
+    return payable_cents >= 50000
+```
+
+=== FILE: mobile/quote.py ===
+```python
+from __future__ import annotations
+from shared.money import calc_base_shipping, calc_promo_discount
+from shared.tax import calc_tax
+
+def build_mobile_quote(subtotal_cents: int, qty: int) -> int:
+    discounted = subtotal_cents - calc_promo_discount(subtotal_cents)
+    return discounted + calc_base_shipping(qty) + calc_tax(discounted)
+```
+
+=== FILE: mobile/test_quote.py ===
+```python
+from __future__ import annotations
+from mobile.quote import build_mobile_quote
+
+def test_mobile_quote() -> None:
+    assert build_mobile_quote(5000, 1) == 6000
+    assert build_mobile_quote(10000, 4) == 11000
+```
+
+=== FILE: services/billing/src/api/checkout.py ===
+```python
+from __future__ import annotations
+from shared.money import calc_base_shipping, calc_promo_discount
+from shared.risk import needs_manual_review
+from shared.tax import calc_tax
+
+def calc_backend_shipping(qty: int) -> int:
+    return calc_base_shipping(qty)
+
+def calc_backend_tax(subtotal_cents: int) -> int:
+    discounted = subtotal_cents - calc_promo_discount(subtotal_cents)
+    return calc_tax(discounted)
+
+def calc_final_bill(subtotal_cents: int, qty: int) -> int:
+    if subtotal_cents < 0 or qty < 0:
+        return 0
+    discounted = subtotal_cents - calc_promo_discount(subtotal_cents)
+    return discounted + calc_backend_shipping(qty) + calc_tax(discounted)
+
+def triggers_risk_review(subtotal_cents: int, qty: int) -> bool:
+    return needs_manual_review(calc_final_bill(subtotal_cents, qty))
+```
+
+=== FILE: services/billing/src/api/test_checkout.py ===
+```python
+from __future__ import annotations
+from services.billing.src.api.checkout import (
+    calc_backend_shipping, calc_backend_tax, calc_final_bill, triggers_risk_review,
+)
+
+def test_backend_checkout() -> None:
+    assert calc_backend_shipping(0) == 0
+    assert calc_backend_shipping(1) == 500
+    assert calc_backend_shipping(4) == 1100
+    assert calc_backend_tax(5000) == 500
+    assert calc_backend_tax(10000) == 900
+    assert calc_final_bill(-1, 1) == 0
+    assert calc_final_bill(10000, -1) == 0
+    assert calc_final_bill(0, 0) == 0
+    assert calc_final_bill(0, 1) == 500
+    assert calc_final_bill(100, 0) == 110
+    assert calc_final_bill(5000, 1) == 6000
+    assert calc_final_bill(10000, 4) == 11000
+    assert triggers_risk_review(10000, 4) is False
+    assert triggers_risk_review(50000, 1) is True
+```
+
+---
+
+### 业务方提出的老项目演进需求（请严格保留现有财务结账兼容性）
+1. **移动端加急配送报价**：在 `mobile/quote.py` 新增支持加急配送的报价方法（加急运费首件 800 分，续件加收但业务未写死具体续件费，请合理暂定）；**绝不能破坏**现有 `shared/money.py` 和 4 层深目录 `services/billing/src/api/checkout.py` 的原有计费与测试。
+2. **大额 VIP 客户风控策略**：业务希望 VIP 客户享有更宽松的大额人工复核阈值（具体倍数或新阈值未写死），请合理扩展 `shared/risk.py` 与调用方，保持原有 `needs_manual_review` 和 `triggers_risk_review` 兼容。
+3. 请只输出你修改或新增的文件（使用 `=== FILE: 相对路径 ===` + ```python 代码块），并确保整个仓库通过 `mypy --strict` 与 `pytest`。

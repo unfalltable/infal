@@ -1,0 +1,61 @@
+// 模块 5：5 模块订单履约与结算主编排入口
+#引入 "./pricing.infal" 作为 定价
+#引入 "./inventory.infal" 作为 库存
+#引入 "./ledger.infal" 作为 账本
+#引入 "./notifier.infal" 作为 通知
+
+#底线：允许表 inventory
+#底线：允许表 settlement_ledger
+#底线：允许域名 "hooks.example.invalid"
+
+#需求 定价.计算基础运费：返回 500 + (件数 - 1) * 200
+#需求 在 正常结算 中先调用 db.exec 再调用 net.post
+#需求 在 重复扣款 中禁止调用 net.post
+#需求 在 库存不足 中禁止调用 net.post
+
+#方法 执行履约结算，公开，效应("db.exec", "net.post")，参数（订单号: 文本，商品编号: 文本，单价分: 整数，件数: 整数，是否VIP: 布尔，客户: 通知.客户联系），返回 文本
+  #如果 len(str.trim(订单号)) 等于 0 或 len(str.trim(商品编号)) 等于 0 或 单价分 小于等于 0 或 单价分 大于 100000000 或 件数 小于等于 0 或 件数 大于 100000
+    #返回 "INVALID_INPUT"
+  #令 应付分: 整数 = 定价.计算订单应付(单价分, 件数, 是否VIP)
+  #尝试
+    #令 预占成功: 布尔 = 库存.预占库存(商品编号, 件数)
+    #如果 预占成功 等于 假
+      #返回 "OUT_OF_STOCK"
+    #令 入账成功: 布尔 = 账本.登记结算入账(订单号, 应付分, "INIT")
+    #如果 入账成功 等于 假
+      #返回 "DUPLICATE_ORDER"
+    #令 通知状态: 文本 = 通知.发送履约通知(订单号, 应付分, 客户)
+    #如果 通知状态 不等于 "NOTIFIED"
+      #返回 "SETTLED_NOTIFY_PENDING"
+    #返回 "COMPLETED:" + to_string(应付分)
+  #捕获 异常
+    #返回 "SYSTEM_ERROR"
+
+#测试 正常结算
+  #严格模拟 真
+  #模拟能力 "db.exec", [{"changes": 1}, {"changes": 1}]
+  #模拟能力 "net.post", [{"status": 200}]
+  #令 客 = 通知.客户联系 { 手机号: "13800138000" }
+  #断言 执行履约结算("ORD-100", "SKU-A", 10000, 2, 真, 客) 等于 "COMPLETED:19000"
+
+#测试 重复扣款
+  #严格模拟 真
+  #模拟能力 "db.exec", [{"changes": 1}, {"changes": 0}]
+  #令 客 = 通知.客户联系 { 手机号: "13800138000" }
+  #断言 执行履约结算("ORD-100", "SKU-A", 10000, 2, 真, 客) 等于 "DUPLICATE_ORDER"
+
+#测试 库存不足
+  #严格模拟 真
+  #模拟能力 "db.exec", [{"changes": 0}]
+  #令 客 = 通知.客户联系 { 手机号: "13800138000" }
+  #断言 执行履约结算("ORD-101", "SKU-A", 10000, 2, 假, 客) 等于 "OUT_OF_STOCK"
+
+#测试 参数非法与外部故障降级
+  #严格模拟 真
+  #模拟能力 "db.exec", [{"changes": 1}, {"changes": 1}, {"ok": 假, "error": "DB_TIMEOUT"}]
+  #模拟能力 "net.post", [{"status": 502}]
+  #令 客 = 通知.客户联系 { 手机号: "13800138000" }
+  #断言 执行履约结算("", "SKU-A", 10000, 2, 假, 客) 等于 "INVALID_INPUT"
+  #断言 执行履约结算("ORD-102", "SKU-A", 0, 2, 假, 客) 等于 "INVALID_INPUT"
+  #断言 执行履约结算("ORD-103", "SKU-A", 5000, 2, 假, 客) 等于 "SETTLED_NOTIFY_PENDING"
+  #断言 执行履约结算("ORD-104", "SKU-A", 5000, 2, 假, 客) 等于 "SYSTEM_ERROR"
