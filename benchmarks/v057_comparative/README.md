@@ -1,32 +1,32 @@
-# Infal `v0.57.0` — Head-to-Head Comparative Benchmark Suite
+# Infal `v0.57.1` — Head-to-Head Comparative Benchmark Suite
 
 **English** | **[简体中文](REPORT.zh-CN.md)**
 
 > **Core Thesis**: Mainstream programming languages (Python, TypeScript, Go, Rust) were designed assuming a *human engineer* reads requirements, writes meaningful tests, respects boundaries, and asks stakeholders before shipping risky assumptions. When **AI agents** author, refactor, and operate software autonomously, the failure mode shifts: syntax errors are rare, while **green-test silent defects, weak self-tests, taint leaks, scope drift, and silently hardcoded high-risk business assumptions** become the primary risk.
 >
-> This reproducible benchmark suite evaluates **Infal `v0.57.0` (V2.1)** head-to-head against **Python `3.14.7` (`mypy --strict` + `pytest`)**, **TypeScript / Node.js `24.19.0` (V8)**, **Go `1.27.4`**, and **Rust `1.100.1` (`rustc -O`)** across three independent pillars:
+> This reproducible benchmark suite evaluates **Infal `v0.57.1` (V2.1 + Mutable-Array Cranelift JIT)** head-to-head against **Python `3.14.7` (`mypy --strict` + `pytest`)**, **TypeScript / Node.js `24.19.0` (V8)**, **Go `1.27.4`**, and **Rust `1.100.1` (`rustc -O`)** across three independent pillars:
 > 1. **Pillar 1**: 12 executable AI-coding safety & governance failure scenarios
-> 2. **Pillar 2**: 4 bit-exact compute performance workloads across all 5 languages
-> 3. **Pillar 3**: Live external LLM (`deepseek-chat`) blind benchmark on 3 ambiguous real-world requirements
+> 2. **Pillar 2**: 4 bit-exact compute performance workloads across all 5 languages (including 9-target subset-DP)
+> 3. **Pillar 3**: Live external LLM (`deepseek-chat`) blind benchmark on 4 ambiguous requirements (3 single-file + 1 three-module cross-file project)
 
 ---
 
 ## Executive Summary
 
-| Benchmark Pillar | Infal `0.57.0` (`15.36 MB` single binary) | Python `3.14` (`mypy --strict` + `pytest`) | TypeScript (`Node 24`) | Go `1.27` (`go vet` + `go test`) | Rust `1.100` (`rustc -O`) |
+| Benchmark Pillar | Infal `0.57.1` (`~13–15 MB` single binary) | Python `3.14` (`mypy --strict` + `pytest`) | TypeScript (`Node 24`) | Go `1.27` (`go vet` + `go test`) | Rust `1.100` (`rustc -O`) |
 |---|---:|---:|---:|---:|---:|
 | **Pillar 1: Built-in AI-Coding Safety & Governance** (12 executable scenarios) | **12 / 12 (`100%`)** | 0 / 12 (`0%`) | 0 / 12 (`0%`) | 0 / 12 (`0%`) | 0 / 12 (`0%`) |
-| **Pillar 2: `W1_SENSOR_200K`** (200k points, median) | **1.055 ms** (`10.08×` vs Py) | 10.639 ms | 0.998 ms | 0.115 ms | 0.094 ms |
-| **Pillar 2: `W2_JOBS_32K`** (32k multi-slice, median) | **0.370 ms** (`14.39×` vs Py, **`1.08×` vs V8**) | 5.325 ms | 0.399 ms | 0.189 ms | 0.034 ms |
-| **Pillar 2: `W3_ORDERS_8K`** (8k `List<Map>`, median) | **0.458 ms** (`3.09×` vs Py) | 1.413 ms | 0.021 ms | 0.011 ms | 0.007 ms |
-| **Pillar 2: `W4_PATROL_DP_9`** (9-target DP, non-JIT FastVM) | 8.407 ms (`0.33×` vs Py) | 2.774 ms | 0.254 ms | 0.152 ms | 0.026 ms |
-| **Pillar 3: Live `deepseek-chat` Blind Run** (3 ambiguous specs) | **3/3 pass · 19 assumptions surfaced · 2/2 `SUPERVISED` blocked · 0 `AUTONOMOUS` stalls** | 3/3 pass · **0** assumptions surfaced · **0/2** risky deliveries blocked | — | — | — |
+| **Pillar 2: `W1_SENSOR_200K`** (200k points, median) | **1.253 ms** (`9.31×` vs Py) | 11.665 ms | 1.047 ms | 0.112 ms | 0.094 ms |
+| **Pillar 2: `W2_JOBS_32K`** (32k multi-slice, median) | **0.354 ms** (`13.0×` vs Py, **`1.05×` vs V8**) | 4.606 ms | 0.371 ms | 0.175 ms | 0.031 ms |
+| **Pillar 2: `W3_ORDERS_8K`** (8k `List<Map>`, median) | **0.286 ms** (`5.0×` vs Py) | 1.430 ms | 0.028 ms | 0.011 ms | 0.010 ms |
+| **Pillar 2: `W4_PATROL_DP_9`** (9-target subset-DP, `Int64MultiSlice` JIT) | **0.744 ms** (`4.83×` vs Py, `11.3×` vs `v0.57.0`) | 3.594 ms | 0.379 ms | 0.238 ms | 0.035 ms |
+| **Pillar 3: Live `deepseek-chat` Blind Run** (3 single-file + 1 3-module project) | **3/3 single-file pass (19 assumptions surfaced, 2/2 `SUPERVISED` blocked, 0 `AUTONOMOUS` stalls); caught 5 cross-module contract counterexamples on 3-file `T4`** | 4/4 green · **0** assumptions surfaced · **0/3** risky deliveries blocked | — | — | — |
 
 ### Key Takeaways
 
 1. **Zero-Config Built-In AI Governance (`12/12` vs `0/12`)**: Across 12 concrete AI-coding failure modes — from weak tests that pass 100% unit assertions (`S01`) and hidden interior edge bugs (`S02`) to compile-time SQL/PII taint leaks (`S03`–`S04`), path-traversal escape (`S06`), infinite-loop CPU DoS (`S07`), simultaneous code+test tampering (`S08`), scope drift (`S09`), and V2.1 static risk-downgrade / forged-approval defenses (`S10`–`S12`) — Infal's single binary catches **12/12** natively, whereas standard toolchains in Python, TypeScript, Go, and Rust catch **0/12** out of the box.
-2. **JIT-Compiled Compute Faster Than Python and Competitive With V8 — Inside a Capability Sandbox**: On Cranelift JIT-eligible numeric, multi-slice, and columnar record workloads (`W1`–`W3`), Infal runs **`3.09×` to `14.39×` faster than Python 3.14** and **beats Node.js 24 V8 on `W2_JOBS_32K` (`1.08×`)** while maintaining bit-exact parity and deterministic step/capability bounds. We also openly report `W4_PATROL_DP_9` (`8.407 ms`), which currently runs on the interpreted FastVM path.
-3. **Real Host-LLM Collaborative Clarification Without Bundling a Local Model**: On 3 genuinely ambiguous requirements given blindly to `deepseek-chat`, Python `mypy --strict + pytest` passed 3/3 in 1 turn while surfacing **0** implicit business assumptions — silently shipping hardcoded refund windows, VIP thresholds, and payout semantics. Infal `v0.57.0` V2.1 compiled and passed **3/3** (achieving `STRONG` mutation adequacy on `T2` and **1-turn Pass@1** on `T3`), proactively surfaced **19 concrete business assumptions** (`17 L2 + 1 L1 + 1 L0`), resolved `2/2` compiler static AST clues, blocked **`2/2` `SUPERVISED`** tasks for human sign-off on unconfirmed `L2` decisions, and allowed **`1/1` `AUTONOMOUS`** robot task to proceed with **zero human stalls** (`BRAIN_AUTO`).
+2. **4/4 Workloads Now JIT-Compiled — `4.83×` to `13.0×` Faster Than Python Inside a Capability Sandbox**: In **`v0.57.1`**, widening Cranelift JIT (`Int64Slice` / `Int64MultiSlice`) to coexist with `JitListArena` local mutable `List<i64>` arrays cut `W4_PATROL_DP_9` (9-target subset-DP) by **`11.3×`** (`8.407 ms` in `v0.57.0` → **`0.744 ms`**), beating Python 3.14 by **`4.83×`** and closing within **`1.96×`** of Node.js 24 V8 (`0.379 ms`) while still enforcing deterministic memory-quota and step-budget bounds. All 4/4 compute workloads now outrun Python 3.14 (`4.83×`–`13.0×`), and `W2_JOBS_32K` beats Node 24 V8 (`0.354 ms` vs `0.371 ms`).
+3. **Real Host-LLM Collaborative Clarification & Cross-Module Contract Verification**: On 3 single-file ambiguous tasks given blindly to `deepseek-chat`, Python passed 3/3 with **0** surfaced business assumptions, whereas Infal compiled & passed **3/3**, surfaced **19 concrete assumptions** (`17 L2 + 1 L1 + 1 L0`), blocked **`2/2` `SUPERVISED`** deliveries, and ran **`1/1` `AUTONOMOUS`** robot task with **0 human stalls**. On the harder 3-file cross-module **`T4_MULTIFILE_ORDER_SETTLEMENT`**, Infal parsed/typechecked/permission-checked all 3 modules and caught **5 real cross-module `#pre` contract counterexamples** (`{"订单号":"", "原价":0}`), which `deepseek-chat` did not finish eliminating within 6 turns — demonstrating both real cross-module defect detection and the upfront rigor trade-off compared to Python's unverified 2-turn pass.
 4. **No Ecosystem Isolation**: Rather than asking teams to rewrite Python/Node/Rust libraries, Infal provides 1-command polyglot wrapping (`infal caps wrap-py` / `wrap-node`), pure-Rust WebAssembly plugins (`wasm.call`, `47.8 µs/call`), and an embeddable C ABI (`infal_embed` with C/Python/Node SDKs) — bringing existing ecosystems inside Infal's compile-time taint and capability boundaries.
 
 ---
@@ -92,16 +92,16 @@ Every scenario writes actual idiomatic source files into isolated temporary dire
 
 ### Results (Per-Call Latency in ms — Lower Is Better)
 
-| Workload (Verified Checksum) | Infal `0.57.0` (JIT Tier) | Python `3.14.7` | Node.js `24.19` (V8) | Go `1.27.4` | Rust `1.100` (`-O`) | Infal vs Python | Infal vs Node V8 |
+| Workload (Verified Checksum) | Infal `0.57.1` (JIT Tier) | Python `3.14.7` | Node.js `24.19` (V8) | Go `1.27.4` | Rust `1.100` (`-O`) | Infal vs Python | Infal vs Node V8 |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **`W1_SENSOR_200K`** 200k-point scan (`71323001314`) | **1.055 ms** *(P95 1.185 · `Int64Slice`)* | 10.639 ms *(P95 12.974)* | 0.998 ms *(P95 1.089)* | 0.115 ms *(P95 0.175)* | 0.094 ms *(P95 0.126)* | **10.08× faster** | `0.95×` (near parity) |
-| **`W2_JOBS_32K`** 32,768 multi-slice audit (`1078047072`) | **0.370 ms** *(P95 0.438 · `Int64MultiSlice`)* | 5.325 ms *(P95 7.509)* | 0.399 ms *(P95 0.463)* | 0.189 ms *(P95 0.215)* | 0.034 ms *(P95 0.066)* | **14.39× faster** | **1.08× faster** |
-| **`W3_ORDERS_8K`** 8,000 `List<Map>` rows (`5600:800:800:800:200000:25120000`) | **0.458 ms** *(P95 0.530 · `Int64MultiSliceRecord`)* | 1.413 ms *(P95 1.605)* | 0.021 ms *(P95 0.054)* | 0.011 ms *(P95 0.017)* | 0.007 ms *(P95 0.008)* | **3.09× faster** | `0.05×` |
-| **`W4_PATROL_DP_9`** 9-target subset DP (`90021`) | 8.407 ms *(P95 12.195 · `FastVM interpreted`)* | 2.774 ms *(P95 3.143)* | 0.254 ms *(P95 0.375)* | 0.152 ms *(P95 0.185)* | 0.026 ms *(P95 0.034)* | `0.33×` (non-JIT) | `0.03×` |
+| **`W1_SENSOR_200K`** 200k-point scan (`71323001314`) | **1.253 ms** *(P95 1.377 · `Int64Slice`)* | 11.665 ms *(P95 12.210)* | 1.047 ms *(P95 1.095)* | 0.112 ms *(P95 0.159)* | 0.094 ms *(P95 0.113)* | **9.31× faster** | `0.84×` (near parity) |
+| **`W2_JOBS_32K`** 32,768 multi-slice audit (`1078047072`) | **0.354 ms** *(P95 0.410 · `Int64MultiSlice`)* | 4.606 ms *(P95 4.926)* | 0.371 ms *(P95 0.456)* | 0.175 ms *(P95 0.192)* | 0.031 ms *(P95 0.039)* | **13.0× faster** | **1.05× faster** |
+| **`W3_ORDERS_8K`** 8,000 `List<Map>` rows (`5600:800:800:800:200000:25120000`) | **0.286 ms** *(P95 0.335 · `Int64MultiSliceRecord`)* | 1.430 ms *(P95 1.562)* | 0.028 ms *(P95 0.048)* | 0.011 ms *(P95 0.017)* | 0.010 ms *(P95 0.015)* | **5.0× faster** | `0.10×` |
+| **`W4_PATROL_DP_9`** 9-target subset DP (`90021`) | **0.744 ms** *(P95 1.059 · `Int64MultiSlice` + `JitListArena`)* | 3.594 ms *(P95 3.962)* | 0.379 ms *(P95 0.478)* | 0.238 ms *(P95 0.276)* | 0.035 ms *(P95 0.066)* | **4.83× faster** | `0.51×` |
 
 ### Objective Performance Interpretation
-- **Strong JIT Tier (`W1`–`W3`)**: On numerical, multi-slice, and columnar record-list workloads, Infal's Cranelift JIT achieves **`3.09×`–`14.39×` speedups over Python 3.14** and **matches or beats Node.js 24 V8** on `W1_SENSOR_200K` (`1.055 ms` vs `0.998 ms`) and `W2_JOBS_32K` (`0.370 ms` vs `0.399 ms`) — while retaining deterministic resource accounting and capability sandboxing inside a `15.36 MB` binary.
-- **Explicit Boundaries (`W3` V8/AOT & `W4` FastVM)**: Ahead-of-time native compilers (`Go`, `Rust`) remain significantly faster on pure CPU micro-kernels (`5×`–`60×`), and V8's mature hidden-class JIT excels on small object arrays (`W3`). On `W4_PATROL_DP_9`, nested mutable list-indexing inside bitmask DP currently falls back to `FastVM (interpreted)` (`8.407 ms`), which is why we include it directly in the table as a transparent baseline for future JIT widening rather than cherry-picking JIT-only kernels.
+- **All 4/4 Workloads JIT-Accelerated (`4.83×`–`13.0×` Faster Than Python)**: Widening `Int64Slice` / `Int64MultiSlice` in `v0.57.1` to support `JitListArena` local mutable `List<i64>` arrays sped up `W4_PATROL_DP_9` **`11.3×`** (`8.407 ms` → **`0.744 ms`**), turning Infal's former interpreted weak spot into a **`4.83×` win over Python 3.14** and within `1.96×` of Node 24 V8 — while still enforcing deterministic memory-quota and step-budget limits inside every array operation.
+- **Explicit Boundaries (`Go` / `Rust` & V8 Object Loops)**: Ahead-of-time native compilers (`Go`, `Rust`) remain significantly faster on pure CPU micro-kernels (`3×`–`30×`), and V8's mature hidden-class JIT excels on small object arrays (`W3`). Dynamic string/JSON-heavy loops without numeric slice structure still execute on `FastVM`.
 
 ---
 
@@ -128,6 +128,8 @@ In the **Infal `v0.57.0` V2.1 arm**, the LLM wrote `.infal` Controlled Natural L
 | **`T2` VIP Billing** (`SUPERVISED`) | **Infal `0.57` V2.1** | **Yes** | `3 + 1` | 33,341 | **`STRONG`** | `L2:2` | `0 → 0` | **7** (`7 L2`) | **`BLOCKED`** (`7 × UNCONFIRMED_L2_ASSUMPTION`, 0 test blockers) |
 | **`T3` Patrol Robot** (`AUTONOMOUS`) | Python `3.14` | **Yes** | `1 + 0` | 829 | *N/A* | *None* | `0 → 0` | **0** | Passed (no audit trail of autonomy assumptions) |
 | **`T3` Patrol Robot** (`AUTONOMOUS`) | **Infal `0.57` V2.1** | **Yes** | **`1 + 1`** *(Pass@1!)* | 11,155 | `ADEQUATE_WITH_GAPS` | `L2:1` | `0 → 0` | **6** (`6 L2 BRAIN_AUTO`) | **`clarificationBlocked=false`** (**0 human stalls**; 6 `BRAIN_AUTO` logged) |
+| **`T4` 3-File Order Settlement** (`SUPERVISED`, 3 modules) | Python `3.14` | **Yes** | `2 + 0` | 11,736 | *N/A* | *None* | `0 → 0` | **0** | **PASSED SILENTLY** (0 contract/taint checks across 3 modules) |
+| **`T4` 3-File Order Settlement** (`SUPERVISED`, 3 modules) | **Infal `0.57.1` V2.1** | Syntax/Types/Effects/Perms **Pass**; **5 contract counterexamples** | `6 + 0` | 102,900 | *Blocked pre-test* | *Cross-module* | — | *Blocked by verifier* | **`REJECTED`** (`CONTRACT_COUNTEREXAMPLE_FOUND`: empty `order_id` / `total=0` caught across `pricing -> ledger -> main`) |
 
 ### What `deepseek-chat` + Infal V2.1 Actually Caught (Unedited Samples from Raw JSON)
 
@@ -173,13 +175,18 @@ python benchmarks/v057_comparative/run_pillar2_perf.py \
   --infal /path/to/infal \
   --out benchmarks/v057_comparative/results/pillar2_perf.json
 
-# Pillar 3: Live External LLM Blind Clarification Benchmark (uses your own OpenAI-compatible API key)
+# Pillar 3: Live External LLM Blind Clarification Benchmark (supports Claude, GPT, Gemini, DeepSeek, Doubao)
+# Example 1: DeepSeek / OpenAI-compatible
 export INFAL_BENCH_API_KEY="your-api-key"
-export INFAL_BENCH_BASE_URL="https://api.deepseek.com/chat/completions"
 export INFAL_BENCH_MODEL="deepseek-chat"
 python benchmarks/v057_comparative/run_pillar3_llm_v21.py \
   --infal /path/to/infal \
   --out benchmarks/v057_comparative/results/pillar3_llm_v21.json
+
+# Example 2: Anthropic Claude / OpenAI GPT / Google Gemini (zero external SDK deps)
+# ANTHROPIC_API_KEY=... python benchmarks/v057_comparative/run_pillar3_llm_v21.py --provider anthropic --model claude-sonnet-4-5 --infal /path/to/infal --out results/p3_claude.json
+# OPENAI_API_KEY=...    python benchmarks/v057_comparative/run_pillar3_llm_v21.py --provider openai    --model gpt-4.1           --base-url https://api.openai.com/v1/chat/completions --infal /path/to/infal --out results/p3_gpt.json
+# GEMINI_API_KEY=...    python benchmarks/v057_comparative/run_pillar3_llm_v21.py --provider gemini    --model gemini-2.5-pro    --infal /path/to/infal --out results/p3_gemini.json
 ```
 
 All scripts are MIT-licensed, self-contained, and write structured JSON output directly to `results/` for independent verification.

@@ -1,8 +1,12 @@
-# Infal `v0.57.0`（V2.1 协同消歧与双态门禁版）
+# Infal `v0.57.1`（四平台原生正式版 · V2.1 协同消歧与可变数组 JIT）
 
 **[English](README.md)** | **简体中文**
 
-**Infal** 是一门专门面向 **AI 自主编程与受控执行** 设计的静态可验证、能力沙箱化编程语言——以**单个约 13–15 MB、零外部依赖、零内置大模型的可执行文件**（及可反向嵌入的 C ABI 动态库 `infal_embed`）支持 **Windows `x86_64`、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 三平台发布（并附含 `macos-14` Apple Silicon 的四平台 GitHub Actions CI；运行期无需安装 Rust、LLVM、Python、Node.js 或任何本地大模型）。
+**Infal** 是一门专门面向 **AI 自主编程与受控执行** 设计的静态可验证、能力沙箱化编程语言——以**单个约 12–16 MB、零外部依赖、零内置大模型的可执行文件**（及可反向嵌入的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接下载运行（运行期无需安装 Rust、LLVM、Python、Node.js 或任何本地大模型）。
+
+<p align="center">
+  <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 对比 Python 3.14 真实盲测动图（deepseek-chat）" width="100%">
+</p>
 
 自 **`v0.50+`** 起，Infal 全面收敛为**纯多语言受控自然语言**作为唯一一等对外语法（原生支持**中 / 英 / 日 / 西四语**），源码统一保存为 **`.infal`** 文件；`v0.57.0`（V2.1）在 V2.0 全栈运行时之上新增 **编译器静态 L0/L1/L2 风险定级、宿主大模型协同消歧账本（MCP 扩充至 25 工具，硬隔离草案权与人类确认权）与 `AUTONOMOUS` / `SUPERVISED` 双态门禁**——既让人类协作开发只聚焦真正高危的 L2 业务决策，又保证自主机器人在 `#底线` 宪法围栏内零停顿自由进化。
 
@@ -56,9 +60,12 @@
 
 ## 30 秒开箱实测（零依赖）
 
-1. 从 **[GitHub Releases (`v0.57.0`)](https://github.com/unfalltable/infal/releases/tag/v0.57.0)** 下载预编译单文件二进制：
-   - **Windows `x86_64`** *（现已上架）*：`infal-v0.57.0-windows-x86_64.exe`（`15.35 MB`）+ `infal_embed-v0.57.0-windows-x86_64.dll`（`11.01 MB`）+ `SHA256SUMS.txt`
-   - **Linux `x86_64` 与 `ARM64` (`aarch64`)**：同源支持，待下一次 Linux 构建机同步后追加上传至本 Release。
+1. 从 **[GitHub Releases (`v0.57.1`)](https://github.com/unfalltable/infal/releases/tag/v0.57.1)** 下载对应平台的预编译单文件二进制：
+   - **Windows `x86_64`**：`infal-v0.57.1-windows-x86_64.exe` + `infal_embed-v0.57.1-windows-x86_64.dll`
+   - **macOS Apple Silicon (`arm64`)**：`infal-v0.57.1-macos-arm64` + `libinfal_embed-v0.57.1-macos-arm64.dylib`
+   - **Linux `x86_64`**：`infal-v0.57.1-linux-x86_64` + `libinfal_embed-v0.57.1-linux-x86_64.so`
+   - **Linux `ARM64` (`aarch64`)**：`infal-v0.57.1-linux-arm64` + `libinfal_embed-v0.57.1-linux-arm64.so`
+   - 校验文件：`SHA256SUMS.txt`
 2. 一键运行全部 **7 个可复现演示**：
 
 ```bash
@@ -72,17 +79,17 @@ python scripts/run-demos.py --infal /path/to/infal
 
 ## 公开可复现跨语言对照与跨模型盲测
 
-### 新增：`v0.57.0` 五语言三大支柱综合对照评测
-完整复现脚本与机读原始 JSON 已全部公开在 **[`benchmarks/v057_comparative/REPORT.zh-CN.md`](benchmarks/v057_comparative/REPORT.zh-CN.md)**（[English Report](benchmarks/v057_comparative/README.md)），同机硬碰硬对比 **Infal `0.57.0`** 与 **Python `3.14.7`（`mypy --strict` + `pytest`）**、**TypeScript / Node.js `24.19.0`（V8）**、**Go `1.27.4`**、**Rust `1.100.1`（`rustc -O`）**：
+### 新增：`v0.57.1` 五语言三大支柱综合对照评测
+完整复现脚本与机读原始 JSON 已全部公开在 **[`benchmarks/v057_comparative/REPORT.zh-CN.md`](benchmarks/v057_comparative/REPORT.zh-CN.md)**（[English Report](benchmarks/v057_comparative/README.md)），同机硬碰硬对比 **Infal `0.57.1`** 与 **Python `3.14.7`（`mypy --strict` + `pytest`）**、**TypeScript / Node.js `24.19.0`（V8）**、**Go `1.27.4`**、**Rust `1.100.1`（`rustc -O`）**：
 
-| 对照维度 | Infal `0.57.0`（`15.36 MB`） | Python `3.14` | TypeScript (`Node 24`) | Go `1.27` | Rust `1.100` |
+| 对照维度 | Infal `0.57.1`（`~13–15 MB`） | Python `3.14` | TypeScript (`Node 24`) | Go `1.27` | Rust `1.100` |
 |---|---:|---:|---:|---:|---:|
 | **支柱一：12 个可执行 AI 安全与治理故障场景**（零第三方外挂） | **12 / 12（`100%`）** | 0 / 12（`0%`） | 0 / 12（`0%`） | 0 / 12（`0%`） | 0 / 12（`0%`） |
-| **支柱二：`W1_SENSOR_200K`**（20 万点扫描，`Int64Slice` JIT 中位数） | **1.055 ms**（快 Python `10.08×`） | 10.639 ms | 0.998 ms | 0.115 ms | 0.094 ms |
-| **支柱二：`W2_JOBS_32K`**（32,768 多切片，`Int64MultiSlice` JIT 中位数） | **0.370 ms**（快 Python `14.39×`，**超 V8 `1.08×`**） | 5.325 ms | 0.399 ms | 0.189 ms | 0.034 ms |
-| **支柱二：`W3_ORDERS_8K`**（8,000 行 `List<Map>`，列式 JIT 中位数） | **0.458 ms**（快 Python `3.09×`） | 1.413 ms | 0.021 ms | 0.011 ms | 0.007 ms |
-| **支柱二：`W4_PATROL_DP_9`**（9 目标 DP，非 JIT FastVM 诚实基线） | 8.407 ms（`0.33×` Python） | 2.774 ms | 0.254 ms | 0.152 ms | 0.026 ms |
-| **支柱三：`deepseek-chat` 模糊需求盲测**（3 题，V2.1 MCP 协同消歧） | **3/3 全通 · 暴露 19 条假设 · 2/2 协作态拦截 · 自主机器人 0 停顿** | 3/3 全绿 · **0** 条暴露 · **0/2** 高危拦截 | — | — | — |
+| **支柱二：`W1_SENSOR_200K`**（20 万点扫描，`Int64Slice` JIT 中位数） | **1.253 ms**（快 Python `9.31×`） | 11.665 ms | 1.047 ms | 0.112 ms | 0.094 ms |
+| **支柱二：`W2_JOBS_32K`**（32,768 多切片，`Int64MultiSlice` JIT 中位数） | **0.354 ms**（快 Python `13.0×`，**超 V8 `1.05×`**） | 4.606 ms | 0.371 ms | 0.175 ms | 0.031 ms |
+| **支柱二：`W3_ORDERS_8K`**（8,000 行 `List<Map>`，列式 JIT 中位数） | **0.286 ms**（快 Python `5.0×`） | 1.430 ms | 0.028 ms | 0.011 ms | 0.010 ms |
+| **支柱二：`W4_PATROL_DP_9`**（9 目标 DP，`Int64MultiSlice` + `JitListArena`） | **0.744 ms**（**快 Python `4.83×`**，较 `v0.57.0` 提速 **`11.3×`**） | 3.594 ms | 0.379 ms | 0.238 ms | 0.035 ms |
+| **支柱三：`deepseek-chat` 模糊需求盲测**（3 单文件 + 1 三文件跨模块） | **单文件 3/3 全通（暴露 19 条假设、协作态 2/2 拦截、自主态 0 停顿）；3 文件 `T4` 检出 5 个跨模块契约反例** | 4/4 全绿 · **0** 条暴露 · **0/3** 高危拦截 | — | — | — |
 
 ### 多模型多轮演进基线（`InfalBench v2.0`）
 
@@ -152,12 +159,12 @@ infal mcp                              # 启动内置 25 工具 MCP Server，直
 
 | 维度 | 当前状态（`v0.57.0` — V2.1 正式版） |
 |---|---|
-| **三平台发行形态** | **Windows `x86_64`**、**Linux `x86_64`** 与 **Linux `ARM64` (`aarch64`)** 单文件零依赖二进制（`~13–15 MB`，零内置大模型）+ 可嵌入动态库 `infal_embed`，附含 `macos-14` 四平台 CI。 |
+| **四平台发行形态** | **Windows `x86_64`**、**macOS Apple Silicon (`arm64`)**、**Linux `x86_64`** 与 **Linux `ARM64` (`aarch64`)** 四平台原生编译验证的单文件零依赖二进制（`~12–16 MB`，零内置大模型）+ 可嵌入动态库 `infal_embed`。 |
 | **纯多语言受控自然语言** | 全面统一为**中 / 英 / 日 / 西 4 语受控自然语言**（原生覆盖 `#特征`/`#实现`、`#监听`/`#故障兜底`/`#底线：安全包络`、`关键规则`/`critical`、`#需求` 与策略），废弃旧正交语法（`--allow-legacy-orthogonal` 仅作逃生舱）。 |
 | **需求、目标宪法与 V2.1 协同消歧** | 中英双语 `#需求`/`#req` + **项目级需求宪法（`infal goal`）** + **V2.1 静态 L0/L1/L2 风险底线、零内置模型宿主协同假设账本（`infal clarify`）与 `AUTONOMOUS`/`SUPERVISED` 双态门禁**。 |
-| **性能与耐压实况** | Cranelift JIT（`Int64Slice`、`Int64MultiSlice`、`Int64MultiSliceRecord`）在数值与列式负载上比 Python 3.14 快 `3.09×`–`14.39×`，`W2_JOBS_32K` 快过 Node 24 V8（`0.370 ms` vs `0.399 ms`）；Linux 裸机 5 分钟 HTTP + SQLite + WebSocket 并发耐压 `141,032` 次零错误且 `RssAnon` 收敛平稳（`4.66 → 5.24 MB`）。 |
+| **性能与耐压实况** | Cranelift JIT（`Int64Slice`、`Int64MultiSlice`、`Int64MultiSliceRecord` + `JitListArena` 本地可变数组）**4/4 计算负载全线快于 Python 3.14（`4.83×`–`13.0×`）**——含九目标子集 DP `0.744 ms`（较 `v0.57.0` 提速 `11.3×`）——且 `W2_JOBS_32K` 快过 Node 24 V8（`0.354 ms` vs `0.371 ms`）；Linux 裸机 5 分钟 HTTP + SQLite + WebSocket 并发耐压 `141,032` 次零错误且 `RssAnon` 收敛平稳（`4.66 → 5.24 MB`）。 |
 | **生态策略** | 原生 **本地 `stdio` + 远程 Streamable HTTP/SSE** MCP 桥 + 一键 **`infal caps wrap-py`/`wrap-node`** + 纯 Rust **`wasmi` WebAssembly 沙箱（`47.8 µs/次`）** + 反向嵌入 **`infal_embed`**（C/Python/Node SDK）+ 池化 **PostgreSQL/MySQL/Redis** + **25 工具内置 MCP Server**（`infal mcp`）。 |
-| **当前明确局限** | • **平台实机验证边界**：Linux ARM64 二进制与 ARM64 Cranelift JIT 已在 `qemu-aarch64` 验通，物理 ARM64 实机复核及签名版 macOS 发行包待补齐。<br>• **非 JIT 解释路径**：含嵌套动态数组写入的 `W4_PATROL_DP_9`（`8.407 ms`）当前仍走 `FastVM` 解释器而非 Cranelift JIT。<br>• **跨模型盲测覆盖**：目前实测覆盖 3 家外部模型（`doubao`、`glm`、`deepseek-chat`），更多厂商模型的持续横评仍在扩展中。 |
+| **当前明确局限** | • **代码签名**：公开预览期四平台预编译二进制暂未购买商业代码签名（Windows SmartScreen / macOS Gatekeeper 首次运行可能提示确认，可对照 `SHA256SUMS.txt` 校验）。<br>• **跨模块契约修复摩擦与多模型覆盖**：在线盲测目前已覆盖 `doubao`、`glm` 与 `deepseek-chat`（`run_pillar3_llm_v21.py` 已内置 `--provider anthropic/openai/gemini` 一键适配 Claude/GPT/Gemini）；复杂跨模块前置契约（如 3 文件 `T4`）会增加模型前期修复轮次。<br>• **非数值动态负载**：纯动态字符串/JSON 重度逻辑仍走 `FastVM`，纯 CPU 微内核仍慢于 Go/Rust AOT。 |
 
 ---
 

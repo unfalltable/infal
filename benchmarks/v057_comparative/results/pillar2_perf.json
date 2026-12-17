@@ -15,38 +15,38 @@
       "iters": 15,
       "metrics": {
         "Infal 0.57": {
-          "medianMs": 1.0553,
-          "p95Ms": 1.1846,
-          "minMs": 0.9754,
+          "medianMs": 1.2533,
+          "p95Ms": 1.3766,
+          "minMs": 1.0839,
           "checksum": "71323001314"
         },
         "Python 3.14": {
-          "medianMs": 10.6387,
-          "p95Ms": 12.9739,
-          "minMs": 10.0838,
+          "medianMs": 11.6651,
+          "p95Ms": 12.2101,
+          "minMs": 10.8983,
           "checksum": "71323001314"
         },
         "Node.js 24 (V8)": {
-          "medianMs": 0.9977,
-          "p95Ms": 1.0893,
-          "minMs": 0.8872,
+          "medianMs": 1.0466,
+          "p95Ms": 1.0951,
+          "minMs": 0.943,
           "checksum": "71323001314"
         },
         "Go 1.27": {
-          "medianMs": 0.115,
-          "p95Ms": 0.175,
-          "minMs": 0.0585,
+          "medianMs": 0.1123,
+          "p95Ms": 0.1588,
+          "minMs": 0.1027,
           "checksum": "71323001314"
         },
         "Rust 1.100 (-O)": {
-          "medianMs": 0.0937,
-          "p95Ms": 0.1263,
-          "minMs": 0.0899,
+          "medianMs": 0.0942,
+          "p95Ms": 0.1125,
+          "minMs": 0.0906,
           "checksum": "71323001314"
         }
       },
-      "speedupVsPython": 10.08,
-      "speedupVsNode": 0.95
+      "speedupVsPython": 9.31,
+      "speedupVsNode": 0.84
     },
     {
       "id": "W2_JOBS_32K",
@@ -58,38 +58,38 @@
       "iters": 15,
       "metrics": {
         "Infal 0.57": {
-          "medianMs": 0.37,
-          "p95Ms": 0.4382,
-          "minMs": 0.3237,
+          "medianMs": 0.3542,
+          "p95Ms": 0.4102,
+          "minMs": 0.3186,
           "checksum": "1078047072"
         },
         "Python 3.14": {
-          "medianMs": 5.3247,
-          "p95Ms": 7.509,
-          "minMs": 4.3972,
+          "medianMs": 4.6056,
+          "p95Ms": 4.9257,
+          "minMs": 4.3909,
           "checksum": "1078047072"
         },
         "Node.js 24 (V8)": {
-          "medianMs": 0.3993,
-          "p95Ms": 0.4633,
-          "minMs": 0.3397,
+          "medianMs": 0.3713,
+          "p95Ms": 0.4562,
+          "minMs": 0.3362,
           "checksum": "1078047072"
         },
         "Go 1.27": {
-          "medianMs": 0.189,
-          "p95Ms": 0.2148,
+          "medianMs": 0.1751,
+          "p95Ms": 0.192,
           "minMs": 0.1417,
           "checksum": "1078047072"
         },
         "Rust 1.100 (-O)": {
-          "medianMs": 0.0335,
-          "p95Ms": 0.0662,
-          "minMs": 0.0294,
+          "medianMs": 0.0308,
+          "p95Ms": 0.0385,
+          "minMs": 0.0282,
           "checksum": "1078047072"
         }
       },
-      "speedupVsPython": 14.39,
-      "speedupVsNode": 1.08
+      "speedupVsPython": 13.0,
+      "speedupVsNode": 1.05
     },
     {
       "id": "W3_ORDERS_8K",
@@ -101,81 +101,81 @@
       "iters": 15,
       "metrics": {
         "Infal 0.57": {
-          "medianMs": 0.4577,
-          "p95Ms": 0.5302,
-          "minMs": 0.3035,
+          "medianMs": 0.2859,
+          "p95Ms": 0.3347,
+          "minMs": 0.2632,
           "checksum": "5600:800:800:800:200000:25120000"
         },
         "Python 3.14": {
-          "medianMs": 1.4125,
-          "p95Ms": 1.6054,
-          "minMs": 1.2226,
+          "medianMs": 1.4299,
+          "p95Ms": 1.5623,
+          "minMs": 1.267,
           "checksum": "5600:800:800:800:200000:25120000"
         },
         "Node.js 24 (V8)": {
-          "medianMs": 0.0208,
-          "p95Ms": 0.054,
-          "minMs": 0.0202,
+          "medianMs": 0.0279,
+          "p95Ms": 0.0483,
+          "minMs": 0.0258,
           "checksum": "5600:800:800:800:200000:25120000"
         },
         "Go 1.27": {
-          "medianMs": 0.0106,
-          "p95Ms": 0.0167,
-          "minMs": 0.005,
+          "medianMs": 0.0111,
+          "p95Ms": 0.0166,
+          "minMs": 0.0056,
           "checksum": "5600:800:800:800:200000:25120000"
         },
         "Rust 1.100 (-O)": {
-          "medianMs": 0.0073,
-          "p95Ms": 0.008,
-          "minMs": 0.0072,
+          "medianMs": 0.0099,
+          "p95Ms": 0.0153,
+          "minMs": 0.0094,
           "checksum": "5600:800:800:800:200000:25120000"
         }
       },
-      "speedupVsPython": 3.09,
-      "speedupVsNode": 0.05
+      "speedupVsPython": 5.0,
+      "speedupVsNode": 0.1
     },
     {
       "id": "W4_PATROL_DP_9",
       "title": "9-Target Subset-DP Robot Patrol Planning (non-JIT FastVM baseline)",
       "batchReps": 20,
-      "jitTier": "FastVM (interpreted)",
+      "jitTier": "Int64MultiSlice",
       "checksum": "90021",
       "warmup": 2,
       "iters": 15,
       "metrics": {
         "Infal 0.57": {
-          "medianMs": 8.4067,
-          "p95Ms": 12.1946,
-          "minMs": 7.2884,
+          "medianMs": 0.7441,
+          "p95Ms": 1.0587,
+          "minMs": 0.7217,
           "checksum": "90021"
         },
         "Python 3.14": {
-          "medianMs": 2.774,
-          "p95Ms": 3.1429,
-          "minMs": 2.6389,
+          "medianMs": 3.5935,
+          "p95Ms": 3.9618,
+          "minMs": 3.2229,
           "checksum": "90021"
         },
         "Node.js 24 (V8)": {
-          "medianMs": 0.254,
-          "p95Ms": 0.3751,
-          "minMs": 0.223,
+          "medianMs": 0.3793,
+          "p95Ms": 0.4778,
+          "minMs": 0.3115,
           "checksum": "90021"
         },
         "Go 1.27": {
-          "medianMs": 0.1522,
-          "p95Ms": 0.1845,
-          "minMs": 0.1165,
+          "medianMs": 0.2384,
+          "p95Ms": 0.2762,
+          "minMs": 0.1933,
           "checksum": "90021"
         },
         "Rust 1.100 (-O)": {
-          "medianMs": 0.0259,
-          "p95Ms": 0.0344,
-          "minMs": 0.0228,
+          "medianMs": 0.0347,
+          "p95Ms": 0.0658,
+          "minMs": 0.0308,
           "checksum": "90021"
         }
       },
-      "speedupVsPython": 0.33,
-      "speedupVsNode": 0.03
+      "speedupVsPython": 4.83,
+      "speedupVsNode": 0.51
     }
   ]
 }

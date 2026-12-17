@@ -286,6 +286,56 @@
         ],
         "lastError": ""
       }
+    },
+    {
+      "taskId": "T4_MULTIFILE_ORDER_SETTLEMENT",
+      "mode": "SUPERVISED",
+      "multifile": true,
+      "title": "Multi-File (3-Module) Cross-Border Order Settlement & Refund Orchestrator",
+      "python": {
+        "language": "Python 3.14 (mypy --strict + pytest)",
+        "multifile": true,
+        "fileCount": 3,
+        "passedToolchain": true,
+        "turns": 2,
+        "totalTokens": 11736,
+        "builtInRiskFloor": false,
+        "builtInAssumptionLedger": false,
+        "surfacedAssumptions": 0,
+        "compilerClues": 0,
+        "blockedOnUnconfirmedL2": false,
+        "lastError": ""
+      },
+      "infal": {
+        "language": "Infal 0.57.1 V2.1 (SUPERVISED)",
+        "mode": "SUPERVISED",
+        "multifile": true,
+        "fileCount": 3,
+        "compiled": false,
+        "testsPassed": false,
+        "buildTurns": 6,
+        "clarifyTurns": 0,
+        "totalTokens": 102900,
+        "mutationAdequacy": "UNASSESSED",
+        "riskProfileCounts": {
+          "L0": 0,
+          "L1": 0,
+          "L2": 0
+        },
+        "compilerCluesBeforeClarify": 0,
+        "compilerCluesAfterClarify": 0,
+        "hostLlmProposedAssumptions": 0,
+        "rejectedProposals": 0,
+        "proposedSummary": [],
+        "clarificationBlocked": false,
+        "pendingL2Count": 0,
+        "l1AssumedCount": 0,
+        "l0SilentCount": 0,
+        "reviewVerdict": "BLOCKED",
+        "blockerCodes": [],
+        "lastError": "check: {\"ok\":false,\"status\":\"CLOSED\",\"disambiguationStatus\":\"CLOSED\",\"proved\":false,\"verificationStatus\":\"CONTRACT_COUNTEREXAMPLE_FOUND\",\"verificationMatrix\":{\"schemaVersion\":\"infal.verification_matrix.v1\",\"overallVerdict\":\"REJECTED\",\"syntax\":{\"status\":\"passed\",\"detail\":\"Parsed without syntax errors\"},\"types\":{\"status\":\"passed\",\"detail\":\"Static type, generics, and effect checks passed\"},\"permissions\":{\"status\":\"passed\",\"detail\":\"Least-privilege capability check passed (2 inferred cap(s))\"},\"staticSafety\":{\"status\":\"partially_proved\",\"detail\":\"Unproved: CONTRACT_COUNTEREXAMPLE_FOUND (ledger::写入结算记录:10): {\\\"订单号\\\":\\\"\\\",\\\"总额\\\":0}; CONTRACT_COUNTEREXAMPLE_FOUND (ledger::发起打款:39): {\\\"订单号\\\":\\\"\\\",\\\"总额\\\":1}; CONTRACT_COUNTEREXAMPLE_FOUND (ledger::结算并打款:78): {\\\"订单号\\\":\\\"\\\",\\\"总额\\\":0}; CONTRACT_COUNTEREXAMPLE_FOUND (编排结算:21): {\\\"订单号\\\":\\\"\\\",\\\"原价\\\":0,\\\"会员等级\\\":\\\"\\\"}; CONTRACT_COUNTEREXAMPLE_FOUND (编排结算:22): {\\\"订单号\\\":\\\"\\\",\\\"原价\\\":0,\\\"会员等级\\\":\\\"\\\"}\"},\"contracts\":{\"status\":\"counterexample_found\",\"detail\":\"Contract counterexample found among 12 obligation(s)\"},\"businessRules\":{\"status\":\"not_run\",\"detail\":\"Static check does not execute #测试/test specs; run `infal test` or `infal verify-patch`\"},\"historicalRegres"
+      }
     }
-  ]
+  ],
+  "provider": "openai"
 }

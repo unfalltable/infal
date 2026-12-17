@@ -1,8 +1,12 @@
-# Infal (`v0.57.0` — V2.1 Collaborative Clarification & Dual-Mode Release)
+# Infal (`v0.57.1` — 4-Platform Native Release · V2.1 Collaborative Clarification & Mutable-Array JIT)
 
 **English** | **[简体中文](README.zh-CN.md)**
 
-**Infal** is a statically verified, capability-sandboxed programming language built specifically for **AI-authored and autonomous software** — shipped as a **single ~13–15 MB zero-dependency executable** (plus embeddable C ABI shared library `infal_embed`) with **zero bundled local LLM required** (supports **Windows `x86_64`, Linux `x86_64`, and Linux `ARM64`**, plus 4-platform GitHub Actions CI including `macos-14` Apple Silicon; no Rust, LLVM, Python, or Node.js required at runtime).
+**Infal** is a statically verified, capability-sandboxed programming language built specifically for **AI-authored and autonomous software** — shipped as a **single ~12–16 MB zero-dependency executable** (plus embeddable C ABI shared library `infal_embed`) with **zero bundled local LLM required**, natively built and verified across **Windows `x86_64`**, **Linux `x86_64`**, **Linux `ARM64` (`aarch64`)**, and **macOS Apple Silicon (`arm64`)** (no Rust, LLVM, Python, or Node.js required at runtime).
+
+<p align="center">
+  <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 vs Python 3.14 Live Blind Run (deepseek-chat)" width="100%">
+</p>
 
 Starting with **`v0.50+`**, Infal's sole first-class syntax is **Multilingual Controlled Natural Language** (`en` `#fn`/`#let`, `zh` `#方法`/`#令`, `ja` `#関数`/`#定数`, `es` `#funcion`/`#sea`) saved directly in **`.infal`** files — readable in seconds by humans and quality-optimized for LLMs (`infal primer --core --lang en|zh|ja|es`) — backed by a **deterministic `#req` verifier**, **Project Goal Constitution + 6-class Anti-Drift Auditor (`infal goal`)**, **V2.1 Static `L0`/`L1`/`L2` Risk Floor + Host-LLM Collaborative Clarification Ledger + `AUTONOMOUS`/`SUPERVISED` Dual-Mode Gate (`infal clarify`)**, **sandboxed pure-Rust WebAssembly plugins (`wasm.call`, `47.8 µs/call`)**, **1-command Python/Node ecosystem wrapping (`infal caps wrap-py`/`wrap-node`) + reverse host embedding (`infal_embed` C/Python/Node SDKs)**, **pooled PostgreSQL / MySQL / Redis drivers**, **native RFC 6455 WebSocket server (`/ws/<fn>`)**, **columnar record-list Cranelift JIT (`orders_8k` `0.517 ms`) + pre-parse SHA-256 bytecode disk cache**, **VS Code extension + LSP + cross-module `infal pkg` SHA-256 lock**, and **25 built-in MCP tools**.
 
@@ -56,9 +60,12 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
 
 ## 30-Second Quickstart (Zero Toolchain Dependencies)
 
-1. Download the precompiled single binary from **[GitHub Releases](https://github.com/unfalltable/infal/releases/tag/v0.57.0)** (`v0.57.0`):
-   - **Windows `x86_64`** *(available now)*: `infal-v0.57.0-windows-x86_64.exe` (`15.35 MB`) + `infal_embed-v0.57.0-windows-x86_64.dll` (`11.01 MB`) + `SHA256SUMS.txt`
-   - **Linux `x86_64` & `ARM64` (`aarch64`)**: built from the same codebase; `v0.57.0` Linux binaries will be attached to this release upon the next Linux build-host sync.
+1. Download the precompiled single binary for your platform from **[GitHub Releases (`v0.57.1`)](https://github.com/unfalltable/infal/releases/tag/v0.57.1)**:
+   - **Windows `x86_64`**: `infal-v0.57.1-windows-x86_64.exe` + `infal_embed-v0.57.1-windows-x86_64.dll`
+   - **macOS Apple Silicon (`arm64`)**: `infal-v0.57.1-macos-arm64` + `libinfal_embed-v0.57.1-macos-arm64.dylib`
+   - **Linux `x86_64`**: `infal-v0.57.1-linux-x86_64` + `libinfal_embed-v0.57.1-linux-x86_64.so`
+   - **Linux `ARM64` (`aarch64`)**: `infal-v0.57.1-linux-arm64` + `libinfal_embed-v0.57.1-linux-arm64.so`
+   - Checksums: `SHA256SUMS.txt`
 2. Verify the binary and run all **7 live showcase demos**:
 
 ```bash
@@ -77,19 +84,19 @@ You will see seven live demonstrations execute end-to-end on your machine:
 
 ---
 
-## Open Benchmark Results (`v0.57.0` 3-Pillar Comparative Suite & `InfalBench v2.0`)
+## Open Benchmark Results (`v0.57.1` 3-Pillar Comparative Suite & `InfalBench v2.0`)
 
-### New: `v0.57.0` 5-Language Head-to-Head Comparative Benchmark Suite
-Full reproducible scripts and raw JSON logs are published in **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/README.md)** ([简体中文报告](benchmarks/v057_comparative/REPORT.zh-CN.md)), comparing **Infal `0.57.0`** against **Python `3.14.7` (`mypy --strict` + `pytest`)**, **TypeScript / Node.js `24.19.0` (V8)**, **Go `1.27.4`**, and **Rust `1.100.1` (`rustc -O`)**:
+### New: `v0.57.1` 5-Language Head-to-Head Comparative Benchmark Suite
+Full reproducible scripts and raw JSON logs are published in **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/README.md)** ([简体中文报告](benchmarks/v057_comparative/REPORT.zh-CN.md)), comparing **Infal `0.57.1`** against **Python `3.14.7` (`mypy --strict` + `pytest`)**, **TypeScript / Node.js `24.19.0` (V8)**, **Go `1.27.4`**, and **Rust `1.100.1` (`rustc -O`)**:
 
-| Comparative Pillar | Infal `0.57.0` (`15.36 MB`) | Python `3.14` | TypeScript (`Node 24`) | Go `1.27` | Rust `1.100` |
+| Comparative Pillar | Infal `0.57.1` (`~13–15 MB`) | Python `3.14` | TypeScript (`Node 24`) | Go `1.27` | Rust `1.100` |
 |---|---:|---:|---:|---:|---:|
 | **Pillar 1: 12 Executable AI-Coding Safety & Governance Scenarios** *(zero external toolchain)* | **12 / 12 (`100%`)** | 0 / 12 (`0%`) | 0 / 12 (`0%`) | 0 / 12 (`0%`) | 0 / 12 (`0%`) |
-| **Pillar 2: `W1_SENSOR_200K`** *(200k points, `Int64Slice` JIT, median)* | **1.055 ms** (`10.08×` vs Py) | 10.639 ms | 0.998 ms | 0.115 ms | 0.094 ms |
-| **Pillar 2: `W2_JOBS_32K`** *(32k multi-slice, `Int64MultiSlice` JIT, median)* | **0.370 ms** (`14.39×` vs Py, **`1.08×` vs V8**) | 5.325 ms | 0.399 ms | 0.189 ms | 0.034 ms |
-| **Pillar 2: `W3_ORDERS_8K`** *(8k `List<Map>`, columnar JIT, median)* | **0.458 ms** (`3.09×` vs Py) | 1.413 ms | 0.021 ms | 0.011 ms | 0.007 ms |
-| **Pillar 2: `W4_PATROL_DP_9`** *(9-target subset DP, non-JIT FastVM honest baseline)* | 8.407 ms (`0.33×` vs Py) | 2.774 ms | 0.254 ms | 0.152 ms | 0.026 ms |
-| **Pillar 3: Live `deepseek-chat` Blind Run** *(3 ambiguous specs, V2.1 MCP clarify)* | **3/3 pass · 19 assumptions surfaced · 2/2 `SUPERVISED` blocked · 0 `AUTONOMOUS` stalls** | 3/3 pass · **0** surfaced · **0/2** risky blocks | — | — | — |
+| **Pillar 2: `W1_SENSOR_200K`** *(200k points, `Int64Slice` JIT, median)* | **1.253 ms** (`9.31×` vs Py) | 11.665 ms | 1.047 ms | 0.112 ms | 0.094 ms |
+| **Pillar 2: `W2_JOBS_32K`** *(32k multi-slice, `Int64MultiSlice` JIT, median)* | **0.354 ms** (`13.0×` vs Py, **`1.05×` vs V8**) | 4.606 ms | 0.371 ms | 0.175 ms | 0.031 ms |
+| **Pillar 2: `W3_ORDERS_8K`** *(8k `List<Map>`, columnar JIT, median)* | **0.286 ms** (`5.0×` vs Py) | 1.430 ms | 0.028 ms | 0.011 ms | 0.010 ms |
+| **Pillar 2: `W4_PATROL_DP_9`** *(9-target subset DP, `Int64MultiSlice` + `JitListArena`)* | **0.744 ms** (**`4.83×` vs Py**, `11.3×` vs `v0.57.0`) | 3.594 ms | 0.379 ms | 0.238 ms | 0.035 ms |
+| **Pillar 3: Live `deepseek-chat` Blind Run** *(3 single-file + 1 3-module project)* | **3/3 pass · 19 assumptions surfaced · 2/2 `SUPERVISED` blocked · 0 `AUTONOMOUS` stalls · 5 cross-module counterexamples caught on `T4`** | 4/4 green · **0** surfaced · **0/3** risky blocks | — | — | — |
 
 ### Multi-Model Evolution Harness (`InfalBench v2.0`)
 
@@ -181,12 +188,12 @@ infal mcp                                # Start built-in 25-tool MCP server for
 
 | Dimension | Current State (`v0.57.0` — V2.1 Release) |
 |---|---|
-| **Distribution** | Zero-dependency single-file binaries (`~13–15 MB`, zero bundled LLM) + embeddable C ABI (`infal_embed`) for **Windows `x86_64`**, **Linux `x86_64`**, and **Linux `ARM64` (`aarch64`)**, plus 4-platform CI including `macos-14`. |
+| **Distribution** | Zero-dependency single-file binaries (`~12–16 MB`, zero bundled LLM) + embeddable C ABI (`infal_embed`) natively built & verified across **Windows `x86_64`**, **macOS Apple Silicon (`arm64`)**, **Linux `x86_64`**, and **Linux `ARM64` (`aarch64`)**. |
 | **Unified Multilingual Surface** | Pure Controlled Natural Language in **4 languages (`en`, `zh`, `ja`, `es`)** covering traits/impls, safety watches/envelopes/failsafes, requirements, critical-rule qualifiers (`critical`/`关键规则`), and policies; legacy orthogonal syntax deprecated (`--allow-legacy-orthogonal` opt-in). |
 | **Verification, Goal Constitution & V2.1 Clarification** | Bilingual `#req`/`#需求` + **Project Goal Constitution (`infal goal`)** + **V2.1 Static `L0`/`L1`/`L2` Risk Floor, Host-LLM Collaborative Clarification Ledger (`infal clarify`), and `AUTONOMOUS`/`SUPERVISED` Dual-Mode Gate**. |
-| **Performance & Endurance** | Cranelift JIT (`Int64Slice`, `Int64MultiSlice`, `Int64MultiSliceRecord`) runs `3.09×`–`14.39×` faster than Python 3.14 and beats Node 24 V8 on `W2_JOBS_32K` (`0.370 ms` vs `0.399 ms`); bare-Linux 5-minute concurrent HTTP + SQLite + WebSocket soak passed `141,032` ops with `0` errors and flat `RssAnon` (`4.66 → 5.24 MB`). |
+| **Performance & Endurance** | Cranelift JIT (`Int64Slice`, `Int64MultiSlice`, `Int64MultiSliceRecord` + `JitListArena` local mutable arrays) beats Python 3.14 across **all 4/4 compute workloads (`4.83×`–`13.0×`)** — including 9-target subset-DP (`0.744 ms`) — and beats Node 24 V8 on `W2_JOBS_32K` (`0.354 ms` vs `0.371 ms`); bare-Linux 5-minute concurrent HTTP + SQLite + WebSocket soak passed `141,032` ops with `0` errors and flat `RssAnon` (`4.66 → 5.24 MB`). |
 | **Ecosystem Strategy** | Native **Local `stdio` + Remote Streamable HTTP/SSE** MCP Client Bridge (`infal.mcp.json`), 1-command **`infal caps wrap-py`/`wrap-node`**, pure-Rust **`wasmi` WebAssembly sandbox (`wasm.call`, `47.8 µs/call`)**, reverse C/Python/Node host embedding (**`infal_embed`**), pooled **PostgreSQL/MySQL/Redis**, and **25-tool built-in MCP Server** (`infal mcp`). |
-| **Known Limitations** | • **Platform Verification Scope**: Linux ARM64 binary & ARM64 Cranelift JIT are verified via `qemu-aarch64`; physical bare-metal ARM64 silicon and signed native macOS `.dmg`/binary release validation remain open.<br>• **Non-JIT Interpreter Path**: Dynamic nested mutable array algorithms such as `W4_PATROL_DP_9` (`8.407 ms`) still execute on `FastVM (interpreted)` rather than Cranelift JIT.<br>• **Multi-Model Coverage**: Live blind benchmarks currently span 3 external models (`doubao`, `glm`, `deepseek-chat`); broader multi-vendor blind runs remain ongoing. |
+| **Known Limitations** | • **Binary Code Signing**: Precompiled binaries are unsigned during public preview (first run on Windows/macOS may prompt SmartScreen / Gatekeeper; verify `SHA256SUMS.txt`).<br>• **Multi-File Contract Friction & Multi-Vendor LLM Coverage**: Live blind runs currently span `doubao`, `glm`, and `deepseek-chat` (with `--provider anthropic/openai/gemini` ready in `run_pillar3_llm_v21.py` for Claude/GPT/Gemini); strict cross-module `#pre` contracts can require extra repair turns from current LLMs (as observed on 3-file `T4`).<br>• **Non-Numeric Dynamic Workloads**: String/JSON-heavy loops without numeric slice structure still execute on `FastVM`, and Go/Rust AOT binaries remain faster on pure CPU micro-kernels. |
 
 See [ROADMAP.md](ROADMAP.md) for upcoming milestones.
 
