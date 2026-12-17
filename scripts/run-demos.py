@@ -68,7 +68,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 01: One-Line Natural-Language Requirements (Cross-Module Math + DB/HTTP Effects)
     # ------------------------------------------------------------------
-    print("=== [Demo 1/6] Natural-Language Requirement & Effect Verification (01-nl-requirement-guard) ===")
+    print("=== [Demo 1/7] Natural-Language Requirement & Effect Verification (01-nl-requirement-guard) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "01-nl-requirement-guard", w / "d1")
@@ -101,7 +101,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 02: Anti-Self-Deception (Buggy Code + Weak Tests)
     # ------------------------------------------------------------------
-    print("=== [Demo 2/6] Anti-Weak-Test Mutation Gate (02-anti-weak-test) ===")
+    print("=== [Demo 2/7] Anti-Weak-Test Mutation Gate (02-anti-weak-test) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "02-anti-weak-test", w / "d2")
@@ -135,7 +135,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 03: Deep 5-Level Cross-File Patch Regression Guard
     # ------------------------------------------------------------------
-    print("=== [Demo 3/6] Deep 5-Level Cross-File Patch Guard (03-deep-patch-guard) ===")
+    print("=== [Demo 3/7] Deep 5-Level Cross-File Patch Guard (03-deep-patch-guard) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "03-deep-patch-guard", w / "d3")
@@ -160,7 +160,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 04: Zero-Flag Workspace `infal.mcp.json` + Compile-Time & Runtime Taint Firewall
     # ------------------------------------------------------------------
-    print("=== [Demo 4/6] Workspace infal.mcp.json + Static/Runtime Taint Firewall (04-mcp-taint-firewall) ===")
+    print("=== [Demo 4/7] Workspace infal.mcp.json + Static/Runtime Taint Firewall (04-mcp-taint-firewall) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "04-mcp-taint-firewall", w / "d4")
@@ -207,7 +207,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 05: Project Goal Constitution, Anti-Drift & Live Human Outcome Showcase
     # ------------------------------------------------------------------
-    print("=== [Demo 5/6] Goal Constitution, Drift Audit & Live Outcome Showcase (05-goal-drift-and-progress) ===")
+    print("=== [Demo 5/7] Goal Constitution, Drift Audit & Live Outcome Showcase (05-goal-drift-and-progress) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "05-goal-drift-and-progress", w / "d5")
@@ -260,7 +260,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 06: Smooth Cross-Language Bridge (`infal caps wrap-py` + Static Taint Firewall)
     # ------------------------------------------------------------------
-    print("=== [Demo 6/6] Smooth Python Ecosystem Bridge & Taint Firewall (06-polyglot-eco-bridge) ===")
+    print("=== [Demo 6/7] Smooth Python Ecosystem Bridge & Taint Firewall (06-polyglot-eco-bridge) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "06-polyglot-eco-bridge", w / "d6")
@@ -286,7 +286,161 @@ def main() -> int:
             "BLOCKED at compile time (`TAINT_LEAK` forbids `[UNTRUSTED]` Python output in `db.exec` sql)!\n"
         )
 
-    print("ALL 6/6 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
+    # ------------------------------------------------------------------
+    # Demo 07: V2.1 Objective Risk Floor, Collaborative Clarification & Dual-Mode Gate
+    # ------------------------------------------------------------------
+    print("=== [Demo 7/7] V2.1 Collaborative Clarification, Risk Floor & Dual-Mode Gate (07-v21-collaborative-clarification) ===")
+    with tempfile.TemporaryDirectory() as td:
+        w = Path(td)
+        shutil.copytree(examples_dir / "07-v21-collaborative-clarification", w / "d7")
+        d7 = w / "d7"
+
+        def mcp_batch(cwd_dir: Path, calls: list[dict]) -> list[dict]:
+            lines = [json.dumps({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}})]
+            for idx, c in enumerate(calls, start=1):
+                lines.append(json.dumps({"jsonrpc": "2.0", "id": idx, "method": "tools/call", "params": c}))
+            proc = subprocess.run(
+                [str(exe), "mcp"],
+                cwd=str(cwd_dir),
+                input="\n".join(lines) + "\n",
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=60,
+            )
+            assert proc.returncode == 0, f"infal mcp failed: {proc.stderr}"
+            out_objs = [json.loads(ln) for ln in proc.stdout.splitlines() if ln.strip().startswith("{")]
+            res = []
+            for obj in out_objs[1:]:
+                txt = obj["result"]["content"][0]["text"]
+                res.append(json.loads(txt))
+            return res
+
+        # Part A: SUPERVISED refund service — static risk grading, anti-downgrade, anti-self-confirm, override & rework
+        scan_r, bad_down, bad_self, ok_l0, ok_l1, ok_l2 = mcp_batch(
+            d7,
+            [
+                {"name": "infal_clarify_scan", "arguments": {"entryPath": "refund_service.infal"}},
+                {
+                    "name": "infal_clarify_propose",
+                    "arguments": {
+                        "entryPath": "refund_service.infal",
+                        "symbol": "执行退款",
+                        "proposedRiskTier": "L0",
+                        "question": "尝试降级 L2",
+                        "selectedOption": "x",
+                    },
+                },
+                {
+                    "name": "infal_clarify_propose",
+                    "arguments": {
+                        "entryPath": "refund_service.infal",
+                        "symbol": "可退款",
+                        "status": "HUMAN_CONFIRMED",
+                        "question": "尝试伪造人类确认",
+                        "selectedOption": "exact_72h",
+                    },
+                },
+                {
+                    "name": "infal_clarify_propose",
+                    "arguments": {
+                        "entryPath": "refund_service.infal",
+                        "id": "ASM-FMT",
+                        "symbol": "格式化金额",
+                        "question": "元显示是否舍弃角分？",
+                        "selectedOption": "floor_yuan",
+                    },
+                },
+                {
+                    "name": "infal_clarify_propose",
+                    "arguments": {
+                        "entryPath": "refund_service.infal",
+                        "id": "ASM-DRAFT",
+                        "symbol": "写本地草稿",
+                        "question": "草稿键前缀是否用 draft:？",
+                        "selectedOption": "prefix_draft",
+                    },
+                },
+                {
+                    "name": "infal_clarify_propose",
+                    "arguments": {
+                        "entryPath": "refund_service.infal",
+                        "id": "ASM-REFUND",
+                        "symbol": "可退款",
+                        "category": "BUSINESS_THRESHOLD",
+                        "question": "3天可退款按72小时还是48小时？",
+                        "selectedOption": "exact_72h",
+                        "selectedSummary": "精确 <= 72 小时",
+                        "alternatives": [{"id": "strict_48h", "summary": "严格 <= 48 小时"}],
+                        "exampleCases": [{"input": {"已过小时": 72}, "expected": True}],
+                    },
+                },
+            ],
+        )
+        tiers = {p["function"]: p["riskTier"] for p in scan_r["riskProfiles"]}
+        assert tiers["格式化金额"] == "L0" and tiers["写本地草稿"] == "L1" and tiers["可退款"] == "L2" and tiers["执行退款"] == "L2", tiers
+        assert bad_down["ok"] is False and bad_down["errorCode"] == "RISK_DOWNGRADE_REJECTED", bad_down
+        assert bad_self["ok"] is False and bad_self["errorCode"] == "PERMISSION_DENIED", bad_self
+        assert ok_l0["ok"] and ok_l1["ok"] and ok_l2["ok"] and ok_l2["needsHumanConfirmation"] is True
+        print(
+            "  1) Live MCP `infal_clarify_scan` + `infal_clarify_propose`: "
+            "static risk tiers verified (L0/L1/L2), downgrade rejected (`RISK_DOWNGRADE_REJECTED`), "
+            "self-approval rejected (`PERMISSION_DENIED`)!"
+        )
+
+        # Supervised review blocks ONLY on ASM-REFUND (L2); L0 stays silent
+        rev7 = run_cmd([str(exe), "clarify", "review", "refund_service.infal", "--json"], d7)
+        rev7j = parse_json_stdout(rev7, "demo7 clarify review supervised")
+        assert rev7.returncode != 0 and rev7j["blocked"] is True and rev7j["pendingL2Ids"] == ["ASM-REFUND"], rev7j
+        assert "ASM-FMT" not in rev7j["reviewMarkdown"], rev7j["reviewMarkdown"]
+
+        # Human confirms ASM-REFUND via CLI -> unblocks!
+        conf7 = run_cmd(
+            [str(exe), "clarify", "confirm", "refund_service.infal", "--id", "ASM-REFUND", "--by", "owner", "--json"],
+            d7,
+        )
+        conf7j = parse_json_stdout(conf7, "demo7 clarify confirm")
+        assert conf7.returncode == 0 and conf7j["ok"] is True and conf7j["needsRework"] is False, conf7j
+
+        rev7_ok = run_cmd([str(exe), "clarify", "review", "refund_service.infal", "--json"], d7)
+        rev7_okj = parse_json_stdout(rev7_ok, "demo7 clarify review after confirm")
+        assert rev7_ok.returncode == 0 and rev7_okj["blocked"] is False, rev7_okj
+        print(
+            "  2) Supervised `infal clarify review` -> `confirm`: "
+            "only L2 surfaced (L0 silent), blocked before confirm, passed immediately after human CLI confirmation!"
+        )
+
+        # Part B: AUTONOMOUS robot workspace — in-policy L2 BRAIN_AUTO has ZERO human stalls
+        bot_dir = d7 / "autonomous_bot"
+        (bot_prop, bot_st) = mcp_batch(
+            bot_dir,
+            [
+                {
+                    "name": "infal_clarify_propose",
+                    "arguments": {
+                        "entryPath": "robot_patrol.infal",
+                        "id": "ASM-BAT",
+                        "symbol": "选择巡检目标",
+                        "question": "最低返航电量安全余量？",
+                        "selectedOption": "reserve_20pct",
+                        "selectedSummary": "保留 >= 20% 电量返航",
+                    },
+                },
+                {"name": "infal_clarify_status", "arguments": {"entryPath": "robot_patrol.infal"}},
+            ],
+        )
+        assert bot_prop["ok"] is True and bot_prop["mode"] == "AUTONOMOUS" and bot_prop["assumption"]["status"] == "BRAIN_AUTO", bot_prop
+        assert bot_st["blocked"] is False and bot_st["mode"] == "AUTONOMOUS", bot_st
+        bot_rev = run_cmd([str(exe), "review", "robot_patrol.infal", "--fast", "--json"], bot_dir)
+        bot_revj = parse_json_stdout(bot_rev, "demo7 autonomous review")
+        assert bot_revj["progress"]["blockerCount"] == 0 and bot_revj["clarification"]["blocked"] is False, bot_revj
+        print(
+            "  3) Autonomous robot (`infal.mod.json` `mode=AUTONOMOUS`): "
+            "in-policy L2 `BRAIN_AUTO` ran with ZERO human stalls (`blockerCount=0`, `clarification.blocked=false`)!\n"
+        )
+
+    print("ALL 7/7 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
     return 0
 
 

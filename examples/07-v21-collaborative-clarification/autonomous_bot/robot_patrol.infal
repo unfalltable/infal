@@ -1,0 +1,21 @@
+// Demo 7 (AUTONOMOUS): Greenhouse patrol robot autonomous skill development
+// In `AUTONOMOUS` mode (declared in `infal.mod.json`), in-policy L0/L1/L2 `BRAIN_AUTO`
+// assumptions run with ZERO human stalls, while any `#底线` / effect violation still hard-blocks.
+#底线：最大步数 200000
+
+#方法 选择巡检目标，公开，纯函数，关键规则，参数（当前电量: 整数，目标耗电: 列表<整数>），返回 整数
+  #如果 当前电量 小于 20
+    #返回 0
+  #可变 剩余: 整数 = 当前电量 - 20
+  #可变 完成数: 整数 = 0
+  #遍历 耗电 在 目标耗电
+    #如果 耗电 大于 0 且 剩余 大于等于 耗电
+      #修改 剩余 -= 耗电
+      #递增 完成数
+  #返回 完成数
+
+#测试 自主巡检安全边界
+  #断言 选择巡检目标(19, [5, 5]) 等于 0，说明 "低于20%强制返航"
+  #断言 选择巡检目标(20, [5, 5]) 等于 0，说明 "刚好20%保留返航余量"
+  #断言 选择巡检目标(35, [10, 5, 8]) 等于 2，说明 "留足20%返航后完成2个目标"
+  #断言 选择巡检目标(35, [0, 15]) 等于 1，说明 "跳过非正耗电并恰好消耗15"

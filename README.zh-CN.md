@@ -1,10 +1,10 @@
-# Infal `v0.56.0`（V2.0 里程碑版）
+# Infal `v0.57.0`（V2.1 协同消歧与双态门禁版）
 
 **[English](README.md)** | **简体中文**
 
-**Infal** 是一门专门面向 **AI 自主编程与受控执行** 设计的静态可验证、能力沙箱化编程语言——以**单个约 13–15 MB、零外部依赖的可执行文件**（及可反向嵌入的 C ABI 动态库 `infal_embed`）支持 **Windows `x86_64`、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 三平台发布（并附含 `macos-14` Apple Silicon 的四平台 GitHub Actions CI；运行期无需安装 Rust、LLVM、Python 或 Node.js）。
+**Infal** 是一门专门面向 **AI 自主编程与受控执行** 设计的静态可验证、能力沙箱化编程语言——以**单个约 13–15 MB、零外部依赖、零内置大模型的可执行文件**（及可反向嵌入的 C ABI 动态库 `infal_embed`）支持 **Windows `x86_64`、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 三平台发布（并附含 `macos-14` Apple Silicon 的四平台 GitHub Actions CI；运行期无需安装 Rust、LLVM、Python、Node.js 或任何本地大模型）。
 
-自 **`v0.50+`** 起，Infal 全面收敛为**纯多语言受控自然语言**作为唯一一等对外语法（原生支持**中 / 英 / 日 / 西四语**），源码统一保存为 **`.infal`** 文件；`v0.56.0` 在 V1.0 需求宪法与 6 类反漂移门禁之上，进一步补齐**同进程纯 Rust WebAssembly 插件沙箱（`wasm.call`，Linux 实测 `47.8 µs/次`）**、**一键 Python/Node 包装（`infal caps wrap-py`/`wrap-node`）与反向宿主嵌入 SDK（`infal_embed` C/Python/Node）**、**纯 Rust 连接池版 PostgreSQL / MySQL / Redis 驱动**、**原生 RFC 6455 WebSocket 双向服务（`/ws/<方法>`）与 5 分钟持续高并发耐压**、**列式字典/结构体 Cranelift JIT（`orders_8k` 降至 `0.517 ms`，提速 `7.02×`）与 L1 预解析字节码磁盘缓存**，以及 **VS Code 4 语扩展 + LSP + 跨模块 `infal pkg` SHA-256 依赖锁**。
+自 **`v0.50+`** 起，Infal 全面收敛为**纯多语言受控自然语言**作为唯一一等对外语法（原生支持**中 / 英 / 日 / 西四语**），源码统一保存为 **`.infal`** 文件；`v0.57.0`（V2.1）在 V2.0 全栈运行时之上新增 **编译器静态 L0/L1/L2 风险定级、宿主大模型协同消歧账本（MCP 扩充至 25 工具，硬隔离草案权与人类确认权）与 `AUTONOMOUS` / `SUPERVISED` 双态门禁**——既让人类协作开发只聚焦真正高危的 L2 业务决策，又保证自主机器人在 `#底线` 宪法围栏内零停顿自由进化。
 
 ---
 
@@ -21,6 +21,15 @@
 | **5. 多轮推进需求漂移、人类看不清进度、模棱两可不知何时停手** | 几轮迭代后 AI 悄悄改掉原始目标、擅自加戏写无关导出函数、改坏已达标功能，却只报“大概 90% 完成了”，人类看不到真实可运行结果。 | **`infal goal`** 将人类原始需求冻结为签名总账（`infal.goals.json` + Ed25519/SHA-256 `infal.goals.lock.json`），逐条输出离散状态（`NOT_STARTED` / `IN_PROGRESS` / `SELF_TEST_ONLY` / `REGRESSED` / `VERIFIED`）、精确 `X / N` 进度与 `remainingWork[]`；自动审计 **6 类 AI 漂移**（篡改删除、弱化绑定、擅自加戏、乱改已达标函数、触犯禁区、功能回归）；并通过 PonsVM 实时执行每条需求的 `showcaseCalls` 输出**人类 1 分钟可读成果确认单**与硬停机总闸（`COMPLETE_READY_TO_STOP` / `INCOMPLETE` / `DRIFT_BLOCKED`）。 |
 
 ---
+
+## `v0.57.0`（V2.1 协同消歧与双态门禁）核心升级
+
+- **静态效应自动风险定级（`L0` / `L1` / `L2`，零主观降级）**：编译器沿传递调用图自动判定每个函数的客观风险底线——`L0`（纯计算/只读）、`L1`（本地可逆状态）、`L2`（破坏性/SQL/外网写、FFI/Wasm/硬件、敏感出站、锁定 `#需求` 或 4 语 `关键规则`/`critical` 标注）；宿主大模型允许上调纯函数风险，但任何降级 L2 的尝试都会被硬拦截（`RISK_DOWNGRADE_REJECTED`）。
+- **零内置大模型的宿主协同假设账本（`infal.assumptions.v2`）**：内置 MCP Server 扩充至 **25 工具**，新增 `infal_clarify_scan`、`infal_clarify_propose`、`infal_clarify_status` 及纯 AST 线索扫描（捕获 L2/导出函数未解释边界阈值与多写缺幂等/事务）；草案权与确认权代码级硬隔离，MCP 渠道禁止伪造 `HUMAN_CONFIRMED`/`decidedBy="HUMAN"`（`PERMISSION_DENIED`），仅允许人类经 CLI（`infal clarify confirm [--option ...] [--sign-key ...]`）确认或改选，并实时在离线沙箱 VM 中验算 `exampleCases`。
+- **`AUTONOMOUS` 与 `SUPERVISED` 双态门禁（`infal.mod.json` / `--mode`）**：
+  - **`SUPERVISED`（默认，人机协作交付）**：`infal review` 与 `infal goal status` 仅置顶阻断未确认 L2 项，L1 折叠留痕、L0 静默；修改已确认函数体触发 `STALE_L2_ASSUMPTION`，人类改选方案触发 `ASSUMPTION_OVERRIDDEN` + `ASSUMPTION_EXAMPLE_MISMATCH` 退回返工。
+  - **`AUTONOMOUS`（自主机器人 / 无人值守 Agent）**：在 `#底线` 宪法围栏内的 L0/L1/L2 `BRAIN_AUTO` 决策**零人工停顿**，越宪/污点违规依然 100% 硬拦截（且拒绝信任 `.lock.json` 内 `mode` 防 AI 自升自主模式）。
+- **新增公开示范 Demo 7**：[`examples/07-v21-collaborative-clarification/`](examples/07-v21-collaborative-clarification/) 现场跑通实时 `infal mcp` stdio + `infal clarify review/confirm` 协作退款与自主巡检机器人双模式对照（`run-demos.py` **7/7** 全通）。
 
 ## `v0.56.0`（V2.0 里程碑）核心升级
 
@@ -47,18 +56,18 @@
 
 ## 30 秒开箱实测（零依赖）
 
-1. 从 **[GitHub Releases](https://github.com/unfalltable/infal/releases)** 下载对应平台的 `v0.56.0` 单文件二进制：
-   - **Windows `x86_64`**：`infal-v0.56.0-windows-x86_64.exe`（附 `infal_embed-v0.56.0-windows-x86_64.dll`）
-   - **Linux `x86_64`**：`infal-v0.56.0-linux-x86_64`（附 `libinfal_embed-v0.56.0-linux-x86_64.so`）
-   - **Linux `ARM64` (`aarch64`)**：`infal-v0.56.0-linux-arm64`（附 `libinfal_embed-v0.56.0-linux-arm64.so`）
-2. 一键运行全部 **6 个可复现演示**：
+1. 从 **[GitHub Releases](https://github.com/unfalltable/infal/releases)** 下载对应平台的 `v0.57.0` 单文件二进制：
+   - **Windows `x86_64`**：`infal-v0.57.0-windows-x86_64.exe`（附 `infal_embed-v0.57.0-windows-x86_64.dll`）
+   - **Linux `x86_64`**：`infal-v0.57.0-linux-x86_64`（附 `libinfal_embed-v0.57.0-linux-x86_64.so`）
+   - **Linux `ARM64` (`aarch64`)**：`infal-v0.57.0-linux-arm64`（附 `libinfal_embed-v0.57.0-linux-arm64.so`）
+2. 一键运行全部 **7 个可复现演示**：
 
 ```bash
 infal --version
 python scripts/run-demos.py --infal /path/to/infal
 ```
 
-脚本会在你本机现场跑通 6 组对照实验（跨模块自然语言需求+DB/HTTP 校验、反弱测试变异门禁、5 层深目录跨文件补丁回滚、零参数 `infal.mcp.json` 与编译期 `TAINT_LEAK` 污点防火墙、项目级需求宪法冻结与 6 类漂移拦截，以及 `infal caps wrap-py` 一键包装现有 Python 库与防 SQL 注入实测）。
+脚本会在你本机现场跑通 7 组对照实验（跨模块自然语言需求+DB/HTTP 校验、反弱测试变异门禁、5 层深目录跨文件补丁回滚、零参数 `infal.mcp.json` 与编译期 `TAINT_LEAK` 污点防火墙、项目级需求宪法冻结与 6 类漂移拦截、`infal caps wrap-py` 一键包装现有 Python 库防 SQL 注入，以及 **V2.1 实时 MCP 协同消歧 + 静态 L0/L1/L2 风险防降级 + 人类确认/自主机器人双态门禁**）。
 
 ---
 

@@ -1,10 +1,10 @@
-# Infal (`v0.56.0` — V2.0 Milestone)
+# Infal (`v0.57.0` — V2.1 Collaborative Clarification & Dual-Mode Release)
 
 **English** | **[简体中文](README.zh-CN.md)**
 
-**Infal** is a statically verified, capability-sandboxed programming language built specifically for **AI-authored and autonomous software** — shipped as a **single ~13–15 MB zero-dependency executable** (plus embeddable C ABI shared library `infal_embed`) for **Windows `x86_64`, Linux `x86_64`, and Linux `ARM64`** (with 4-platform GitHub Actions CI including `macos-14` Apple Silicon; no Rust, LLVM, Python, or Node.js required at runtime).
+**Infal** is a statically verified, capability-sandboxed programming language built specifically for **AI-authored and autonomous software** — shipped as a **single ~13–15 MB zero-dependency executable** (plus embeddable C ABI shared library `infal_embed`) with **zero bundled local LLM required** (supports **Windows `x86_64`, Linux `x86_64`, and Linux `ARM64`**, plus 4-platform GitHub Actions CI including `macos-14` Apple Silicon; no Rust, LLVM, Python, or Node.js required at runtime).
 
-Starting with **`v0.50+`**, Infal's sole first-class syntax is **Multilingual Controlled Natural Language** (`en` `#fn`/`#let`, `zh` `#方法`/`#令`, `ja` `#関数`/`#定数`, `es` `#funcion`/`#sea`) saved directly in **`.infal`** files — readable in seconds by humans and quality-optimized for LLMs (`infal primer --core --lang en|zh|ja|es`) — backed by a **deterministic `#req` verifier**, **Project Goal Constitution + 6-class Anti-Drift Auditor (`infal goal`)**, **sandboxed pure-Rust WebAssembly plugins (`wasm.call`, `47.8 µs/call`)**, **1-command Python/Node ecosystem wrapping (`infal caps wrap-py`/`wrap-node`) + reverse host embedding (`infal_embed` C/Python/Node SDKs)**, **pooled PostgreSQL / MySQL / Redis drivers**, **native RFC 6455 WebSocket server (`/ws/<fn>`)**, **columnar record-list Cranelift JIT (`orders_8k` `0.517 ms`) + pre-parse SHA-256 bytecode disk cache**, **VS Code extension + LSP + cross-module `infal pkg` SHA-256 lock**, and **22 built-in MCP tools**.
+Starting with **`v0.50+`**, Infal's sole first-class syntax is **Multilingual Controlled Natural Language** (`en` `#fn`/`#let`, `zh` `#方法`/`#令`, `ja` `#関数`/`#定数`, `es` `#funcion`/`#sea`) saved directly in **`.infal`** files — readable in seconds by humans and quality-optimized for LLMs (`infal primer --core --lang en|zh|ja|es`) — backed by a **deterministic `#req` verifier**, **Project Goal Constitution + 6-class Anti-Drift Auditor (`infal goal`)**, **V2.1 Static `L0`/`L1`/`L2` Risk Floor + Host-LLM Collaborative Clarification Ledger + `AUTONOMOUS`/`SUPERVISED` Dual-Mode Gate (`infal clarify`)**, **sandboxed pure-Rust WebAssembly plugins (`wasm.call`, `47.8 µs/call`)**, **1-command Python/Node ecosystem wrapping (`infal caps wrap-py`/`wrap-node`) + reverse host embedding (`infal_embed` C/Python/Node SDKs)**, **pooled PostgreSQL / MySQL / Redis drivers**, **native RFC 6455 WebSocket server (`/ws/<fn>`)**, **columnar record-list Cranelift JIT (`orders_8k` `0.517 ms`) + pre-parse SHA-256 bytecode disk cache**, **VS Code extension + LSP + cross-module `infal pkg` SHA-256 lock**, and **25 built-in MCP tools**.
 
 ---
 
@@ -22,7 +22,16 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
 
 ---
 
-## What's New in `v0.56.0` (V2.0 Milestone)
+## What's New in `v0.57.0` (V2.1 — Collaborative Clarification & Dual-Mode Gate)
+
+- **Static Objective `L0` / `L1` / `L2` Risk Floor (`effects.rs`)**: Compiler transitively analyzes the call graph to classify every function into `L0` (pure/read-only), `L1` (reversible local state), or `L2` (irreversible/SQL/network/FFI/Wasm/hardware writes, sensitive sinks, locked `#req`, or 4-language `critical` / `关键规则` qualifier). Host LLMs may escalate risk upward, but any downgrade attempt is hard-rejected (`RISK_DOWNGRADE_REJECTED`).
+- **Host-LLM Collaborative Assumption Ledger (`infal.assumptions.v2`) with Zero Bundled Local LLM**: Added **3 draft-only MCP tools** (`infal_clarify_scan`, `infal_clarify_propose`, `infal_clarify_status` — expanding the built-in MCP server to **25 tools**) plus pure-AST static clue scanning (unexplained boundary thresholds on L2/exported functions & multi-write functions lacking tx/idempotency). Draft vs. confirmation authority is strictly isolated: MCP tools hard-reject `HUMAN_CONFIRMED` / `decidedBy="HUMAN"` (`PERMISSION_DENIED`); only human-side CLI (`infal clarify confirm [--option ...] [--sign-key ...]`) can confirm or override with optional Ed25519 signing and live offline VM `exampleCases` verification.
+- **`AUTONOMOUS` vs. `SUPERVISED` Dual-Mode Gate (`infal.mod.json` / `--mode`)**:
+  - **`SUPERVISED` (default)**: Surfaces ONLY unconfirmed `L2` items at the top of `infal review` / `infal goal status`, collapses `L1` defaults, and keeps `L0` silent; editing a confirmed function body invalidates its hash (`STALE_L2_ASSUMPTION`) and human overrides trigger rework (`ASSUMPTION_OVERRIDDEN` + `ASSUMPTION_EXAMPLE_MISMATCH`).
+  - **`AUTONOMOUS` (robots & unattended agents)**: Runs in-policy `L0`/`L1`/`L2` (`BRAIN_AUTO`) with **zero human stalls**, while continuing to hard-block any `#policy` / capability / taint breach (`mode` in `.lock.json` is never trusted for privilege escalation).
+- **New Runnable Public Showcase**: Added **Demo 7 (`examples/07-v21-collaborative-clarification/`)** exercising live `infal mcp` stdio JSON-RPC + CLI `infal clarify review/confirm` across both supervised refund delivery and autonomous greenhouse patrol robot modes (`run-demos.py` **7/7** passing).
+
+## Earlier Milestone: `v0.56.0` (V2.0)
 
 - **In-Process Sandboxed WebAssembly Plugins (`infal-cap-wasm`, pure-Rust `wasmi`)**: `#policy: allow_wasm` / `#底线：允许组件`, SHA-256 `infal.wasm.json`, fuel + linear memory limits, scalar & JSON ABI, and mandatory `[UNTRUSTED]` taint floor (`47.8 µs/call` verified on bare Linux `x86_64`, Windows `x86_64`, and Linux `ARM64`).
 - **Smooth Polyglot Bridge & Reverse Host Embedding**: `infal caps wrap-py` / `wrap-node` / `add` 1-command wrapping into `infal.mcp.json` (new **Demo 6: `examples/06-polyglot-eco-bridge/`**), plus **`infal_embed` C ABI shared library** (`.dll`/`.so`) with zero-dependency C / Python (`ctypes`) / Node bindings enforcing `#policy` and PII firewalls in-process.
@@ -47,24 +56,25 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
 
 ## 30-Second Quickstart (Zero Toolchain Dependencies)
 
-1. Download the single binary for your platform from **[GitHub Releases](https://github.com/unfalltable/infal/releases)** (`v0.56.0`):
-   - **Windows `x86_64`**: `infal-v0.56.0-windows-x86_64.exe` (+ `infal_embed-v0.56.0-windows-x86_64.dll`)
-   - **Linux `x86_64`**: `infal-v0.56.0-linux-x86_64` (+ `libinfal_embed-v0.56.0-linux-x86_64.so`)
-   - **Linux `ARM64` (`aarch64`)**: `infal-v0.56.0-linux-arm64` (+ `libinfal_embed-v0.56.0-linux-arm64.so`)
-2. Verify the binary and run all **6 live showcase demos**:
+1. Download the single binary for your platform from **[GitHub Releases](https://github.com/unfalltable/infal/releases)** (`v0.57.0`):
+   - **Windows `x86_64`**: `infal-v0.57.0-windows-x86_64.exe` (+ `infal_embed-v0.57.0-windows-x86_64.dll`)
+   - **Linux `x86_64`**: `infal-v0.57.0-linux-x86_64` (+ `libinfal_embed-v0.57.0-linux-x86_64.so`)
+   - **Linux `ARM64` (`aarch64`)**: `infal-v0.57.0-linux-arm64` (+ `libinfal_embed-v0.57.0-linux-arm64.so`)
+2. Verify the binary and run all **7 live showcase demos**:
 
 ```bash
 infal --version
 python scripts/run-demos.py --infal /path/to/infal
 ```
 
-You will see six live demonstrations execute end-to-end on your machine:
+You will see seven live demonstrations execute end-to-end on your machine:
 1. **`examples/01-nl-requirement-guard`** — One-line `#req` / `#需求` declarations (includes runnable English `main_en.infal` and Chinese `main.infal`) verify a 3-parameter cross-module formula and DB/HTTP call order/count rules; on `main_buggy.infal`, `infal check --no-ai` catches **both** the cross-module math counterexample and the forbidden duplicate `net.post` call in one pass.
 2. **`examples/02-anti-weak-test`** — A buggy `.infal` billing function whose own unit test passes `100%`, yet `infal progress` & `infal review` catch the weak test and block delivery (`BLOCKED`, `80%`, `WEAK`).
 3. **`examples/03-deep-patch-guard`** — A patch against a shared library that passes shallow checks but breaks an importer nested 5 levels deep (`web/src/views/time/form/app.infal`); `infal verify-patch --apply` catches the deep regression and leaves disk unchanged.
 4. **`examples/04-mcp-taint-firewall`** — Zero-flag discovery and invocation of an external stdio MCP server via workspace `infal.mcp.json` (`mcpServers` format), followed by Infal's compile-time taint firewall (`TAINT_LEAK`) blocking unsanitized `[UNTRUSTED]` MCP output before `db.exec(...)` can even compile!
 5. **`examples/05-goal-drift-and-progress`** — Locks a human-approved `infal.goals.json` constitution, reports exact discrete progress (`1/3`, `INCOMPLETE`), blocks 5 classes of AI requirement/scope drift (`DRIFT_BLOCKED`), and executes live VM showcase calls to emit a Human Outcome Showcase card + hard stop gate (`COMPLETE_READY_TO_STOP`, `3/3`).
 6. **`examples/06-polyglot-eco-bridge`** — Wraps an existing Python library in 1 command (`infal caps wrap-py pricing_lib.py --name pricing`), calls it with zero flags from `.infal` (`PY_SHIPPING_CENTS:2100`), and blocks unsanitized `[UNTRUSTED]` Python output from entering `db.exec(...)` at compile time (`TAINT_LEAK`).
+7. **`examples/07-v21-collaborative-clarification`** — Runs live MCP stdio (`infal_clarify_scan` / `infal_clarify_propose` / `infal_clarify_status`) + CLI `infal clarify review/confirm`: enforces static `L0`/`L1`/`L2` risk tiers, blocks risk downgrades (`RISK_DOWNGRADE_REJECTED`) and forged approvals (`PERMISSION_DENIED`), surfaces only L2 items in `SUPERVISED` mode, and runs in-policy `L2` `BRAIN_AUTO` with zero stalls in `AUTONOMOUS` robot mode.
 
 ---
 

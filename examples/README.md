@@ -1,6 +1,6 @@
-# Infal 30-Second Runnable Showcase Demos (`v0.56.0`)
+# Infal 30-Second Runnable Showcase Demos (`v0.57.0`)
 
-Run all six live demos in isolated temporary directories (without modifying this repository):
+Run all seven live demos in isolated temporary directories (without modifying this repository):
 
 ```bash
 python scripts/run-demos.py --infal /path/to/infal
@@ -14,3 +14,4 @@ python scripts/run-demos.py --infal /path/to/infal
 | [`04-mcp-taint-firewall`](04-mcp-taint-firewall/) | Auto-discovers a live stdio MCP server via zero-flag workspace `infal.mcp.json` (`mcpServers` format), invokes real MCP tools in `.infal` (both map & positional args), and blocks unsanitized `[UNTRUSTED]` MCP output before `db.exec(...)` can even compile (`TAINT_LEAK`) as well as at runtime (`PLUGIN_TAINT_BLOCK`). |
 | [`05-goal-drift-and-progress`](05-goal-drift-and-progress/) | Locks a human-approved Goal Constitution (`infal.goals.json` + Ed25519/SHA-256 `infal.goals.lock.json`), reports exact discrete per-goal progress (`1/3`, `INCOMPLETE`), blocks 5 classes of AI requirement/scope drift in one pass (`DRIFT_BLOCKED`), and executes live showcase calls to emit a Human Outcome Showcase card + hard stop gate (`COMPLETE_READY_TO_STOP`, `3/3`). |
 | [`06-polyglot-eco-bridge`](06-polyglot-eco-bridge/) | Wraps an existing Python library in 1 command (`infal caps wrap-py pricing_lib.py --name pricing`), calls it with zero flags from Controlled Natural Language (`PY_SHIPPING_CENTS:2100`), and blocks unsanitized `[UNTRUSTED]` Python output from entering `db.exec(...)` at compile time (`TAINT_LEAK`). |
+| [`07-v21-collaborative-clarification`](07-v21-collaborative-clarification/) | Runs the live MCP stdio server (`infal_clarify_scan` / `infal_clarify_propose` / `infal_clarify_status`) + CLI `infal clarify review/confirm`: enforces static `L0`/`L1`/`L2` risk tiers, rejects AI risk downgrades (`RISK_DOWNGRADE_REJECTED`) and forged confirmations (`PERMISSION_DENIED`), surfaces only L2 items in `SUPERVISED` mode, and runs in-policy `L2` `BRAIN_AUTO` with zero stalls in `AUTONOMOUS` robot mode. |
