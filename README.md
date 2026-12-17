@@ -96,7 +96,7 @@ Full reproducible scripts and raw JSON logs are published in **[`benchmarks/v057
 | **Pillar 2: `W2_JOBS_32K`** *(32k multi-slice, `Int64MultiSlice` JIT, median)* | **0.354 ms** (`13.0×` vs Py, **`1.05×` vs V8**) | 4.606 ms | 0.371 ms | 0.175 ms | 0.031 ms |
 | **Pillar 2: `W3_ORDERS_8K`** *(8k `List<Map>`, columnar JIT, median)* | **0.286 ms** (`5.0×` vs Py) | 1.430 ms | 0.028 ms | 0.011 ms | 0.010 ms |
 | **Pillar 2: `W4_PATROL_DP_9`** *(9-target subset DP, `Int64MultiSlice` + `JitListArena`)* | **0.744 ms** (**`4.83×` vs Py**, `11.3×` vs `v0.57.0`) | 3.594 ms | 0.379 ms | 0.238 ms | 0.035 ms |
-| **Pillar 3: Live `deepseek-chat` Blind Run** *(3 single-file + 1 3-module project)* | **3/3 pass · 19 assumptions surfaced · 2/2 `SUPERVISED` blocked · 0 `AUTONOMOUS` stalls · 5 cross-module counterexamples caught on `T4`** | 4/4 green · **0** surfaced · **0/3** risky blocks | — | — | — |
+| **Pillar 3: Live Multi-Model Blind Runs** *(`deepseek-chat` API + `GPT 6.3 Astra` Codex Agent)* | **6/6 single-file pass (`47` assumptions surfaced · `4/4` `SUPERVISED` blocked · `0` `AUTONOMOUS` stalls) · 5 cross-module counterexamples on `T4`** | 7/7 green · **0** surfaced · **0/5** risky blocks | — | — | — |
 
 ### Multi-Model Evolution Harness (`InfalBench v2.0`)
 

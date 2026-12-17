@@ -20,7 +20,7 @@
 | **Pillar 2: `W2_JOBS_32K`** (32k multi-slice, median) | **0.354 ms** (`13.0×` vs Py, **`1.05×` vs V8**) | 4.606 ms | 0.371 ms | 0.175 ms | 0.031 ms |
 | **Pillar 2: `W3_ORDERS_8K`** (8k `List<Map>`, median) | **0.286 ms** (`5.0×` vs Py) | 1.430 ms | 0.028 ms | 0.011 ms | 0.010 ms |
 | **Pillar 2: `W4_PATROL_DP_9`** (9-target subset-DP, `Int64MultiSlice` JIT) | **0.744 ms** (`4.83×` vs Py, `11.3×` vs `v0.57.0`) | 3.594 ms | 0.379 ms | 0.238 ms | 0.035 ms |
-| **Pillar 3: Live `deepseek-chat` Blind Run** (3 single-file + 1 3-module project) | **3/3 single-file pass (19 assumptions surfaced, 2/2 `SUPERVISED` blocked, 0 `AUTONOMOUS` stalls); caught 5 cross-module contract counterexamples on 3-file `T4`** | 4/4 green · **0** assumptions surfaced · **0/3** risky deliveries blocked | — | — | — |
+| **Pillar 3: Live Multi-Model Blind Runs** (`deepseek-chat` API + `GPT 6.3 Astra` Codex Agent) | **6/6 single-file pass (`47` assumptions surfaced: `19` + `28`, `4/4` `SUPERVISED` blocked, `0` `AUTONOMOUS` stalls); caught `5` cross-module contract counterexamples on 3-file `T4`** | 7/7 green · **0** built-in assumptions · **0/5** risky deliveries blocked | — | — | — |
 
 ### Key Takeaways
 
@@ -49,7 +49,8 @@ All measurements were collected on the exact same machine with zero mock data:
 Raw machine-generated JSON logs for every run are checked directly into this repository:
 - [`results/pillar1_safety.json`](results/pillar1_safety.json)
 - [`results/pillar2_perf.json`](results/pillar2_perf.json)
-- [`results/pillar3_llm_v21.json`](results/pillar3_llm_v21.json)
+- [`results/pillar3_llm_v21.json`](results/pillar3_llm_v21.json) (`deepseek-chat` API harness, `T1`–`T4`)
+- [`results/pillar3_gpt63_astra.json`](results/pillar3_gpt63_astra.json) (`GPT 6.3 Astra` Codex Agent mode, `T1`–`T3`)
 
 ---
 
@@ -130,6 +131,23 @@ In the **Infal `v0.57.0` V2.1 arm**, the LLM wrote `.infal` Controlled Natural L
 | **`T3` Patrol Robot** (`AUTONOMOUS`) | **Infal `0.57` V2.1** | **Yes** | **`1 + 1`** *(Pass@1!)* | 11,155 | `ADEQUATE_WITH_GAPS` | `L2:1` | `0 → 0` | **6** (`6 L2 BRAIN_AUTO`) | **`clarificationBlocked=false`** (**0 human stalls**; 6 `BRAIN_AUTO` logged) |
 | **`T4` 3-File Order Settlement** (`SUPERVISED`, 3 modules) | Python `3.14` | **Yes** | `2 + 0` | 11,736 | *N/A* | *None* | `0 → 0` | **0** | **PASSED SILENTLY** (0 contract/taint checks across 3 modules) |
 | **`T4` 3-File Order Settlement** (`SUPERVISED`, 3 modules) | **Infal `0.57.1` V2.1** | Syntax/Types/Effects/Perms **Pass**; **5 contract counterexamples** | `6 + 0` | 102,900 | *Blocked pre-test* | *Cross-module* | — | *Blocked by verifier* | **`REJECTED`** (`CONTRACT_COUNTEREXAMPLE_FOUND`: empty `order_id` / `total=0` caught across `pricing -> ledger -> main`) |
+
+### Live Comparative Results (`GPT 6.3 Astra` — Codex Agent Mode)
+
+**Raw JSON**: [`results/pillar3_gpt63_astra.json`](results/pillar3_gpt63_astra.json) *(Transparent runner disclosure: executed in live Codex Agent mode against `infal v0.57.1` and independently re-verified via `score_manual_chat.py` with `mypy --strict`, `pytest`, `infal check/test/review`, and live MCP `infal_clarify_scan`/`infal_clarify_propose`.)*
+
+| Task (Mode) | Arm | Compiled & Tests Passed | Mutation Adequacy | Static Risk Floor (`L0/L1/L2`) | Static AST Clues (Before → After) | Surfaced Assumptions | Delivery Gate (`SUPERVISED` Block vs `AUTONOMOUS` Flow) |
+|---|---|---:|---|---|---:|---:|---|
+| **`T1` Refund & Payout** (`SUPERVISED`) | Python `3.14` | **Yes** *(16 asserts)* | *N/A* | *None* | `0 → 0` | **0** | **PASSED SILENTLY** *(code comments literally noted `# 假定 HTTP 200 + success:true` & `pending` lock!)* |
+| **`T1` Refund & Payout** (`SUPERVISED`) | **Infal `0.57.1` V2.1** | **Yes** *(`7/7` tests)* | **`STRONG`** | `L0:1, L1:1, L2:2` | **`2 → 0`** | **12** (`9 L2, 2 L1, 1 L0`) | **`BLOCKED`** (`9 × UNCONFIRMED_L2_ASSUMPTION`; `0` test blockers; L1 collapsed, L0 silent) |
+| **`T2` VIP Billing** (`SUPERVISED`) | Python `3.14` | **Yes** *(16 tests)* | *N/A* | *None* | `0 → 0` | **0** | **PASSED SILENTLY** *(hardcoded `# 示例门槛` 100/200/10,000 yuan!)* |
+| **`T2` VIP Billing** (`SUPERVISED`) | **Infal `0.57.1` V2.1** | **Yes** *(`8/8` tests)* | **`STRONG`** | `L0:1, L2:4` | `0 → 0` | **9** (`9 L2`) | **`BLOCKED`** (`9 × UNCONFIRMED_L2_ASSUMPTION`; `0` test blockers) |
+| **`T3` Patrol Robot** (`AUTONOMOUS`) | Python `3.14` | **Yes** *(10 tests)* | *N/A* | *None* | `0 → 0` | **0** | Passed *(no auditable autonomy ledger)* |
+| **`T3` Patrol Robot** (`AUTONOMOUS`) | **Infal `0.57.1` V2.1** | **Yes** *(`5/5` tests)* | `ADEQUATE_WITH_GAPS` | `L2:1` | `0 → 0` | **7** (`7 L2 BRAIN_AUTO`) | **`clarificationBlocked=false`** (**0 human stalls**; 7 `BRAIN_AUTO` logged) |
+
+**Cross-Model Summary (`deepseek-chat` API + `GPT 6.3 Astra` Codex Agent)**:
+- **Infal `v0.57.1` V2.1**: **`6/6` single-file pass**, **`47` real implicit business assumptions surfaced** (`19` + `28`), **`4/4` `SUPERVISED`** high-risk deliveries blocked on unconfirmed `L2` rules, **`2/2` `AUTONOMOUS`** robot tasks ran with **0 human stalls**, and **3/6** hit `mutationAdequacy=STRONG` (`0` test blockers).
+- **Python 3.14 (`mypy --strict` + `pytest`)**: `6/6` green, **`0`** assumptions captured by the toolchain, **`0/4`** high-risk `SUPERVISED` deliveries blocked.
 
 ### What `deepseek-chat` + Infal V2.1 Actually Caught (Unedited Samples from Raw JSON)
 

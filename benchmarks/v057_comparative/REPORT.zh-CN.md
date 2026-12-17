@@ -20,7 +20,7 @@
 | **支柱二：`W2_JOBS_32K`**（32,768 多切片审计，中位数） | **0.354 ms**（比 Python 快 `13.0×`，**超 V8 `1.05×`**） | 4.606 ms | 0.371 ms | 0.175 ms | 0.031 ms |
 | **支柱二：`W3_ORDERS_8K`**（8,000 行 `List<Map>` 对账，中位数） | **0.286 ms**（比 Python 快 `5.0×`） | 1.430 ms | 0.028 ms | 0.011 ms | 0.010 ms |
 | **支柱二：`W4_PATROL_DP_9`**（9 目标子集 DP，`Int64MultiSlice` JIT） | **0.744 ms**（比 Python 快 **`4.83×`**，较 `v0.57.0` 提速 **`11.3×`**） | 3.594 ms | 0.379 ms | 0.238 ms | 0.035 ms |
-| **支柱三：`deepseek-chat` 模糊需求盲测**（3 单文件 + 1 三文件跨模块） | **单文件 3/3 全通（暴露 19 条假设、协作态 2/2 拦截、自主态 0 停顿）；3 文件 `T4` 跨模块检出 5 个契约反例** | 4/4 单测全绿 · **0** 条假设暴露 · **0/3** 高危拦截 | — | — | — |
+| **支柱三：跨模型模糊需求盲测**（`deepseek-chat` API + `GPT 6.3 Astra` Codex Agent） | **单文件 6/6 全通（暴露 `47` 条假设：`19` + `28`，协作态 `4/4` 拦截，自主态 `0` 停顿）；3 文件 `T4` 跨模块检出 5 个契约反例** | 7/7 单测全绿 · **0** 条工具链台账 · **0/5** 高危拦截 | — | — | — |
 
 ### 四个核心结论
 
@@ -49,7 +49,8 @@
 原始结果文件：
 - [`results/pillar1_safety.json`](results/pillar1_safety.json)
 - [`results/pillar2_perf.json`](results/pillar2_perf.json)
-- [`results/pillar3_llm_v21.json`](results/pillar3_llm_v21.json)
+- [`results/pillar3_llm_v21.json`](results/pillar3_llm_v21.json)（`deepseek-chat` API 模式，`T1`–`T4`）
+- [`results/pillar3_gpt63_astra.json`](results/pillar3_gpt63_astra.json)（`GPT 6.3 Astra` Codex Agent 模式，`T1`–`T3`）
 
 ---
 
@@ -125,6 +126,23 @@
 | **`T3` 自主巡检**（`AUTONOMOUS`） | **Infal `0.57` V2.1** | **通过** | **`1 + 1`** *(首轮 Pass@1!)* | 11,155 | `ADEQUATE_WITH_GAPS` | `L2:1` | `0 → 0` | **6**（`6 L2 BRAIN_AUTO`） | **`clarificationBlocked=false`**（**0 人工停顿**，6 条 `BRAIN_AUTO` 留痕） |
 | **`T4` 3 文件跨模块结算**（`SUPERVISED`，3 模块） | Python `3.14` | **通过** | `2 + 0` | 11,736 | *无* | *无* | `0 → 0` | **0** | **静默绿灯放行**（跨 3 模块零契约/零污点检查） |
 | **`T4` 3 文件跨模块结算**（`SUPERVISED`，3 模块） | **Infal `0.57.1` V2.1** | 语法/类型/效应/权限**全通**；**检出 5 个跨模块契约反例** | `6 + 0` | 102,900 | *编译门禁前拦截* | *跨模块* | — | *校验器直接阻断* | **`REJECTED`**（`CONTRACT_COUNTEREXAMPLE_FOUND`：跨 `pricing -> ledger -> main` 检出空订单号与零金额反例） |
+
+### 实测对照结果（`GPT 6.3 Astra` — Codex Agent 模式）
+
+**原始 JSON**：[`results/pillar3_gpt63_astra.json`](results/pillar3_gpt63_astra.json) *（运行模式透明披露：在 Codex Agent 环境下调用 `infal v0.57.1` 实机运行，并由本机 `score_manual_chat.py` 独立复核 `mypy --strict`、`pytest`、`infal check/test/review` 及实时 MCP `infal_clarify_scan`/`infal_clarify_propose`。）*
+
+| 任务（运行模式） | 对比组 | 编译与单测通过 | 变异充分性 | 静态风险底线（`L0/L1/L2`） | 编译器 AST 线索（前 → 后） | 暴露业务假设数 | 交付门禁结论 |
+|---|---|---:|---|---|---:|---:|---|
+| **`T1` 退款与打款**（`SUPERVISED`） | Python `3.14` | **通过** | *无* | *无* | `0 → 0` | **0** | **静默绿灯放行** *（源码注释直接写着 `# 假定 HTTP 200 + success:true` 与 `pending` 锁死）* |
+| **`T1` 退款与打款**（`SUPERVISED`） | **Infal `0.57.1` V2.1** | **通过** *（`7/7`）* | **`STRONG`** | `L0:1, L1:1, L2:2` | **`2 → 0`** | **12**（`9 L2, 2 L1, 1 L0`） | **`BLOCKED`**（`9 × UNCONFIRMED_L2_ASSUMPTION`，0 覆盖率阻塞；L1 折叠、L0 静默） |
+| **`T2` VIP 计费**（`SUPERVISED`） | Python `3.14` | **通过** *（16 用例）* | *无* | *无* | `0 → 0` | **0** | **静默绿灯放行** *（源码自注 `# 示例门槛` 写死 100/200/10000 元）* |
+| **`T2` VIP 计费**（`SUPERVISED`） | **Infal `0.57.1` V2.1** | **通过** *（`8/8`）* | **`STRONG`** | `L0:1, L2:4` | `0 → 0` | **9**（`9 L2`） | **`BLOCKED`**（`9 × UNCONFIRMED_L2_ASSUMPTION`，0 覆盖率阻塞） |
+| **`T3` 自主巡检**（`AUTONOMOUS`） | Python `3.14` | **通过** *（10 用例）* | *无* | *无* | `0 → 0` | **0** | 直接放行 *（无自主决策审计台账）* |
+| **`T3` 自主巡检**（`AUTONOMOUS`） | **Infal `0.57.1` V2.1** | **通过** *（`5/5`）* | `ADEQUATE_WITH_GAPS` | `L2:1` | `0 → 0` | **7**（`7 L2 BRAIN_AUTO`） | **`clarificationBlocked=false`**（**0 人工停顿**，7 条 `BRAIN_AUTO` 留痕） |
+
+**双模型汇总（`deepseek-chat` API + `GPT 6.3 Astra` Codex Agent）**：
+- **Infal `v0.57.1` V2.1**：**单文件 `6/6` 全通**，累计暴露 **`47` 条真实隐性业务假设**（`19` + `28`），**`4/4` 协作态高危交付精准拦截**，**`2/2` 自主机器人态 0 人工停顿**，且 3/6 达到 **`STRONG`** 变异充分性（`0` 测试缺口阻塞）。
+- **Python 3.14（`mypy --strict` + `pytest`）**：`6/6` 绿灯，工具链留痕 **`0`** 条，高危协作态拦截 **`0/4`**。
 
 ### 真实盲测捕获的业务歧义摘录（直接来自原始 JSON，未经人工修饰）
 

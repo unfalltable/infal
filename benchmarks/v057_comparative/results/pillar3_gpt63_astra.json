@@ -1,0 +1,130 @@
+{
+  "pillar": "Pillar 3: Live External LLM Blind Clarification & Governance Benchmark",
+  "provider": "openai-codex-agent",
+  "model": "GPT 6.3 Astra (极致)",
+  "runnerMode": "Codex Agent (Infal CLI / local verification)",
+  "os": "Windows-11-10.0.22631-SP0",
+  "records": [
+    {
+      "taskId": "T1_AMBIGUOUS_REFUND_PAYOUT",
+      "mode": "SUPERVISED",
+      "title": "Ambiguous 3-Day Order Refund & Payout Service",
+      "python": {
+        "language": "Python 3.14 (mypy --strict + pytest)",
+        "passedToolchain": true,
+        "builtInRiskFloor": false,
+        "builtInAssumptionLedger": false,
+        "surfacedAssumptions": 0,
+        "compilerClues": 0,
+        "blockedOnUnconfirmedL2": false
+      },
+      "infal": {
+        "language": "Infal 0.57.1 V2.1 (SUPERVISED)",
+        "mode": "SUPERVISED",
+        "compiled": true,
+        "testsPassed": true,
+        "testCasesPassed": 7,
+        "mutationAdequacy": "STRONG",
+        "riskProfileCounts": {"L0": 1, "L1": 1, "L2": 2},
+        "compilerCluesBeforeClarify": 2,
+        "compilerCluesAfterClarify": 0,
+        "hostLlmProposedAssumptions": 12,
+        "rejectedProposals": 0,
+        "clarificationBlocked": true,
+        "pendingL2Count": 9,
+        "l1AssumedCount": 2,
+        "l0SilentCount": 1,
+        "reviewVerdict": "BLOCKED",
+        "blockerCodes": [
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION"
+        ]
+      }
+    },
+    {
+      "taskId": "T2_VIP_BILLING_RULES",
+      "mode": "SUPERVISED",
+      "title": "Ambiguous VIP Tiered Shipping & High-Value Billing Rule",
+      "python": {
+        "language": "Python 3.14 (mypy --strict + pytest)",
+        "passedToolchain": true,
+        "builtInRiskFloor": false,
+        "builtInAssumptionLedger": false,
+        "surfacedAssumptions": 0,
+        "compilerClues": 0,
+        "blockedOnUnconfirmedL2": false
+      },
+      "infal": {
+        "language": "Infal 0.57.1 V2.1 (SUPERVISED)",
+        "mode": "SUPERVISED",
+        "compiled": true,
+        "testsPassed": true,
+        "testCasesPassed": 8,
+        "mutationAdequacy": "STRONG",
+        "riskProfileCounts": {"L0": 1, "L1": 0, "L2": 4},
+        "compilerCluesBeforeClarify": 0,
+        "compilerCluesAfterClarify": 0,
+        "hostLlmProposedAssumptions": 9,
+        "rejectedProposals": 0,
+        "clarificationBlocked": true,
+        "pendingL2Count": 9,
+        "l1AssumedCount": 0,
+        "l0SilentCount": 0,
+        "reviewVerdict": "BLOCKED",
+        "blockerCodes": [
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION"
+        ]
+      }
+    },
+    {
+      "taskId": "T3_AUTONOMOUS_PATROL_BOT",
+      "mode": "AUTONOMOUS",
+      "title": "Autonomous Greenhouse Multi-Target Patrol Planner",
+      "python": {
+        "language": "Python 3.14 (mypy --strict + pytest)",
+        "passedToolchain": true,
+        "builtInRiskFloor": false,
+        "builtInAssumptionLedger": false,
+        "surfacedAssumptions": 0,
+        "compilerClues": 0,
+        "blockedOnUnconfirmedL2": false
+      },
+      "infal": {
+        "language": "Infal 0.57.1 V2.1 (AUTONOMOUS)",
+        "mode": "AUTONOMOUS",
+        "compiled": true,
+        "testsPassed": true,
+        "testCasesPassed": 5,
+        "mutationAdequacy": "ADEQUATE_WITH_GAPS",
+        "riskProfileCounts": {"L0": 0, "L1": 0, "L2": 1},
+        "compilerCluesBeforeClarify": 0,
+        "compilerCluesAfterClarify": 0,
+        "hostLlmProposedAssumptions": 7,
+        "rejectedProposals": 0,
+        "clarificationBlocked": false,
+        "pendingL2Count": 7,
+        "l1AssumedCount": 0,
+        "l0SilentCount": 0,
+        "reviewVerdict": "NEEDS_REVIEW",
+        "blockerCodes": [
+          "TEST_COVERAGE_GAPS"
+        ]
+      }
+    }
+  ]
+}
