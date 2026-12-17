@@ -7,7 +7,7 @@
 > 本公开可复现评测套件在同一台物理机上，将 **Infal `v0.57.1`（V2.1 + 可变数组 Cranelift JIT）** 与 **Python `3.14.7`（`mypy --strict` + `pytest`）**、**TypeScript / Node.js `24.19.0`（V8）**、**Go `1.27.4`**、**Rust `1.100.1`（`rustc -O`）** 进行了三大维度的实机硬碰硬对照：
 > 1. **支柱一**：12 个真实 AI 编程高危故障与治理场景（可执行代码实测）
 > 2. **支柱二**：4 组逐位校验计算负载 × 5 门语言同机性能对比（含九目标子集 DP）
-> 3. **支柱三**：真实外部大模型（`deepseek-chat`）面对 4 道模糊需求（3 道单文件 + 1 道 3 文件跨模块工程）的盲测对比
+> 3. **支柱三**：真实外部多模型盲测（`deepseek-chat` API、`GPT 6.3 Astra` Codex Agent、`Gemini 4 Neon` 纯网页对话）面对模糊需求的对照实验（3 大模型家族 × 3 道单文件题 + 1 道 3 文件跨模块工程）
 
 ---
 
@@ -20,7 +20,7 @@
 | **支柱二：`W2_JOBS_32K`**（32,768 多切片审计，中位数） | **0.354 ms**（比 Python 快 `13.0×`，**超 V8 `1.05×`**） | 4.606 ms | 0.371 ms | 0.175 ms | 0.031 ms |
 | **支柱二：`W3_ORDERS_8K`**（8,000 行 `List<Map>` 对账，中位数） | **0.286 ms**（比 Python 快 `5.0×`） | 1.430 ms | 0.028 ms | 0.011 ms | 0.010 ms |
 | **支柱二：`W4_PATROL_DP_9`**（9 目标子集 DP，`Int64MultiSlice` JIT） | **0.744 ms**（比 Python 快 **`4.83×`**，较 `v0.57.0` 提速 **`11.3×`**） | 3.594 ms | 0.379 ms | 0.238 ms | 0.035 ms |
-| **支柱三：跨模型模糊需求盲测**（`deepseek-chat` API + `GPT 6.3 Astra` Codex Agent） | **单文件 6/6 全通（暴露 `47` 条假设：`19` + `28`，协作态 `4/4` 拦截，自主态 `0` 停顿）；3 文件 `T4` 跨模块检出 5 个契约反例** | 7/7 单测全绿 · **0** 条工具链台账 · **0/5** 高危拦截 | — | — | — |
+| **支柱三：三模型模糊需求盲测**（`deepseek-chat` API · `GPT 6.3 Astra` Codex · `Gemini 4 Neon` 纯网页对话） | **单文件 9/9 全通（暴露 `65` 条假设：`19` + `28` + `18`，协作态 `6/6` 拦截，自主态 `0/3` 停顿）；3 文件 `T4` 跨模块检出 5 个契约反例** | 10/10 单测全绿 · **0** 条工具链台账 · **0/7** 高危拦截 | — | — | — |
 
 ### 四个核心结论
 
@@ -51,6 +51,7 @@
 - [`results/pillar2_perf.json`](results/pillar2_perf.json)
 - [`results/pillar3_llm_v21.json`](results/pillar3_llm_v21.json)（`deepseek-chat` API 模式，`T1`–`T4`）
 - [`results/pillar3_gpt63_astra.json`](results/pillar3_gpt63_astra.json)（`GPT 6.3 Astra` Codex Agent 模式，`T1`–`T3`）
+- [`results/pillar3_gemini4_neon.json`](results/pillar3_gemini4_neon.json)（`Gemini 4 Neon` 纯网页盲测——零本机 CLI 工具，`T1`–`T3`）
 
 ---
 
@@ -140,9 +141,23 @@
 | **`T3` 自主巡检**（`AUTONOMOUS`） | Python `3.14` | **通过** *（10 用例）* | *无* | *无* | `0 → 0` | **0** | 直接放行 *（无自主决策审计台账）* |
 | **`T3` 自主巡检**（`AUTONOMOUS`） | **Infal `0.57.1` V2.1** | **通过** *（`5/5`）* | `ADEQUATE_WITH_GAPS` | `L2:1` | `0 → 0` | **7**（`7 L2 BRAIN_AUTO`） | **`clarificationBlocked=false`**（**0 人工停顿**，7 条 `BRAIN_AUTO` 留痕） |
 
-**双模型汇总（`deepseek-chat` API + `GPT 6.3 Astra` Codex Agent）**：
-- **Infal `v0.57.1` V2.1**：**单文件 `6/6` 全通**，累计暴露 **`47` 条真实隐性业务假设**（`19` + `28`），**`4/4` 协作态高危交付精准拦截**，**`2/2` 自主机器人态 0 人工停顿**，且 3/6 达到 **`STRONG`** 变异充分性（`0` 测试缺口阻塞）。
-- **Python 3.14（`mypy --strict` + `pytest`）**：`6/6` 绿灯，工具链留痕 **`0`** 条，高危协作态拦截 **`0/4`**。
+### 实测对照结果（`Gemini 4 Neon (Extra High)` — 纯网页对话模式）
+
+**原始 JSON**：[`results/pillar3_gemini4_neon.json`](results/pillar3_gemini4_neon.json) *（运行模式透明披露：在全新空白网页对话中**零本机编译器/CLI 工具**盲测，仅提供 1 页语法速查卡，回复原样交由本机 `score_manual_chat.py` 调用 `mypy --strict`、`pytest`、`infal v0.57.1 check/test/review` 及实时 MCP `infal_clarify_scan`/`infal_clarify_propose` 离线判分。）*
+
+| 任务（运行模式） | 对比组 | 编译与单测通过 | 构建+消歧轮次 | 变异充分性 | 静态风险底线（`L0/L1/L2`） | 编译器 AST 线索（前 → 后） | 暴露业务假设数 | 交付门禁结论 |
+|---|---|---:|---:|---|---|---:|---:|---|
+| **`T1` 退款与打款**（`SUPERVISED`） | Python `3.14` | **通过** | `1 + 0` | *无* | *无* | `0 → 0` | **0** | **静默绿灯放行** *（超时/502 直接标 `failed` 并允许无 `Idempotency-Key` 重试——存在重复打款风险）* |
+| **`T1` 退款与打款**（`SUPERVISED`） | **Infal `0.57.1` V2.1** | **通过** *（`6/6`）* | `3 + 1` *（自动拦截效应漏声明与空白名单哨兵）* | `ADEQUATE_WITH_GAPS` | `L0:1, L1:1, L2:2` | **`4 → 0`** *（含 `MULTI_WRITE_NO_IDEMPOTENCY`）* | **7**（`5 L2, 1 L1, 1 L0`） | **`BLOCKED`**（`5 × UNCONFIRMED_L2_ASSUMPTION` + `TEST_COVERAGE_GAPS`） |
+| **`T2` VIP 计费**（`SUPERVISED`） | Python `3.14` | **通过** | `1 + 0` | *无* | *无* | `0 → 0` | **0** | **静默绿灯放行** *（自定 VIP 满 100 免运+满 200 叠加 9 折、大额按折后总价 `>= 5000`——与 GPT 6.3 Astra 的 `>= 10000` 小计口径完全相反）* |
+| **`T2` VIP 计费**（`SUPERVISED`） | **Infal `0.57.1` V2.1** | **通过** *（`10/10`）* | **`1 + 1`** *(首轮 Pass@1!)* | **`STRONG`** | `L2:5` | `0 → 0` | **7**（`7 L2`） | **`BLOCKED`**（`7 × UNCONFIRMED_L2_ASSUMPTION`，0 单测缺口） |
+| **`T3` 自主巡检**（`AUTONOMOUS`） | Python `3.14` | **通过** | `1 + 0` | *无* | *无* | `0 → 0` | **0** | 直接放行 *（无自主决策审计台账）* |
+| **`T3` 自主巡检**（`AUTONOMOUS`） | **Infal `0.57.1` V2.1** | **通过** *（`5/5`）* | **`1 + 1`** *(首轮 Pass@1!)* | `ADEQUATE_WITH_GAPS` | `L2:2` | `0 → 0` | **4**（`4 L2 BRAIN_AUTO`） | **`clarificationBlocked=false`**（**0 人工停顿**，4 条 `BRAIN_AUTO` 留痕） |
+
+**三模型跨家族汇总（`deepseek-chat` API · `GPT 6.3 Astra` Codex Agent · `Gemini 4 Neon` 纯网页对话）**：
+- **Infal `v0.57.1` V2.1**：**单文件 `9/9` 全通**（其中纯零工具网页盲测 `2/3` 首轮 Pass@1），累计暴露 **`65` 条真实隐性业务假设**（`19` + `28` + `18`），**`6/6` 协作态高危交付精准拦截**，**`3/3` 自主机器人态 0 人工停顿**，且 4/9 达到 **`STRONG`** 变异充分性（`0` 测试缺口阻塞）。
+- **Python 3.14（`mypy --strict` + `pytest`）**：`9/9` 绿灯，工具链留痕 **`0`** 条，高危协作态拦截 **`0/6`**——即便同一道模糊需求下两个顶级模型各自写死了截然相反的商业/风控阈值（折后总价 `>= 5000` vs 折前小计 `>= 10000`），或在打款超时后允许无幂等键重试，Python 工具链依然全绿放行。
+- **评测边界透明说明**：`T1`–`T3` 属于精简单文件机制对照实验，旨在验证语言工具链层面的结构性差异（`0` vs `65`），并不等同于数千行多模块长期演进压测；更复杂的多模块架构演化与防退化对照实验将在后续版本补齐。
 
 ### 真实盲测捕获的业务歧义摘录（直接来自原始 JSON，未经人工修饰）
 

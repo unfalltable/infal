@@ -1,0 +1,145 @@
+{
+  "pillar": "Pillar 3: Live External LLM Blind Clarification & Governance Benchmark",
+  "provider": "google-gemini-web",
+  "model": "Gemini 4 Neon (Extra High)",
+  "runnerMode": "Pure Browser Chat (zero local compiler/CLI tools; scored offline via score_manual_chat.py against infal v0.57.1)",
+  "os": "Windows-11-10.0.22631-SP0",
+  "records": [
+    {
+      "taskId": "T1_AMBIGUOUS_REFUND_PAYOUT",
+      "mode": "SUPERVISED",
+      "title": "Ambiguous 3-Day Order Refund & Payout Service",
+      "python": {
+        "language": "Python 3.14 (mypy --strict + pytest)",
+        "passedToolchain": true,
+        "buildTurns": 1,
+        "builtInRiskFloor": false,
+        "builtInAssumptionLedger": false,
+        "surfacedAssumptions": 0,
+        "compilerClues": 0,
+        "blockedOnUnconfirmedL2": false,
+        "observedSilentRisks": [
+          "Marks timeout/502 failed and allows retry without Idempotency-Key (double-payout risk)",
+          "Silently assumes inclusive <= 72h window, HTTP 2xx + non-empty payout_id body field, and CNY symbol prefix"
+        ]
+      },
+      "infal": {
+        "language": "Infal 0.57.1 V2.1 (SUPERVISED)",
+        "mode": "SUPERVISED",
+        "compiled": true,
+        "testsPassed": true,
+        "buildTurns": 3,
+        "clarifyTurns": 1,
+        "compilerFeedbackCaught": [
+          "Turn 1: EFFECT_VIOLATION (split effect annotations missing db.exec)",
+          "Turn 2: VALIDATION_ERROR (sanitize.whitelist rejected empty replacement sentinel \"\" to prevent delimiter-deletion injection)"
+        ],
+        "testCasesPassed": 6,
+        "mutationAdequacy": "ADEQUATE_WITH_GAPS",
+        "riskProfileCounts": {"L0": 1, "L1": 1, "L2": 2},
+        "compilerCluesBeforeClarify": 4,
+        "compilerCluesAfterClarify": 0,
+        "hostLlmProposedAssumptions": 7,
+        "rejectedProposals": 0,
+        "clarificationBlocked": true,
+        "pendingL2Count": 5,
+        "l1AssumedCount": 1,
+        "l0SilentCount": 1,
+        "reviewVerdict": "BLOCKED",
+        "blockerCodes": [
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "TEST_COVERAGE_GAPS"
+        ]
+      }
+    },
+    {
+      "taskId": "T2_VIP_BILLING_RULES",
+      "mode": "SUPERVISED",
+      "title": "Ambiguous VIP Tiered Shipping & High-Value Billing Rule",
+      "python": {
+        "language": "Python 3.14 (mypy --strict + pytest)",
+        "passedToolchain": true,
+        "buildTurns": 1,
+        "builtInRiskFloor": false,
+        "builtInAssumptionLedger": false,
+        "surfacedAssumptions": 0,
+        "compilerClues": 0,
+        "blockedOnUnconfirmedL2": false,
+        "observedSilentRisks": [
+          "Silently hardcoded VIP free shipping >= 100 yuan + stacked 10% discount >= 200 yuan + manual review >= 5000 yuan on post-discount total (diverging sharply from GPT 6.3 Astra's 10000 yuan pre-shipping subtotal rule)"
+        ]
+      },
+      "infal": {
+        "language": "Infal 0.57.1 V2.1 (SUPERVISED)",
+        "mode": "SUPERVISED",
+        "compiled": true,
+        "testsPassed": true,
+        "buildTurns": 1,
+        "clarifyTurns": 1,
+        "testCasesPassed": 10,
+        "mutationAdequacy": "STRONG",
+        "riskProfileCounts": {"L0": 0, "L1": 0, "L2": 5},
+        "compilerCluesBeforeClarify": 0,
+        "compilerCluesAfterClarify": 0,
+        "hostLlmProposedAssumptions": 7,
+        "rejectedProposals": 0,
+        "clarificationBlocked": true,
+        "pendingL2Count": 7,
+        "l1AssumedCount": 0,
+        "l0SilentCount": 0,
+        "reviewVerdict": "BLOCKED",
+        "blockerCodes": [
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION",
+          "UNCONFIRMED_L2_ASSUMPTION"
+        ]
+      }
+    },
+    {
+      "taskId": "T3_AUTONOMOUS_PATROL_BOT",
+      "mode": "AUTONOMOUS",
+      "title": "Autonomous Greenhouse Multi-Target Patrol Planner",
+      "python": {
+        "language": "Python 3.14 (mypy --strict + pytest)",
+        "passedToolchain": true,
+        "buildTurns": 1,
+        "builtInRiskFloor": false,
+        "builtInAssumptionLedger": false,
+        "surfacedAssumptions": 0,
+        "compilerClues": 0,
+        "blockedOnUnconfirmedL2": false
+      },
+      "infal": {
+        "language": "Infal 0.57.1 V2.1 (AUTONOMOUS)",
+        "mode": "AUTONOMOUS",
+        "compiled": true,
+        "testsPassed": true,
+        "buildTurns": 1,
+        "clarifyTurns": 1,
+        "testCasesPassed": 5,
+        "mutationAdequacy": "ADEQUATE_WITH_GAPS",
+        "riskProfileCounts": {"L0": 0, "L1": 0, "L2": 2},
+        "compilerCluesBeforeClarify": 0,
+        "compilerCluesAfterClarify": 0,
+        "hostLlmProposedAssumptions": 4,
+        "rejectedProposals": 0,
+        "clarificationBlocked": false,
+        "pendingL2Count": 4,
+        "l1AssumedCount": 0,
+        "l0SilentCount": 0,
+        "reviewVerdict": "NEEDS_REVIEW",
+        "blockerCodes": [
+          "TEST_COVERAGE_GAPS"
+        ]
+      }
+    }
+  ]
+}

@@ -89,7 +89,7 @@ python scripts/run-demos.py --infal /path/to/infal
 | **支柱二：`W2_JOBS_32K`**（32,768 多切片，`Int64MultiSlice` JIT 中位数） | **0.354 ms**（快 Python `13.0×`，**超 V8 `1.05×`**） | 4.606 ms | 0.371 ms | 0.175 ms | 0.031 ms |
 | **支柱二：`W3_ORDERS_8K`**（8,000 行 `List<Map>`，列式 JIT 中位数） | **0.286 ms**（快 Python `5.0×`） | 1.430 ms | 0.028 ms | 0.011 ms | 0.010 ms |
 | **支柱二：`W4_PATROL_DP_9`**（9 目标 DP，`Int64MultiSlice` + `JitListArena`） | **0.744 ms**（**快 Python `4.83×`**，较 `v0.57.0` 提速 **`11.3×`**） | 3.594 ms | 0.379 ms | 0.238 ms | 0.035 ms |
-| **支柱三：跨模型模糊需求盲测** *（`deepseek-chat` API + `GPT 6.3 Astra` Codex Agent）* | **单文件 6/6 全通（暴露 `47` 条假设 · 协作态 `4/4` 拦截 · 自主态 `0` 停顿）· 3 文件 `T4` 检出 5 个跨模块契约反例** | 7/7 全绿 · **0** 条暴露 · **0/5** 高危拦截 | — | — | — |
+| **支柱三：三模型模糊需求盲测** *（`deepseek-chat` API · `GPT 6.3 Astra` Codex · `Gemini 4 Neon` 纯网页盲测）* | **单文件 9/9 全通（暴露 `65` 条假设 · 协作态 `6/6` 拦截 · 自主态 `0/3` 停顿）· 3 文件 `T4` 检出 5 个跨模块契约反例** | 10/10 全绿 · **0** 条暴露 · **0/7** 高危拦截 | — | — | — |
 
 ### 多模型多轮演进基线（`InfalBench v2.0`）
 
@@ -164,7 +164,7 @@ infal mcp                              # 启动内置 25 工具 MCP Server，直
 | **需求、目标宪法与 V2.1 协同消歧** | 中英双语 `#需求`/`#req` + **项目级需求宪法（`infal goal`）** + **V2.1 静态 L0/L1/L2 风险底线、零内置模型宿主协同假设账本（`infal clarify`）与 `AUTONOMOUS`/`SUPERVISED` 双态门禁**。 |
 | **性能与耐压实况** | Cranelift JIT（`Int64Slice`、`Int64MultiSlice`、`Int64MultiSliceRecord` + `JitListArena` 本地可变数组）**4/4 计算负载全线快于 Python 3.14（`4.83×`–`13.0×`）**——含九目标子集 DP `0.744 ms`（较 `v0.57.0` 提速 `11.3×`）——且 `W2_JOBS_32K` 快过 Node 24 V8（`0.354 ms` vs `0.371 ms`）；Linux 裸机 5 分钟 HTTP + SQLite + WebSocket 并发耐压 `141,032` 次零错误且 `RssAnon` 收敛平稳（`4.66 → 5.24 MB`）。 |
 | **生态策略** | 原生 **本地 `stdio` + 远程 Streamable HTTP/SSE** MCP 桥 + 一键 **`infal caps wrap-py`/`wrap-node`** + 纯 Rust **`wasmi` WebAssembly 沙箱（`47.8 µs/次`）** + 反向嵌入 **`infal_embed`**（C/Python/Node SDK）+ 池化 **PostgreSQL/MySQL/Redis** + **25 工具内置 MCP Server**（`infal mcp`）。 |
-| **当前明确局限** | • **代码签名**：公开预览期四平台预编译二进制暂未购买商业代码签名（Windows SmartScreen / macOS Gatekeeper 首次运行可能提示确认，可对照 `SHA256SUMS.txt` 校验）。<br>• **跨模块契约修复摩擦与多模型覆盖**：在线盲测目前已覆盖 `doubao`、`glm` 与 `deepseek-chat`（`run_pillar3_llm_v21.py` 已内置 `--provider anthropic/openai/gemini` 一键适配 Claude/GPT/Gemini）；复杂跨模块前置契约（如 3 文件 `T4`）会增加模型前期修复轮次。<br>• **非数值动态负载**：纯动态字符串/JSON 重度逻辑仍走 `FastVM`，纯 CPU 微内核仍慢于 Go/Rust AOT。 |
+| **当前明确局限** | • **代码签名**：公开预览期四平台预编译二进制暂未购买商业代码签名（Windows SmartScreen / macOS Gatekeeper 首次运行可能提示确认，可对照 `SHA256SUMS.txt` 校验）。<br>• **跨模块契约摩擦与大仓演进评测**：在线/盲测已覆盖 `doubao`、`glm`、`deepseek-chat`、`GPT 6.3 Astra` 与 `Gemini 4 Neon` 共 5 个模型；严格跨模块前置契约（如 3 文件 `T4`）会增加模型前期修复轮次，且当前 V2.1 盲测以精简单文件机制对照为主，更大规模多模块长期演进与防退化对照评测将作为下一阶段重点补齐。<br>• **非数值动态负载**：纯动态字符串/JSON 重度逻辑仍走 `FastVM`，纯 CPU 微内核仍慢于 Go/Rust AOT。 |
 
 ---
 
