@@ -2,9 +2,9 @@
 
 **[English](README.md)** | **简体中文**
 
-**Infal** 是一门专门面向 **AI 自主软件与具身技能** 设计的静态可验证、能力沙箱化**编程语言、安全准入闸门与可信控制面**——以**单个约 12–16 MB、零外部依赖、零内置大模型的可执行文件**（及可反向嵌入的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
+**Infal** 是面向 **“AI 全程编写与运维软件”** 设计的静态可验证、能力沙箱化**安全运行时与生产交付闸门**——以**单个约 12–16 MB、零外部依赖、零内置大模型的可执行文件**（及可反向嵌入的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
 
-> **清晰定位**：Infal **不是**为了取代 Python/Rust/Node.js 去写日常通用应用，也**不是**替代具身机器人里的毫秒级硬实时 RTOS 控制环路；它卡在**“大模型生成/修改代码”与“进入生产或物理世界执行”之间**，充当可验证的安全闸门与技能运行时，并通过 `infal caps wrap-py`/`wrap-node`、`wasm.call` 与 `infal_embed` 零迁移桥接现有生态。
+> **核心定位（给非程序员和研发团队的一句话）**：**你只管提需求、看真实试算结果、拍板关键业务选择——完全不需要看代码、也不需要会编程**；写代码与修 Bug 全交给 AI 通过 25 个 MCP 工具完成，守住安全红线、防 AI 糊弄、拦截高危盲猜并保驾护航直接上生产交给 Infal。同时通过 `wrap-py`/`wrap-node`/`wasm.call`/`infal_embed` 零迁移嵌入现有系统。*（Infal 是 AI 代码的生产防爆舱与安全准入闸门——不是取代 Python/Rust 生态的通用语言，也不是机器人毫秒级硬实时 RTOS 本体。）*
 
 <p align="center">
   <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 对比 Python 3.14 真实盲测动图（deepseek-chat）" width="100%">

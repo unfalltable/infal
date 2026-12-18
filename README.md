@@ -2,9 +2,9 @@
 
 **English** | **[简体中文](README.zh-CN.md)**
 
-**Infal** is a statically verified, capability-sandboxed **programming language, safety admission gate, and verifiable control plane** built specifically for **AI-authored software and autonomous agent/robot skills** — shipped as a **single ~12–16 MB zero-dependency executable** (plus embeddable C ABI shared library `infal_embed`) with **zero bundled local LLM required**, natively built and verified across **Windows `x86_64`**, **Linux `x86_64`**, **Linux `ARM64` (`aarch64`)**, and **macOS Apple Silicon (`arm64`)**.
+**Infal** is a statically verified, capability-sandboxed **runtime and production safety gate for AI-authored software** — shipped as a **single ~12–16 MB zero-dependency executable** (plus embeddable C ABI shared library `infal_embed`) with **zero bundled local LLM required**, natively built and verified across **Windows `x86_64`**, **Linux `x86_64`**, **Linux `ARM64` (`aarch64`)**, and **macOS Apple Silicon (`arm64`)**.
 
-> **Scope at a Glance**: Infal is **not** trying to replace Python/Rust/Node.js for general-purpose apps, nor to replace millisecond hard-real-time RTOS loops in robotics. Instead, it sits **between LLM code generation and real-world execution** — acting as a verifiable safety gate and skill runtime while bridging existing ecosystems zero-migration via `infal caps wrap-py`/`wrap-node`, `wasm.call`, and `infal_embed`.
+> **Core Positioning**: You state goals, inspect real input→output results, and sign off only on high-risk business decisions — **you never have to read or write code**. AI writes and maintains `.infal` modules through Infal's 25-tool MCP loop; Infal enforces compile-time taint/effect/contract/mutation/anti-drift gates so **even non-programmers operating purely through AI can ship production logic safely**, while bridging existing Python/Node/Wasm/C systems without rewriting them. *(Infal is a verifiable production safety gate & skill runtime — not a general-purpose Python replacement and not a hard-real-time RTOS reflex loop.)*
 
 <p align="center">
   <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 vs Python 3.14 Live Blind Run (deepseek-chat)" width="100%">
