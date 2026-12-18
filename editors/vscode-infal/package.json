@@ -1,23 +1,24 @@
 {
   "name": "infal-vscode",
-  "displayName": "Infal (Controlled Natural Language for AI)",
-  "description": "4-language Controlled Natural Language syntax highlighting (EN/ZH/JA/ES) and zero-dependency Language Server (LSP) client for Infal (.infal, .infal.md, .pons).",
-  "version": "0.56.0",
+  "displayName": "Infal (Verifiable AI Safety Capsule & Runtime)",
+  "description": "Syntax highlighting (EN/ZH/JA/ES Controlled Natural Language) and zero-dependency LSP client for Infal verifiable AI safety capsules (.infal, .infal.md).",
+  "version": "0.58.0",
   "publisher": "infal",
-  "license": "Apache-2.0",
+  "license": "MIT",
   "engines": {
     "vscode": "^1.85.0"
   },
   "categories": [
-    "Programming Languages",
-    "Linters"
+    "Linters",
+    "Programming Languages"
   ],
   "keywords": [
     "infal",
-    "ai",
+    "ai-safety",
+    "verifiable-runtime",
+    "mcp",
     "controlled-natural-language",
     "lsp",
-    "verification",
     "taint-analysis"
   ],
   "activationEvents": [

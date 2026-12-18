@@ -1,10 +1,10 @@
-# Infal `v0.58.0`（AI 代码的可验证生产安全舱 · 零代码人类上线台）
+# Infal — AI 代码的可验证生产安全舱与零代码上线台（`v0.58.0`）
 
 **[English](README.md)** | **简体中文**
 
-**Infal** 是面向 **“AI 全程编写与运维软件”** 设计的静态可验证、能力沙箱化**生产安全闸门、运行时与零代码人类交付控制台**——以**单个约 12–16 MB、零外部依赖、零内置大模型的可执行文件**（及支持签名保险箱热重载与 Cranelift JIT 的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
+**Infal** 让 AI 写的业务逻辑**可试算、可拦截暗坑、可自动回滚，人不用看代码也能放心上生产**——以**单个约 12–16 MB、零外部依赖、零内置大模型的可执行文件**（及支持签名保险箱热重载与 Cranelift JIT 的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
 
-> **核心定位（给非程序员和研发团队的一句话）**：**你只管提需求、看真实试算结果、拍板关键业务选择——完全不需要看代码、也不需要学新编程语言**。Infal 不要求人类切换通用语言，而是把 `.infal` 作为**给 AI 写入的可验证安全舱格式**（角色类似 Terraform 的 HCL、OPA 的 Rego、AWS 的 Cedar）：写代码与修 Bug 全交给 AI 通过 27 个 MCP 工具完成，守住安全红线、防 AI 糊弄、拦截高危盲猜、录制脱敏线上流量做影子回放、由 **MIT 开源 943 行最小守门人（[`verifier/`](verifier/README.md)）**验签放行并在异常时毫秒级自动回滚，全都交给 Infal——同时通过 `wrap-py`/`wrap-node`/`wasm.call`/`infal_embed` 无缝挂接现有 Python/Node/C 系统。*（不是取代 Python/Rust 生态的通用编程语言，也不是机器人毫秒级硬实时 RTOS 本体。）*
+> **核心定位（对外是什么 / 底层是什么）**：**你只管提需求、看真实试算结果、拍板高危业务选择——完全不需要看代码、也不需要学新编程语言**。Infal 对外不是一门要求人类切换生态的通用编程语言，而是**AI 业务逻辑的可验证生产安全舱与零代码上线台**；底层坦诚包含一种**专门给 AI 写入的多语言受控自然语言安全舱格式 `.infal`**（角色类似 Terraform 的 HCL、OPA 的 Rego、AWS 的 Cedar）与纯 Rust 沙箱运行时：AI 通过 27 个内置 MCP 工具编写和维护 `.infal` 安全舱，Infal 守住安全红线、防 AI 糊弄、拦截高危盲猜、录制脱敏线上流量做影子回放、由 **MIT 开源 943 行最小守门人（[`verifier/`](verifier/README.md)）**验签放行并在异常时毫秒级自动回滚，同时经 `wrap-py`/`wrap-node`/`wasm.call`/`infal_embed` 无缝挂接现有 Python/Node/C 系统。*（不是取代 Python/Rust 生态的通用语言，也不是机器人毫秒级硬实时 RTOS 本体。）*
 
 <p align="center">
   <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 对比 Python 3.14 真实盲测动图（deepseek-chat）" width="100%">

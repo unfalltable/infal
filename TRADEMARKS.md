@@ -11,8 +11,8 @@ You may use the name "Infal" truthfully to:
 
 ## Prohibited Use Without Written Permission
 You may NOT:
-- Use "Infal" as the primary name of a competing programming language,
-  compiler, runtime, or hosted execution platform;
+- Use "Infal" as the primary name of a competing AI safety runtime,
+  verifiable execution engine, programming language, compiler, or hosted execution platform;
 - Imply official endorsement, certification, or partnership where none exists;
 - Distribute unofficial or modified binaries labeled as official Infal releases.
 
