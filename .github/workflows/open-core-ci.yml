@@ -39,14 +39,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Validate JSON schemas and spec files
+      - name: Validate JSON schemas, MCP manifest & npm wrapper
         run: |
           python3 - <<'PY'
           import json
           for p in [
+              "glama.json",
               "spec/infal-spec.json",
               "spec/infal-nl-spec.json",
               "mcp/server.json",
+              "mcp/npm-wrapper/package.json",
               "editors/vscode-infal/package.json",
               "challenges/break-the-gatekeeper/target_refund.ibc.json",
               "challenges/break-the-gatekeeper/target_policy.json",
@@ -54,6 +56,10 @@ jobs:
               d = json.load(open(p, encoding="utf-8"))
               print("VALID_JSON:", p, type(d).__name__)
           mcp = json.load(open("mcp/server.json", encoding="utf-8"))
+          pkg = json.load(open("mcp/npm-wrapper/package.json", encoding="utf-8"))
           assert len(mcp["description"]) <= 100, f"MCP description > 100 chars: {len(mcp['description'])}"
-          print("MCP_DESC_LEN_OK:", len(mcp["description"]))
+          assert mcp["name"] == pkg["mcpName"], f"mcpName mismatch: {mcp['name']} != {pkg['mcpName']}"
+          assert mcp["packages"][0]["identifier"] == pkg["name"]
+          print("MCP_REGISTRY_CHECK_OK:", mcp["name"], "npm=", pkg["name"], "desc_len=", len(mcp["description"]))
           PY
+          node --check mcp/npm-wrapper/bin/infal-mcp.mjs

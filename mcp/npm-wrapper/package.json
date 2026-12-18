@@ -1,0 +1,40 @@
+{
+  "name": "infal-mcp",
+  "version": "0.58.0",
+  "mcpName": "io.github.unfalltable/infal",
+  "description": "Zero-dependency launcher for Infal's 27-tool MCP safety gate & verifiable production runtime for AI-authored logic.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "infal-mcp": "./bin/infal-mcp.mjs"
+  },
+  "files": [
+    "bin/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ai-safety",
+    "guardrails",
+    "verification",
+    "sandbox",
+    "infal",
+    "claude-code",
+    "cursor",
+    "codex"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/unfalltable/infal.git",
+    "directory": "mcp/npm-wrapper"
+  },
+  "homepage": "https://github.com/unfalltable/infal",
+  "bugs": {
+    "url": "https://github.com/unfalltable/infal/issues"
+  }
+}

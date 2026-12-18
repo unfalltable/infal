@@ -11,17 +11,12 @@
   "websiteUrl": "https://github.com/unfalltable/infal",
   "packages": [
     {
-      "registryType": "mcpb",
-      "identifier": "https://github.com/unfalltable/infal/releases/download/v0.58.0/infal-v0.58.0-linux-x86_64",
+      "registryType": "npm",
+      "identifier": "infal-mcp",
+      "version": "0.58.0",
       "transport": {
         "type": "stdio"
-      },
-      "packageArguments": [
-        {
-          "type": "positional",
-          "value": "mcp"
-        }
-      ]
+      }
     }
   ]
 }
