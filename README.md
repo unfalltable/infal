@@ -1,10 +1,10 @@
-# Infal (`v0.57.1` — 4-Platform Native Release · V2.1 Collaborative Clarification & Mutable-Array JIT)
+# Infal (`v0.58.0` — Production Safety Vault · Shadow Traffic Replay · Zero-Code Delivery Console)
 
 **English** | **[简体中文](README.zh-CN.md)**
 
 **Infal** is a statically verified, capability-sandboxed **runtime and production safety gate for AI-authored software** — shipped as a **single ~12–16 MB zero-dependency executable** (plus embeddable C ABI shared library `infal_embed`) with **zero bundled local LLM required**, natively built and verified across **Windows `x86_64`**, **Linux `x86_64`**, **Linux `ARM64` (`aarch64`)**, and **macOS Apple Silicon (`arm64`)**.
 
-> **Core Positioning**: You state goals, inspect real input→output results, and sign off only on high-risk business decisions — **you never have to read or write code**. AI writes and maintains `.infal` modules through Infal's 25-tool MCP loop; Infal enforces compile-time taint/effect/contract/mutation/anti-drift gates so **even non-programmers operating purely through AI can ship production logic safely**, while bridging existing Python/Node/Wasm/C systems without rewriting them. *(Infal is a verifiable production safety gate & skill runtime — not a general-purpose Python replacement and not a hard-real-time RTOS reflex loop.)*
+> **Core Positioning**: You state goals, inspect real input→output results, and sign off only on high-risk business decisions — **you never have to read or write code**. AI writes and maintains `.infal` modules through Infal's 27-tool MCP loop; Infal enforces compile-time taint/effect/contract/mutation/anti-drift gates, shadow traffic diffing, and auto-rollback vaults so **even non-programmers operating purely through AI can ship production logic safely**, while bridging existing Python/Node/Wasm/C systems without rewriting them. *(Infal is a verifiable production safety gate & skill runtime — not a general-purpose Python replacement and not a hard-real-time RTOS reflex loop.)*
 
 <p align="center">
   <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 vs Python 3.14 Live Blind Run (deepseek-chat)" width="100%">
@@ -28,7 +28,14 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
 
 ---
 
-## What's New in `v0.57.0` (V2.1 — Collaborative Clarification & Dual-Mode Gate)
+## What's New in `v0.58.0` (Production Safety Vault & Zero-Code Human Delivery Console)
+
+- **Zero-Code Non-Programmer Delivery Console (`infal studio`, zero-Node single-binary)**: Run `infal studio <entry.infal> --port 4330` to open a built-in bilingual (EN/ZH) sign-off console (`127.0.0.1`, CSRF-protected). Without reading source code, business owners see a clear `READY_TO_SHIP / BLOCKED` gate, **Plain-Language `#policy` Safety Promises**, **1-click L2 Business Decision Sign-Off**, an **Interactive Live Outcome Tryout** sandbox, **Shadow Traffic Diff**, and **1-click Ed25519 Sign & Ship Live / Instant Rollback** (raw `.infal` files stay tucked in an optional collapsed audit drawer).
+- **Zero-Side-Effect Shadow Traffic Replay (`infal shadow`)**: Replays recorded real traffic or `infal run --record` black-box traces simultaneously through the active signed baseline and AI's new candidate, reporting exact output diffs, new traps, P50/P95 latency (`SHADOW_SAFE_TO_PROMOTE` vs `SHADOW_DIFF_BLOCKED`), and auto-exporting divergent cases into executable `#test` regression files.
+- **Ed25519 Signed Production Vault & Automatic Circuit-Breaker Rollback (`infal vault` + `infal serve --vault`)**: `infal vault stage` enforces 5 sequential production gates (compile/0 stubs + 100% specs + 0 unconfirmed L2 + shadow diff + Ed25519 signing); `infal serve --vault <dir> --rollback-on-errors 3` supports zero-downtime hot-swap (`POST /_infal/vault/reload`) and automatically rolls live traffic back to the previous verified signed revision in milliseconds if consecutive runtime traps or PII taint blocks occur — auto-generating `auto_regression.infal` from the live failure!
+- **27 Built-in MCP Tools & Demo 8**: Added read-only `infal_shadow_diff` & `infal_vault_status` (preserving strict AI vs human authority isolation) plus runnable **Demo 8 (`examples/08-production-vault-and-studio/`)** (`run-demos.py` **8/8** passing).
+
+## Earlier Milestone: `v0.57.0` (V2.1 — Collaborative Clarification & Dual-Mode Gate)
 
 - **Static Objective `L0` / `L1` / `L2` Risk Floor (`effects.rs`)**: Compiler transitively analyzes the call graph to classify every function into `L0` (pure/read-only), `L1` (reversible local state), or `L2` (irreversible/SQL/network/FFI/Wasm/hardware writes, sensitive sinks, locked `#req`, or 4-language `critical` / `关键规则` qualifier). Host LLMs may escalate risk upward, but any downgrade attempt is hard-rejected (`RISK_DOWNGRADE_REJECTED`).
 - **Host-LLM Collaborative Assumption Ledger (`infal.assumptions.v2`) with Zero Bundled Local LLM**: Added **3 draft-only MCP tools** (`infal_clarify_scan`, `infal_clarify_propose`, `infal_clarify_status` — expanding the built-in MCP server to **25 tools**) plus pure-AST static clue scanning (unexplained boundary thresholds on L2/exported functions & multi-write functions lacking tx/idempotency). Draft vs. confirmation authority is strictly isolated: MCP tools hard-reject `HUMAN_CONFIRMED` / `decidedBy="HUMAN"` (`PERMISSION_DENIED`); only human-side CLI (`infal clarify confirm [--option ...] [--sign-key ...]`) can confirm or override with optional Ed25519 signing and live offline VM `exampleCases` verification.
@@ -68,14 +75,14 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
    - **Linux `x86_64`**: `infal-v0.57.1-linux-x86_64` + `libinfal_embed-v0.57.1-linux-x86_64.so`
    - **Linux `ARM64` (`aarch64`)**: `infal-v0.57.1-linux-arm64` + `libinfal_embed-v0.57.1-linux-arm64.so`
    - Checksums: `SHA256SUMS.txt`
-2. Verify the binary and run all **7 live showcase demos**:
+2. Verify the binary and run all **8 live showcase demos**:
 
 ```bash
 infal --version
 python scripts/run-demos.py --infal /path/to/infal
 ```
 
-You will see seven live demonstrations execute end-to-end on your machine:
+You will see eight live demonstrations execute end-to-end on your machine:
 1. **`examples/01-nl-requirement-guard`** — One-line `#req` / `#需求` declarations (includes runnable English `main_en.infal` and Chinese `main.infal`) verify a 3-parameter cross-module formula and DB/HTTP call order/count rules; on `main_buggy.infal`, `infal check --no-ai` catches **both** the cross-module math counterexample and the forbidden duplicate `net.post` call in one pass.
 2. **`examples/02-anti-weak-test`** — A buggy `.infal` billing function whose own unit test passes `100%`, yet `infal progress` & `infal review` catch the weak test and block delivery (`BLOCKED`, `80%`, `WEAK`).
 3. **`examples/03-deep-patch-guard`** — A patch against a shared library that passes shallow checks but breaks an importer nested 5 levels deep (`web/src/views/time/form/app.infal`); `infal verify-patch --apply` catches the deep regression and leaves disk unchanged.
@@ -83,6 +90,7 @@ You will see seven live demonstrations execute end-to-end on your machine:
 5. **`examples/05-goal-drift-and-progress`** — Locks a human-approved `infal.goals.json` constitution, reports exact discrete progress (`1/3`, `INCOMPLETE`), blocks 5 classes of AI requirement/scope drift (`DRIFT_BLOCKED`), and executes live VM showcase calls to emit a Human Outcome Showcase card + hard stop gate (`COMPLETE_READY_TO_STOP`, `3/3`).
 6. **`examples/06-polyglot-eco-bridge`** — Wraps an existing Python library in 1 command (`infal caps wrap-py pricing_lib.py --name pricing`), calls it with zero flags from `.infal` (`PY_SHIPPING_CENTS:2100`), and blocks unsanitized `[UNTRUSTED]` Python output from entering `db.exec(...)` at compile time (`TAINT_LEAK`).
 7. **`examples/07-v21-collaborative-clarification`** — Runs live MCP stdio (`infal_clarify_scan` / `infal_clarify_propose` / `infal_clarify_status`) + CLI `infal clarify review/confirm`: enforces static `L0`/`L1`/`L2` risk tiers, blocks risk downgrades (`RISK_DOWNGRADE_REJECTED`) and forged approvals (`PERMISSION_DENIED`), surfaces only L2 items in `SUPERVISED` mode, and runs in-policy `L2` `BRAIN_AUTO` with zero stalls in `AUTONOMOUS` robot mode.
+8. **`examples/08-production-vault-and-studio`** — Initializes an Ed25519-signed Production Vault (`infal vault init|stage|promote`), blocks a subtly broken AI candidate via live shadow traffic replay (`infal shadow` -> `SHADOW_DIFF_BLOCKED` + exported `shadow_reg.infal`), verifies atomic `rev_0002 -> rev_0001` rollback, and launches the zero-code human delivery console via `infal studio pricing_v1.infal --port 4330 --traffic traffic.json`.
 
 ---
 

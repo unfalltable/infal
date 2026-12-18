@@ -1,10 +1,10 @@
-# Infal `v0.57.1`（四平台原生正式版 · V2.1 协同消歧与可变数组 JIT）
+# Infal `v0.58.0`（生产签名保险箱 · 影子流量回放 · 零代码人类交付控制台）
 
 **[English](README.md)** | **简体中文**
 
 **Infal** 是面向 **“AI 全程编写与运维软件”** 设计的静态可验证、能力沙箱化**安全运行时与生产交付闸门**——以**单个约 12–16 MB、零外部依赖、零内置大模型的可执行文件**（及可反向嵌入的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
 
-> **核心定位（给非程序员和研发团队的一句话）**：**你只管提需求、看真实试算结果、拍板关键业务选择——完全不需要看代码、也不需要会编程**；写代码与修 Bug 全交给 AI 通过 25 个 MCP 工具完成，守住安全红线、防 AI 糊弄、拦截高危盲猜并保驾护航直接上生产交给 Infal。同时通过 `wrap-py`/`wrap-node`/`wasm.call`/`infal_embed` 零迁移嵌入现有系统。*（Infal 是 AI 代码的生产防爆舱与安全准入闸门——不是取代 Python/Rust 生态的通用语言，也不是机器人毫秒级硬实时 RTOS 本体。）*
+> **核心定位（给非程序员和研发团队的一句话）**：**你只管提需求、看真实试算结果、拍板关键业务选择——完全不需要看代码、也不需要会编程**；写代码与修 Bug 全交给 AI 通过 27 个 MCP 工具完成，守住安全红线、防 AI 糊弄、拦截高危盲猜、影子回放验真并保驾护航直接上生产交给 Infal。同时通过 `wrap-py`/`wrap-node`/`wasm.call`/`infal_embed` 零迁移嵌入现有系统。*（Infal 是 AI 代码的生产防爆舱与安全准入闸门——不是取代 Python/Rust 生态的通用语言，也不是机器人毫秒级硬实时 RTOS 本体。）*
 
 <p align="center">
   <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 对比 Python 3.14 真实盲测动图（deepseek-chat）" width="100%">
@@ -27,6 +27,13 @@
 | **5. 多轮推进需求漂移、人类看不清进度、模棱两可不知何时停手** | 几轮迭代后 AI 悄悄改掉原始目标、擅自加戏写无关导出函数、改坏已达标功能，却只报“大概 90% 完成了”，人类看不到真实可运行结果。 | **`infal goal`** 将人类原始需求冻结为签名总账（`infal.goals.json` + Ed25519/SHA-256 `infal.goals.lock.json`），逐条输出离散状态（`NOT_STARTED` / `IN_PROGRESS` / `SELF_TEST_ONLY` / `REGRESSED` / `VERIFIED`）、精确 `X / N` 进度与 `remainingWork[]`；自动审计 **6 类 AI 漂移**（篡改删除、弱化绑定、擅自加戏、乱改已达标函数、触犯禁区、功能回归）；并通过 PonsVM 实时执行每条需求的 `showcaseCalls` 输出**人类 1 分钟可读成果确认单**与硬停机总闸（`COMPLETE_READY_TO_STOP` / `INCOMPLETE` / `DRIFT_BLOCKED`）。 |
 
 ---
+
+## `v0.58.0`（生产安全保险箱与零代码人类交付台）核心升级
+
+- **零代码人类交付验收与一键上线台（`infal studio`，纯 Rust 单文件内置、零 Node）**：执行 `infal studio <entry.infal> --port 4330` 直接打开浏览器中英双语验收台——顶栏给出 `可安全上线 / 已拦截` 总闸，业务方无需看代码即可阅读**安全红线白话承诺单**（数据库/外网/隐私防火墙/防死循环上限）、**一键拍板签字高危 L2 业务选择**、在**真实试算台自己填数验结果**、核对**影子流量双版本对比**并点击**【安全签名上线】**或**【一键回滚上一版】**（原始 `.infal` 代码默认收纳在底部可选审计抽屉中）。
+- **影子流量无副作用双版本回放（`infal shadow`）**：把真实录制流量或 `infal run --record` 黑匣子录屏同时回放给线上签名基线与 AI 候选新版本，精确报告输出偏差、新增异常、P50/P95 延迟（`SHADOW_SAFE_TO_PROMOTE` vs `SHADOW_DIFF_BLOCKED`），并自动将偏差用例导出为可执行 `#测试` 回归文件。
+- **Ed25519 签名生产保险箱与自动熔断秒级回滚（`infal vault` + `infal serve --vault`）**：`infal vault stage` 强制串行核查 5 道生产门禁（静态安全/0 占位 + 100% `#测试` + 0 未确认 L2 + 影子流量比对 + Ed25519 密码学签名）；`infal serve --vault <dir> --rollback-on-errors 3` 支持零停机热切换（`POST /_infal/vault/reload`），一旦新版本在线上连续触发运行时异常或隐私污点拦截，毫秒级原子回滚至上一个已验签版本并自动生成 `auto_regression.infal` 回归用例。
+- **MCP 扩充至 27 工具 & 新增 Demo 8**：新增只读 MCP 工具 `infal_shadow_diff` 与 `infal_vault_status`（保持 AI 草案/观测权与人类拍板/发布权硬隔离）；新增公开示范 [`examples/08-production-vault-and-studio/`](examples/08-production-vault-and-studio/)（`run-demos.py` **8/8** 全通）。
 
 ## `v0.57.0`（V2.1 协同消歧与双态门禁）核心升级
 
@@ -68,14 +75,14 @@
    - **Linux `x86_64`**：`infal-v0.57.1-linux-x86_64` + `libinfal_embed-v0.57.1-linux-x86_64.so`
    - **Linux `ARM64` (`aarch64`)**：`infal-v0.57.1-linux-arm64` + `libinfal_embed-v0.57.1-linux-arm64.so`
    - 校验文件：`SHA256SUMS.txt`
-2. 一键运行全部 **7 个可复现演示**：
+2. 一键运行全部 **8 个可复现演示**：
 
 ```bash
 infal --version
 python scripts/run-demos.py --infal /path/to/infal
 ```
 
-脚本会在你本机现场跑通 7 组对照实验（跨模块自然语言需求+DB/HTTP 校验、反弱测试变异门禁、5 层深目录跨文件补丁回滚、零参数 `infal.mcp.json` 与编译期 `TAINT_LEAK` 污点防火墙、项目级需求宪法冻结与 6 类漂移拦截、`infal caps wrap-py` 一键包装现有 Python 库防 SQL 注入，以及 **V2.1 实时 MCP 协同消歧 + 静态 L0/L1/L2 风险防降级 + 人类确认/自主机器人双态门禁**）。
+脚本会在你本机现场跑通 8 组对照实验（跨模块自然语言需求+DB/HTTP 校验、反弱测试变异门禁、5 层深目录跨文件补丁回滚、零参数 `infal.mcp.json` 与编译期 `TAINT_LEAK` 污点防火墙、项目级需求宪法冻结与 6 类漂移拦截、`infal caps wrap-py` 一键包装现有 Python 库防 SQL 注入、V2.1 实时 MCP 协同消歧双态门禁，以及 **`v0.58.0` 生产签名保险箱 + `infal shadow` 影子流量拦截回归 + 原子秒级回滚**；并可运行 `infal studio examples/08-production-vault-and-studio/pricing_v1.infal --port 4330 --traffic examples/08-production-vault-and-studio/traffic.json` 直接体验零代码交付验收台）。
 
 ---
 

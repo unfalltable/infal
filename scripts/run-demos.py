@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run all 6 Infal public showcase demos end-to-end in isolated temp directories.
+"""Run all 8 Infal public showcase demos end-to-end in isolated temp directories.
 
 Usage:
     python scripts/run-demos.py --infal /path/to/infal
@@ -68,7 +68,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 01: One-Line Natural-Language Requirements (Cross-Module Math + DB/HTTP Effects)
     # ------------------------------------------------------------------
-    print("=== [Demo 1/7] Natural-Language Requirement & Effect Verification (01-nl-requirement-guard) ===")
+    print("=== [Demo 1/8] Natural-Language Requirement & Effect Verification (01-nl-requirement-guard) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "01-nl-requirement-guard", w / "d1")
@@ -101,7 +101,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 02: Anti-Self-Deception (Buggy Code + Weak Tests)
     # ------------------------------------------------------------------
-    print("=== [Demo 2/7] Anti-Weak-Test Mutation Gate (02-anti-weak-test) ===")
+    print("=== [Demo 2/8] Anti-Weak-Test Mutation Gate (02-anti-weak-test) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "02-anti-weak-test", w / "d2")
@@ -135,7 +135,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 03: Deep 5-Level Cross-File Patch Regression Guard
     # ------------------------------------------------------------------
-    print("=== [Demo 3/7] Deep 5-Level Cross-File Patch Guard (03-deep-patch-guard) ===")
+    print("=== [Demo 3/8] Deep 5-Level Cross-File Patch Guard (03-deep-patch-guard) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "03-deep-patch-guard", w / "d3")
@@ -160,7 +160,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 04: Zero-Flag Workspace `infal.mcp.json` + Compile-Time & Runtime Taint Firewall
     # ------------------------------------------------------------------
-    print("=== [Demo 4/7] Workspace infal.mcp.json + Static/Runtime Taint Firewall (04-mcp-taint-firewall) ===")
+    print("=== [Demo 4/8] Workspace infal.mcp.json + Static/Runtime Taint Firewall (04-mcp-taint-firewall) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "04-mcp-taint-firewall", w / "d4")
@@ -207,7 +207,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 05: Project Goal Constitution, Anti-Drift & Live Human Outcome Showcase
     # ------------------------------------------------------------------
-    print("=== [Demo 5/7] Goal Constitution, Drift Audit & Live Outcome Showcase (05-goal-drift-and-progress) ===")
+    print("=== [Demo 5/8] Goal Constitution, Drift Audit & Live Outcome Showcase (05-goal-drift-and-progress) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "05-goal-drift-and-progress", w / "d5")
@@ -260,7 +260,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 06: Smooth Cross-Language Bridge (`infal caps wrap-py` + Static Taint Firewall)
     # ------------------------------------------------------------------
-    print("=== [Demo 6/7] Smooth Python Ecosystem Bridge & Taint Firewall (06-polyglot-eco-bridge) ===")
+    print("=== [Demo 6/8] Smooth Python Ecosystem Bridge & Taint Firewall (06-polyglot-eco-bridge) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "06-polyglot-eco-bridge", w / "d6")
@@ -289,7 +289,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 07: V2.1 Objective Risk Floor, Collaborative Clarification & Dual-Mode Gate
     # ------------------------------------------------------------------
-    print("=== [Demo 7/7] V2.1 Collaborative Clarification, Risk Floor & Dual-Mode Gate (07-v21-collaborative-clarification) ===")
+    print("=== [Demo 7/8] V2.1 Collaborative Clarification, Risk Floor & Dual-Mode Gate (07-v21-collaborative-clarification) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "07-v21-collaborative-clarification", w / "d7")
@@ -440,7 +440,84 @@ def main() -> int:
             "in-policy L2 `BRAIN_AUTO` ran with ZERO human stalls (`blockerCount=0`, `clarification.blocked=false`)!\n"
         )
 
-    print("ALL 7/7 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
+    # ------------------------------------------------------------------
+    # Demo 08: Production Safety Vault, Shadow Traffic Replay & Instant Rollback
+    # ------------------------------------------------------------------
+    print("=== [Demo 8/8] Production Safety Vault, Shadow Replay & Instant Rollback (08-production-vault-and-studio) ===")
+    with tempfile.TemporaryDirectory() as td:
+        w = Path(td)
+        shutil.copytree(examples_dir / "08-production-vault-and-studio", w / "d8")
+        d8 = w / "d8"
+
+        vi = run_cmd([str(exe), "vault", "init", "--vault", ".infal-vault", "--json"], d8)
+        vij = parse_json_stdout(vi, "demo8 vault init")
+        assert vi.returncode == 0 and vij.get("ok") is True, vij
+
+        vs1 = run_cmd([str(exe), "vault", "stage", "pricing_v1.infal", "--vault", ".infal-vault", "--json"], d8)
+        vs1j = parse_json_stdout(vs1, "demo8 vault stage v1")
+        assert vs1.returncode == 0 and vs1j.get("ok") is True, vs1j
+
+        vp1 = run_cmd([str(exe), "vault", "promote", "--vault", ".infal-vault", "--json"], d8)
+        vp1j = parse_json_stdout(vp1, "demo8 vault promote v1")
+        assert vp1.returncode == 0 and vp1j.get("revision", {}).get("id") == "rev_0001", vp1j
+        print("  1) Ed25519 Signed Production Vault initialized & promoted `rev_0001`")
+
+        sh = run_cmd(
+            [
+                str(exe),
+                "shadow",
+                ".infal-vault/revisions/rev_0001.ibc.json",
+                "pricing_v2_bug.infal",
+                "--traffic",
+                "traffic.json",
+                "--out-regression",
+                "shadow_reg.infal",
+                "--json",
+            ],
+            d8,
+        )
+        shj = parse_json_stdout(sh, "demo8 shadow diff")
+        assert sh.returncode != 0 and shj.get("verdict") == "SHADOW_DIFF_BLOCKED" and shj.get("diffCases") == 1, shj
+        assert (d8 / "shadow_reg.infal").is_file(), "expected exported regression spec"
+        print(
+            f"  2) `infal shadow` vs live `rev_0001`: BLOCKED (`{shj['verdict']}`, "
+            f"matched={shj['matchedCases']}/{shj['totalCases']}, exported `shadow_reg.infal`)!"
+        )
+
+        vs_blk = run_cmd(
+            [str(exe), "vault", "stage", "pricing_v2_bug.infal", "--vault", ".infal-vault", "--traffic", "traffic.json", "--json"],
+            d8,
+        )
+        vs_blkj = parse_json_stdout(vs_blk, "demo8 vault stage blocked")
+        assert vs_blk.returncode != 0 and vs_blkj.get("ok") is False, vs_blkj
+
+        vs2 = run_cmd(
+            [
+                str(exe),
+                "vault",
+                "stage",
+                "pricing_v2_bug.infal",
+                "--vault",
+                ".infal-vault",
+                "--traffic",
+                "traffic.json",
+                "--allow-intentional-diff",
+                "--json",
+            ],
+            d8,
+        )
+        vs2j = parse_json_stdout(vs2, "demo8 vault stage v2 approved")
+        assert vs2.returncode == 0 and vs2j.get("ok") is True, vs2j
+        vp2 = run_cmd([str(exe), "vault", "promote", "--vault", ".infal-vault", "--json"], d8)
+        vp2j = parse_json_stdout(vp2, "demo8 vault promote v2")
+        assert vp2.returncode == 0 and vp2j.get("revision", {}).get("id") == "rev_0002", vp2j
+
+        rb = run_cmd([str(exe), "vault", "rollback", "--vault", ".infal-vault", "--reason", "demo_rollback", "--json"], d8)
+        rbj = parse_json_stdout(rb, "demo8 vault rollback")
+        assert rb.returncode == 0 and rbj.get("fromRevision") == "rev_0002" and rbj.get("activeRevision") == "rev_0001", rbj
+        print("  3) `infal vault stage` blocked unapproved shadow diff, then verified atomic `rev_0002 -> rev_0001` rollback!\n")
+
+    print("ALL 8/8 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
     return 0
 
 

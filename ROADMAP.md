@@ -1,10 +1,16 @@
 # Infal Public Roadmap
 
-Infal is currently in **Public Preview (`v0.57.1`)**. Our mission is singular: **close the trust gap between "AI wrote the code" and "safe to ship directly to production"** — so even non-programmers operating purely through AI can approve and run real business and autonomous-agent logic safely, without having to read raw source code or rewrite existing systems.
+Infal is currently in **Public Preview (`v0.58.0`)**. Our mission is singular: **close the trust gap between "AI wrote the code" and "safe to ship directly to production"** — so even non-programmers operating purely through AI can approve and run real business and autonomous-agent logic safely, without having to read raw source code or rewrite existing systems.
 
 ---
 
-## Shipped Milestones (`v0.43.0` – `v0.57.1`)
+## Shipped Milestones (`v0.43.0` – `v0.58.0`)
+
+- **`v0.58.0` — Production Safety Vault, Shadow Traffic Replay & Zero-Code Human Delivery Console**:
+  - **`infal shadow`**: Replays real recorded traffic or black-box traces simultaneously through currently active signed bytecode (`baseline`) and AI's new candidate (`candidate`) inside isolated deterministic sandboxes — outputting exact behavior/error/latency diff cards (`SHADOW_SAFE_TO_PROMOTE` vs `SHADOW_DIFF_BLOCKED`) and auto-exporting divergent cases as executable `#测试` regression specs.
+  - **Signed `.ibc.json` Production Vault (`infal vault init|stage|promote|rollback|status`) & `infal serve --vault`**: Enforces compile + `#测试` + 0 unconfirmed L2 sign-off + shadow replay + Ed25519 signature before staging, supports zero-downtime hot-swap (`POST /_infal/vault/reload`), and triggers **millisecond automatic circuit-breaker rollback** (`--rollback-on-errors N`) to the previous verified signed revision on runtime traps or PII taint-firewall blocks — automatically generating `auto_regression.infal` from the live failure!
+  - **Zero-Code Non-Programmer Delivery Console (`infal studio`)**: Built-in, zero-Node, single-binary Chinese/English web console (`http://127.0.0.1:4330`, CSRF-protected) featuring a top go/no-go ship gate, plain-language `#底线` safety promises, 1-click L2 business decision sign-off, interactive live outcome tryout (`自己填数试算`), shadow traffic diff table, and 1-click Ed25519 promote / instant rollback (raw `.infal` source tucked inside an optional audit drawer).
+  - Expanded built-in MCP server to **27 tools** (added read-only `infal_shadow_diff` & `infal_vault_status`, preserving strict draft/confirm & promote authority isolation) and added runnable **Demo 8 (`examples/08-production-vault-and-studio/`)**.
 
 - **`v0.57.1` — 4-Platform Native Release, Mutable-Array JIT & 4-Pillar Comparative Benchmarks**:
   - Widened Cranelift JIT (`Int64Slice` / `Int64MultiSlice` + `JitListArena` local mutable `List<i64>`) — cutting 9-target subset-DP (`W4_PATROL_DP_9`) by **`11.3×`** (`8.407 ms → 0.744 ms`, **`4.83×` faster than Python 3.14**; all 4/4 compute workloads now outrun Python `4.83×–13.0×`).
@@ -21,23 +27,7 @@ Infal is currently in **Public Preview (`v0.57.1`)**. Our mission is singular: *
 
 ---
 
-## Actively Building Next (`v0.58.0` — Production Safety Vault & Zero-Code Human Delivery Console)
-
-Now that the compile-time and verification gates are proven across 5-module architectures and deep brownfield repos, `v0.58.0` closes the remaining two gaps between **"AI generated verified code"** and **"non-programmers shipping directly to production"**:
-
-1. **Production Shadow Replay & Signed Auto-Rollback Vault (`infal shadow` + `infal vault` + `infal serve --vault`)**:
-   - **`infal shadow`**: Replay real recorded production traffic simultaneously through currently active signed bytecode (`baseline`) and AI's new candidate (`candidate`) inside isolated deterministic sandboxes — outputting an exact behavior/error/latency diff card (`SHADOW_SAFE_TO_PROMOTE` vs `SHADOW_DIFF_BLOCKED`) and auto-exporting divergent cases as `.infal` regression tests.
-   - **Signed `.ibc.json` Production Vault & Auto-Rollback**: Enforce Ed25519 certificate verification + 0 unconfirmed L2 checks before promotion, support atomic hot-swap to new signed `.ibc.json` revisions, and auto-rollback to the last known-good signed revision in milliseconds if runtime traps/error thresholds trip — automatically converting the failing black-box trace into an offline regression fixture for the AI to fix.
-2. **Zero-Code Non-Programmer Delivery Console (`infal studio` Upgrade)**:
-   - Replace the static-directory stub with a built-in, zero-Node, single-binary Chinese/English web console served directly by `infal studio <entry.infal> [--vault <dir>]`:
-     - **Plain-Language Safety Promises Card** (what tables/domains/caps the program can and cannot touch);
-     - **Live Goal Progress & Real Input→Output Showcase Table** (verify results without reading code);
-     - **1-Click L2 Business Choice Cards** (non-programmers pick options and sign off on high-risk assumptions in the browser, backed by live `infal clarify confirm`);
-     - **Shadow Traffic Diff + 1-Click Safe Promote / Instant Rollback** (raw `.infal` code tucked away in an optional audit drawer).
-
----
-
-## Longer-Term Horizon (`v0.59+`)
+## Next Milestones (`v0.59+`)
 
 - **TCB / Verifier Audit Transparency**: Publish an independently auditable minimal Trusted Computing Base (certificate verifier + policy/taint checker) and external fuzzing/soundness audit reports to earn enterprise production trust.
 - **Real-World 30-Day Production Dogfooding Case Studies**: Document real live business rules and autonomous operational skills continuously evolved by AI through Infal's Production Vault.

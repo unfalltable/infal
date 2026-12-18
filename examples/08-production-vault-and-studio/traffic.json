@@ -1,0 +1,6 @@
+[
+  { "id": "req_01", "label": "空订单", "function": "算运费", "args": [0, false] },
+  { "id": "req_02", "label": "普通两件", "function": "算运费", "args": [2, false] },
+  { "id": "req_03", "label": "VIP 三件免邮", "function": "算运费", "args": [3, true] },
+  { "id": "req_04", "label": "VIP 五件免邮", "function": "算运费", "args": [5, true] }
+]
