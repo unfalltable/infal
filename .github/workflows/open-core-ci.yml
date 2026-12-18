@@ -1,0 +1,59 @@
+name: Open-Core TCB Verifier & Spec CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify-mit-tcb:
+    name: MIT 943-LOC Verifier + 10k Fuzzer (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    steps:
+      - name: Checkout public repository
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run MIT verifier unit tests, 15 red-team classes & 10,000-iter fuzzer
+        working-directory: verifier
+        run: cargo test --locked --release -- --nocapture
+
+      - name: Audit live Ed25519-signed target capsule with standalone infal-verify
+        working-directory: verifier
+        run: |
+          cargo run --locked --release --bin infal-verify -- \
+            ../challenges/break-the-gatekeeper/target_refund.ibc.json \
+            --policy ../challenges/break-the-gatekeeper/target_policy.json \
+            --pubkey ../challenges/break-the-gatekeeper/publisher.pub
+
+  validate-open-specs:
+    name: Validate Open Specifications & MCP Manifest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate JSON schemas and spec files
+        run: |
+          python3 - <<'PY'
+          import json
+          for p in [
+              "spec/infal-spec.json",
+              "spec/infal-nl-spec.json",
+              "mcp/server.json",
+              "editors/vscode-infal/package.json",
+              "challenges/break-the-gatekeeper/target_refund.ibc.json",
+              "challenges/break-the-gatekeeper/target_policy.json",
+          ]:
+              d = json.load(open(p, encoding="utf-8"))
+              print("VALID_JSON:", p, type(d).__name__)
+          mcp = json.load(open("mcp/server.json", encoding="utf-8"))
+          assert len(mcp["description"]) <= 100, f"MCP description > 100 chars: {len(mcp['description'])}"
+          print("MCP_DESC_LEN_OK:", len(mcp["description"]))
+          PY

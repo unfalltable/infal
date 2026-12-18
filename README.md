@@ -1,6 +1,9 @@
 # Infal — A Verifiable Production Runtime & Zero-Code Safety Gate for AI-Authored Logic (`v0.58.0`)
 
-**English** | **[简体中文](README.zh-CN.md)**
+[![Open-Core TCB Verifier CI](https://github.com/unfalltable/infal/actions/workflows/open-core-ci.yml/badge.svg)](https://github.com/unfalltable/infal/actions/workflows/open-core-ci.yml)
+[![Verifier & Specs License: MIT](https://img.shields.io/badge/Verifier%20%26%20Specs-MIT-green.svg)](OPEN_CORE.md)
+
+**English** | **[简体中文](README.zh-CN.md)** | **[Open-Core Boundary (`OPEN_CORE.md`)](OPEN_CORE.md)** | **[Break-the-Gatekeeper Challenge](challenges/break-the-gatekeeper/README.md)**
 
 **Infal** is a statically verified, capability-sandboxed **production runtime and zero-code safety gate for AI-authored business and agent logic** — shipped as a **single ~12–16 MB zero-dependency executable** (plus embeddable C ABI library `infal_embed` with Cranelift JIT & Vault hot-reload) with **zero bundled local LLM required**, natively built across **Windows `x86_64`**, **Linux `x86_64`**, **Linux `ARM64` (`aarch64`)**, and **macOS Apple Silicon (`arm64`)**.
 
@@ -220,7 +223,10 @@ See [ROADMAP.md](ROADMAP.md) for upcoming milestones.
 
 ## What's Inside This Repository
 
-- **[`verifier/`](verifier/README.md)** — **MIT Open-Source 943-LOC Minimal Auditable TCB Verifier (`infal-ir` + `infal-verify` CLI + `15/15` red-team & `10,000`-iter fuzzer)** — zero compiler/VM dependencies; run `cd verifier && cargo test --release`.
+- **[`OPEN_CORE.md`](OPEN_CORE.md)** & **[`LICENSE-MIT`](LICENSE-MIT)** — Explicit Open-Core architecture & dual-license boundary (MIT Open Source vs. Proprietary preview binaries).
+- **[`verifier/`](verifier/README.md)** — **MIT Open-Source 943-LOC Minimal Auditable TCB Verifier (`infal-ir` + `infal-verify` CLI + `15/15` red-team & `10,000`-iter fuzzer)** — zero compiler/VM dependencies; run `cd verifier && cargo test --locked --release`.
+- **[`spec/`](spec/README.md)** — **MIT Open-Source Formal Specifications** (`IBC_FORMAT.md` `.ibc.json` wire protocol + machine-readable `infal-spec.json` & `infal-nl-spec.json`).
+- **[`challenges/break-the-gatekeeper/`](challenges/break-the-gatekeeper/README.md)** — Public security challenge with a real Ed25519-signed target capsule (`target_refund.ibc.json`) verifiable in `~300 µs` using only the MIT `verifier/`.
 - **[`mcp/`](mcp/README.md)** — Official MCP Registry manifest (`server.json`) & setup guide for Infal's 27-tool MCP server (`infal mcp`).
 - **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/README.md)** — **4-Pillar Comparative Benchmark Suite** (12 safety/governance scenarios, 4 bit-exact perf workloads × 5 languages, 3-model V2.1 blind runs, and **Pillar 4 hardcore 5-module & 4-level brownfield evolution suite** + raw JSON logs).
 - **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** — Reproducible **InfalBench v2.0** (12 tasks, 8 targets, 9 probes, 3 perf workloads + sanitized live head-to-head results).

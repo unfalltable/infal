@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.unfalltable/infal",
   "title": "Infal Production Safety Gate & Verifiable Runtime",
-  "description": "27-tool MCP safety gate & sandboxed runtime for AI-authored business and agent logic: catches weak tests, SQL/PII taint leaks, scope drift, unconfirmed L2 business assumptions, and shadow-traffic regressions before production.",
+  "description": "27-tool MCP safety gate & sandboxed runtime for AI-authored business and agent logic.",
   "version": "0.58.0",
   "repository": {
     "url": "https://github.com/unfalltable/infal",

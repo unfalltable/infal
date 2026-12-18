@@ -1,6 +1,9 @@
 # Infal — AI 代码的可验证生产安全舱与零代码上线台（`v0.58.0`）
 
-**[English](README.md)** | **简体中文**
+[![Open-Core TCB Verifier CI](https://github.com/unfalltable/infal/actions/workflows/open-core-ci.yml/badge.svg)](https://github.com/unfalltable/infal/actions/workflows/open-core-ci.yml)
+[![最小内核与规范: MIT](https://img.shields.io/badge/%E6%9C%80%E5%B0%8F%E5%AE%88%E9%97%A8%E4%BA%BA%E4%B8%8E%E8%A7%84%E8%8C%83-MIT-green.svg)](OPEN_CORE.md)
+
+**[English](README.md)** | **简体中文** | **[最小内核开源边界 (`OPEN_CORE.md`)](OPEN_CORE.md)** | **[943 行守门人公开攻防挑战](challenges/break-the-gatekeeper/README.md)**
 
 **Infal** 让 AI 写的业务逻辑**可试算、可拦截暗坑、可自动回滚，人不用看代码也能放心上生产**——以**单个约 12–16 MB、零外部依赖、零内置大模型的可执行文件**（及支持签名保险箱热重载与 Cranelift JIT 的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
 
@@ -188,7 +191,10 @@ infal mcp                                      # 启动内置 27 工具 MCP Serv
 
 ## 仓库目录导览
 
-- **[`verifier/`](verifier/README.md)** — **MIT 开源 943 行最小可审计 TCB 守门人（`infal-ir` + `infal-verify` CLI + `15/15` 红队 & `10,000` 次 Fuzzer）**——零编译器/VM 依赖，`cd verifier && cargo test --release` 一秒复现。
+- **[`OPEN_CORE.md`](OPEN_CORE.md)** & **[`LICENSE-MIT`](LICENSE-MIT)** — 最小内核开源架构与清晰的双许可边界说明（MIT 开源范围 vs 闭源预览二进制边界）。
+- **[`verifier/`](verifier/README.md)** — **MIT 开源 943 行最小可审计 TCB 守门人（`infal-ir` + `infal-verify` CLI + `15/15` 红队 & `10,000` 次 Fuzzer）**——零编译器/VM 依赖，`cd verifier && cargo test --locked --release` 一秒复现。
+- **[`spec/`](spec/README.md)** — **MIT 开源正式协议规范**（`IBC_FORMAT.md` `.ibc.json` 字节码协议 + 机读 `infal-spec.json` 与 `infal-nl-spec.json`）。
+- **[`challenges/break-the-gatekeeper/`](challenges/break-the-gatekeeper/README.md)** — 943 行守门人公开攻防挑战靶场（含真实 Ed25519 签名目标安全舱 `target_refund.ibc.json`，仅用开源 `verifier/` `~300 µs` 即可独立验签）。
 - **[`mcp/`](mcp/README.md)** — 27 工具内置 MCP Server 的 Official MCP Registry 清单（`server.json`）与 Claude Code / Cursor / Codex 接入指南。
 - **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/REPORT.zh-CN.md)** — **四大支柱综合对照评测套件**（12 场景 AI 安全与治理、4 负载 × 5 语言逐位性能、三模型 V2.1 盲测、**支柱四硬核 5 模块架构与 4 层深目录老项目演进**及原始 JSON）。
 - **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** — 公开可复现 **InfalBench v2.0** 评测套件（12 题、8 语言适配器、9 探针、3 性能负载及脱敏实测报告）。

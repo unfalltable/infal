@@ -5,6 +5,7 @@ dist/
 *.exe
 *.pbc.json
 *.ibc.json
+!challenges/**/*.ibc.json
 .infal-cache/
 .pons-cache/
 .pons_cache/

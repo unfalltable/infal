@@ -1,36 +1,46 @@
-Infal Software Evaluation & Distribution License
+Infal Open-Core & Evaluation Distribution License
 Copyright (c) 2026 unfalltable (Infal Author). All Rights Reserved.
 
-1. SCOPE
-This license governs the precompiled Infal binaries, toolchain artifacts,
-specification schemas, and official documentation ("Infal Distribution")
-published via this repository and its GitHub Releases.
+1. SCOPE & OPEN-CORE BOUNDARY (SEE ALSO `OPEN_CORE.md` AND `LICENSE-MIT`)
+Infal follows a Minimal-Kernel Open-Core model:
 
-Separate Example & Kit Carve-Out:
-Source code files located strictly under `examples/` and `packages/` (`.infal`
-and demo scripts) are licensed under the MIT License (see Section 6) so you may
-freely copy, adapt, and run them in your own projects.
+  (A) MIT Open-Source Components (governed solely by `LICENSE-MIT`):
+      All files located under `verifier/` (the 943-LOC compiler-independent TCB
+      verifier crate, `infal-verify` CLI, red-team suite, and 10,000-iteration
+      adversarial fuzzer), `spec/` (the `.ibc.json` bytecode format and
+      machine-readable `.infal` capsule specifications), `sdks/` (C/Python/Node
+      host SDK wrappers), `mcp/` (MCP Registry manifest & config), `examples/`,
+      `packages/`, `benchmarks/`, `challenges/`, `editors/`, and `scripts/` are
+      separately licensed under the standard MIT License (`LICENSE-MIT`). You
+      may freely inspect, audit, copy, modify, embed, and redistribute those
+      open-source components under MIT terms.
 
-2. PERMITTED USES (FREE EVALUATION, LEARNING & BENCHMARKING)
+  (B) Proprietary Precompiled Binaries & Official Distribution (governed below):
+      The precompiled Infal binaries (`infal`, `infal_embed`), compiler, VM,
+      Cranelift JIT, and Studio console published via GitHub Releases ("Infal
+      Binaries") are governed by Sections 2–5 below.
+
+2. PERMITTED USES OF PRECOMPILED BINARIES (FREE EVALUATION, LEARNING & BENCHMARKING)
 Subject to the terms below, the Copyright Holder grants you a non-exclusive,
 non-transferable, revocable, royalty-free license to:
-  (a) Download, install, and execute the official Infal binaries on machines
+  (a) Download, install, and execute the official Infal Binaries on machines
       you own or control for personal learning, technical evaluation, research,
-      and internal non-commercial prototyping;
-  (b) Write, compile, test, and run your own `.infal` programs using the Infal
-      binaries (you retain 100% ownership of the programs you write);
-  (c) Publish fair, reproducible benchmarks, reviews, tutorials, and execution
-      results referencing Infal, provided attribution is given to Infal and
-      official links are preserved.
+      security auditing, and internal non-commercial prototyping;
+  (b) Write, compile, verify, test, and run your own `.infal` capsules using
+      the Infal Binaries (you retain 100% ownership of the capsules you build);
+  (c) Publish fair, reproducible benchmarks, security audits, reviews,
+      tutorials, and execution results referencing Infal, provided attribution
+      is given to Infal and official links are preserved.
 
-3. RESTRICTIONS (PROHIBITED WITHOUT PRIOR WRITTEN LICENSE)
-You may NOT, directly or indirectly:
+3. RESTRICTIONS ON PRECOMPILED BINARIES (PROHIBITED WITHOUT PRIOR WRITTEN LICENSE)
+Regarding the proprietary Infal Binaries (not the MIT components in 1(A)), you
+may NOT, directly or indirectly:
   (a) Redistribute, mirror, resell, sublicense, rent, lease, or bundle the
-      Infal binaries into another product, SDK, cloud platform, or hosted
+      Infal Binaries into another commercial product, cloud platform, or hosted
       execution service;
   (b) Reverse engineer, decompile, disassemble, or attempt to reconstruct the
-      underlying proprietary compiler, verifier, VM, or JIT source code of
-      the Infal binaries, except to the minimal extent explicitly permitted by
+      underlying proprietary compiler, VM, JIT, or Studio source code of the
+      Infal Binaries, except to the minimal extent explicitly permitted by
       mandatory applicable law;
   (c) Remove, alter, or obscure any copyright, trademark, or attribution notices
       embedded in the software or documentation;
@@ -38,22 +48,16 @@ You may NOT, directly or indirectly:
       releases.
 
 4. COMMERCIAL & ENTERPRISE LICENSING
-Production commercial deployment, hosted multi-tenant execution, OEM embedding,
-or source-code access requires a separate written commercial license.
+Production commercial deployment of proprietary binaries, hosted multi-tenant
+execution, OEM embedding, enterprise Studio/Vault governance, or proprietary
+source access requires a separate written commercial license.
 Contact: https://github.com/unfalltable/infal (Discussions / Maintainer @unfalltable)
 
 5. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY
 THE SOFTWARE AND DOCUMENTATION ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
 KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO
-EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER
-LIABILITY ARISING FROM OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
-
-6. MIT LICENSE FOR `examples/` AND `packages/` ONLY
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-the example scripts and `.infal` kits located strictly under `examples/` and
-`packages/` in this repository, to deal in those example files without
-restriction, including without limitation the rights to use, copy, modify,
-merge, publish, distribute, sublicense, and/or sell copies of those example
-files, subject to including the copyright notice above in all copies or
-substantial portions of those files.
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
+EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
