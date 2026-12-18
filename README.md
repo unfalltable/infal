@@ -2,7 +2,9 @@
 
 **English** | **[简体中文](README.zh-CN.md)**
 
-**Infal** is a statically verified, capability-sandboxed programming language built specifically for **AI-authored and autonomous software** — shipped as a **single ~12–16 MB zero-dependency executable** (plus embeddable C ABI shared library `infal_embed`) with **zero bundled local LLM required**, natively built and verified across **Windows `x86_64`**, **Linux `x86_64`**, **Linux `ARM64` (`aarch64`)**, and **macOS Apple Silicon (`arm64`)** (no Rust, LLVM, Python, or Node.js required at runtime).
+**Infal** is a statically verified, capability-sandboxed **programming language, safety admission gate, and verifiable control plane** built specifically for **AI-authored software and autonomous agent/robot skills** — shipped as a **single ~12–16 MB zero-dependency executable** (plus embeddable C ABI shared library `infal_embed`) with **zero bundled local LLM required**, natively built and verified across **Windows `x86_64`**, **Linux `x86_64`**, **Linux `ARM64` (`aarch64`)**, and **macOS Apple Silicon (`arm64`)**.
+
+> **Scope at a Glance**: Infal is **not** trying to replace Python/Rust/Node.js for general-purpose apps, nor to replace millisecond hard-real-time RTOS loops in robotics. Instead, it sits **between LLM code generation and real-world execution** — acting as a verifiable safety gate and skill runtime while bridging existing ecosystems zero-migration via `infal caps wrap-py`/`wrap-node`, `wasm.call`, and `infal_embed`.
 
 <p align="center">
   <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 vs Python 3.14 Live Blind Run (deepseek-chat)" width="100%">
@@ -187,14 +189,16 @@ infal mcp                                # Start built-in 25-tool MCP server for
 
 ## Honest Status, Scope & Current Limitations
 
-| Dimension | Current State (`v0.57.0` — V2.1 Release) |
+| Dimension | Current State (`v0.57.1` — Public Preview) |
 |---|---|
-| **Distribution** | Zero-dependency single-file binaries (`~12–16 MB`, zero bundled LLM) + embeddable C ABI (`infal_embed`) natively built & verified across **Windows `x86_64`**, **macOS Apple Silicon (`arm64`)**, **Linux `x86_64`**, and **Linux `ARM64` (`aarch64`)**. |
+| **Positioning (What Infal Is / Is Not)** | **Is**: A vertical verifiable language, safety admission gate, and skill runtime for AI-authored business logic, multi-module agent workflows, and autonomous robot planning.<br>**Is Not**: A general-purpose drop-in replacement for Python/Rust/TS ecosystems, nor a hard-real-time RTOS reflex controller (for embodied systems, Infal verifies and sandboxes AI-generated skills before/above real-time controllers, or embeds via `infal_embed` C ABI). |
+| **Runtime & Type-System Facts** | Pure-Rust compiler, FastVM, and Cranelift JIT with standard **64-bit signed `i64` / IEEE-754 `f64` / 128-bit `std.decimal`**, standard lazy `if`/`else` branching, native Rust UTF-8 strings (`str`), deterministic step/memory quotas, and **zero bundled local LLM**. *(Note: Infal is an independent pure-Rust toolchain and is unrelated to HVM2/Bend or interaction-combinator runtimes.)* |
+| **Distribution** | Zero-dependency single-file binaries (`~12–16 MB`) + embeddable C ABI (`infal_embed`) natively built & verified across **Windows `x86_64`**, **macOS Apple Silicon (`arm64`)**, **Linux `x86_64`**, and **Linux `ARM64` (`aarch64`)**. |
 | **Unified Multilingual Surface** | Pure Controlled Natural Language in **4 languages (`en`, `zh`, `ja`, `es`)** covering traits/impls, safety watches/envelopes/failsafes, requirements, critical-rule qualifiers (`critical`/`关键规则`), and policies; legacy orthogonal syntax deprecated (`--allow-legacy-orthogonal` opt-in). |
 | **Verification, Goal Constitution & V2.1 Clarification** | Bilingual `#req`/`#需求` + **Project Goal Constitution (`infal goal`)** + **V2.1 Static `L0`/`L1`/`L2` Risk Floor, Host-LLM Collaborative Clarification Ledger (`infal clarify`), and `AUTONOMOUS`/`SUPERVISED` Dual-Mode Gate**. |
 | **Performance & Endurance** | Cranelift JIT (`Int64Slice`, `Int64MultiSlice`, `Int64MultiSliceRecord` + `JitListArena` local mutable arrays) beats Python 3.14 across **all 4/4 compute workloads (`4.83×`–`13.0×`)** — including 9-target subset-DP (`0.744 ms`) — and beats Node 24 V8 on `W2_JOBS_32K` (`0.354 ms` vs `0.371 ms`); bare-Linux 5-minute concurrent HTTP + SQLite + WebSocket soak passed `141,032` ops with `0` errors and flat `RssAnon` (`4.66 → 5.24 MB`). |
 | **Ecosystem Strategy** | Native **Local `stdio` + Remote Streamable HTTP/SSE** MCP Client Bridge (`infal.mcp.json`), 1-command **`infal caps wrap-py`/`wrap-node`**, pure-Rust **`wasmi` WebAssembly sandbox (`wasm.call`, `47.8 µs/call`)**, reverse C/Python/Node host embedding (**`infal_embed`**), pooled **PostgreSQL/MySQL/Redis**, and **25-tool built-in MCP Server** (`infal mcp`). |
-| **Known Limitations** | • **Binary Code Signing**: Precompiled binaries are unsigned during public preview (first run on Windows/macOS may prompt SmartScreen / Gatekeeper; verify `SHA256SUMS.txt`).<br>• **Multi-File Contract Friction & Repository-Scale Evolution**: Live blind runs now cover 5 models across `doubao`, `glm`, `deepseek-chat`, `GPT 6.3 Astra`, and `Gemini 4 Neon` (with `--provider anthropic/openai/gemini` ready in `run_pillar3_llm_v21.py`); strict cross-module `#pre` contracts can require extra repair turns (as observed on 3-file `T4`), and larger multi-module evolution benchmarks beyond concise single-file tasks are next on the roadmap.<br>• **Non-Numeric Dynamic Workloads**: String/JSON-heavy loops without numeric slice structure still execute on `FastVM`, and Go/Rust AOT binaries remain faster on pure CPU micro-kernels. |
+| **Known Limitations & Trust Transparency** | • **Early Community & Preview Status**: Infal is in Public Preview (`v0.57.1`) and does not yet have a large external production community.<br>• **Closed-Source Core Preview & Binary Signing**: Core compiler/VM source is currently private while all 4 benchmark suites, examples, kits, and raw JSON logs are MIT-licensed and locally reproducible; precompiled binaries are unsigned during preview (verify `SHA256SUMS.txt`). Independent TCB / verifier auditability is a planned milestone.<br>• **Strict Contract Friction & Non-Numeric Workloads**: Strict cross-module `#pre` contracts can require extra repair turns from current LLMs (as observed on 3-file `T4`); string/JSON-heavy dynamic loops without numeric slice structure run on `FastVM`, and Go/Rust AOT binaries remain faster on pure CPU micro-kernels. |
 
 See [ROADMAP.md](ROADMAP.md) for upcoming milestones.
 
@@ -202,7 +206,7 @@ See [ROADMAP.md](ROADMAP.md) for upcoming milestones.
 
 ## What's Inside This Repository
 
-- **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/README.md)** — **`v0.57.0` 3-Pillar 5-Language Comparative Benchmark Suite** (12 safety/governance scenarios, 4 bit-exact perf workloads × 5 languages, live `deepseek-chat` V2.1 blind runs + raw JSON logs).
+- **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/README.md)** — **`v0.57.1` 4-Pillar Comparative Benchmark Suite** (12 safety/governance scenarios, 4 bit-exact perf workloads × 5 languages, 3-model V2.1 blind runs, and **Pillar 4 hardcore 5-module & 4-level brownfield evolution suite** + raw JSON logs).
 - **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** — Reproducible **InfalBench v2.0** (12 tasks, 8 targets, 9 probes, 3 perf workloads + sanitized live head-to-head results).
 - **[`examples/`](examples/README.md)** — 7 runnable 30-second demos (`python scripts/run-demos.py --infal <path>`).
 - **[`docs/REQUIREMENT_INFERENCE.md`](docs/REQUIREMENT_INFERENCE.md)** — Detailed specification of compile-time ZH/EN requirement inference, JIT probing, and DB/HTTP effect constraints.

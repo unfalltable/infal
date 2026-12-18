@@ -2,7 +2,9 @@
 
 **[English](README.md)** | **简体中文**
 
-**Infal** 是一门专门面向 **AI 自主编程与受控执行** 设计的静态可验证、能力沙箱化编程语言——以**单个约 12–16 MB、零外部依赖、零内置大模型的可执行文件**（及可反向嵌入的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接下载运行（运行期无需安装 Rust、LLVM、Python、Node.js 或任何本地大模型）。
+**Infal** 是一门专门面向 **AI 自主软件与具身技能** 设计的静态可验证、能力沙箱化**编程语言、安全准入闸门与可信控制面**——以**单个约 12–16 MB、零外部依赖、零内置大模型的可执行文件**（及可反向嵌入的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
+
+> **清晰定位**：Infal **不是**为了取代 Python/Rust/Node.js 去写日常通用应用，也**不是**替代具身机器人里的毫秒级硬实时 RTOS 控制环路；它卡在**“大模型生成/修改代码”与“进入生产或物理世界执行”之间**，充当可验证的安全闸门与技能运行时，并通过 `infal caps wrap-py`/`wrap-node`、`wasm.call` 与 `infal_embed` 零迁移桥接现有生态。
 
 <p align="center">
   <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 对比 Python 3.14 真实盲测动图（deepseek-chat）" width="100%">
@@ -156,22 +158,24 @@ infal mcp                              # 启动内置 25 工具 MCP Server，直
 
 ---
 
-## 诚实说明：当前成熟度与明确边界
+## 诚实说明：定位边界、技术事实与当前局限
 
-| 维度 | 当前状态（`v0.57.0` — V2.1 正式版） |
+| 维度 | 当前状态（`v0.57.1` — 公开预览版） |
 |---|---|
-| **四平台发行形态** | **Windows `x86_64`**、**macOS Apple Silicon (`arm64`)**、**Linux `x86_64`** 与 **Linux `ARM64` (`aarch64`)** 四平台原生编译验证的单文件零依赖二进制（`~12–16 MB`，零内置大模型）+ 可嵌入动态库 `infal_embed`。 |
+| **精准定位（是什么 / 不是什么）** | **是什么**：面向高风险 AI 自主业务逻辑、多模块 Agent 工程与具身机器人技能演化的垂直安全语言、可验证准入闸门与控制面运行时。<br>**不是什么**：不是取代 Python/Rust/TS 生态的通用开发语言，也不是机器人毫秒级失稳接管的硬实时脑干/RTOS 本体（在具身智能架构中，Infal 位于大脑/小脑自主生成代码进入真实执行前的安全准入与技能运行时层，需要时经 `infal_embed` C ABI 嵌入底层宿主）。 |
+| **核心类型与运行时事实** | 纯 Rust 编译器、FastVM 与 Cranelift JIT；采用标准 **64 位有符号整数 `i64` / IEEE-754 `f64` / 128 位十进制 `std.decimal`**、常规惰性 `if`/`else` 分支求值、原生 Rust UTF-8 字符串（`str`）、确定性步数与内存配额，**零内置本地大模型**。*（注：Infal 为独立纯 Rust 工具链，与 HVM2/Bend 等交互组合子语言完全无关。）* |
+| **四平台发行形态** | **Windows `x86_64`**、**macOS Apple Silicon (`arm64`)**、**Linux `x86_64`** 与 **Linux `ARM64` (`aarch64`)** 四平台原生编译验证的单文件零依赖二进制（`~12–16 MB`）+ 可嵌入动态库 `infal_embed`。 |
 | **纯多语言受控自然语言** | 全面统一为**中 / 英 / 日 / 西 4 语受控自然语言**（原生覆盖 `#特征`/`#实现`、`#监听`/`#故障兜底`/`#底线：安全包络`、`关键规则`/`critical`、`#需求` 与策略），废弃旧正交语法（`--allow-legacy-orthogonal` 仅作逃生舱）。 |
 | **需求、目标宪法与 V2.1 协同消歧** | 中英双语 `#需求`/`#req` + **项目级需求宪法（`infal goal`）** + **V2.1 静态 L0/L1/L2 风险底线、零内置模型宿主协同假设账本（`infal clarify`）与 `AUTONOMOUS`/`SUPERVISED` 双态门禁**。 |
 | **性能与耐压实况** | Cranelift JIT（`Int64Slice`、`Int64MultiSlice`、`Int64MultiSliceRecord` + `JitListArena` 本地可变数组）**4/4 计算负载全线快于 Python 3.14（`4.83×`–`13.0×`）**——含九目标子集 DP `0.744 ms`（较 `v0.57.0` 提速 `11.3×`）——且 `W2_JOBS_32K` 快过 Node 24 V8（`0.354 ms` vs `0.371 ms`）；Linux 裸机 5 分钟 HTTP + SQLite + WebSocket 并发耐压 `141,032` 次零错误且 `RssAnon` 收敛平稳（`4.66 → 5.24 MB`）。 |
 | **生态策略** | 原生 **本地 `stdio` + 远程 Streamable HTTP/SSE** MCP 桥 + 一键 **`infal caps wrap-py`/`wrap-node`** + 纯 Rust **`wasmi` WebAssembly 沙箱（`47.8 µs/次`）** + 反向嵌入 **`infal_embed`**（C/Python/Node SDK）+ 池化 **PostgreSQL/MySQL/Redis** + **25 工具内置 MCP Server**（`infal mcp`）。 |
-| **当前明确局限** | • **代码签名**：公开预览期四平台预编译二进制暂未购买商业代码签名（Windows SmartScreen / macOS Gatekeeper 首次运行可能提示确认，可对照 `SHA256SUMS.txt` 校验）。<br>• **跨模块契约摩擦与大仓演进评测**：在线/盲测已覆盖 `doubao`、`glm`、`deepseek-chat`、`GPT 6.3 Astra` 与 `Gemini 4 Neon` 共 5 个模型；严格跨模块前置契约（如 3 文件 `T4`）会增加模型前期修复轮次，且当前 V2.1 盲测以精简单文件机制对照为主，更大规模多模块长期演进与防退化对照评测将作为下一阶段重点补齐。<br>• **非数值动态负载**：纯动态字符串/JSON 重度逻辑仍走 `FastVM`，纯 CPU 微内核仍慢于 Go/Rust AOT。 |
+| **当前明确局限与可信度透明** | • **早期社区阶段**：目前处于公开预览期（`v0.57.1`），尚未形成大规模外部生产社区。<br>• **核心闭源预览与代码签名**：核心编译器/VM 源码目前保留在私有仓库，所有 4 大支柱评测套件、示例、标准套件与原始 JSON 均 MIT 开源并可本地复现；预览期四平台预编译二进制暂未购买商业代码签名（请核对 `SHA256SUMS.txt`）。未来规划包含最小可信验证核（TCB）审计透明化。<br>• **跨模块契约摩擦与非数值负载**：严格跨模块前置契约（如 3 文件 `T4`）会增加模型前期修复轮次；纯动态字符串/JSON 重度逻辑仍走 `FastVM`，纯 CPU 微内核仍慢于 Go/Rust AOT。 |
 
 ---
 
 ## 仓库目录导览
 
-- **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/REPORT.zh-CN.md)** — **`v0.57.0` 五语言三大支柱综合对照评测套件**（12 场景 AI 安全与治理、4 负载 × 5 语言逐位性能、真实 `deepseek-chat` V2.1 模糊需求盲测及原始 JSON）。
+- **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/REPORT.zh-CN.md)** — **`v0.57.1` 四大支柱综合对照评测套件**（12 场景 AI 安全与治理、4 负载 × 5 语言逐位性能、三模型 V2.1 盲测、**支柱四硬核 5 模块架构与 4 层深目录老项目演进**及原始 JSON）。
 - **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** — 公开可复现 **InfalBench v2.0** 评测套件（12 题、8 语言适配器、9 探针、3 性能负载及脱敏实测报告）。
 - **[`examples/`](examples/README.md)** — 7 个 30 秒可复现的痛点演示（`python scripts/run-demos.py --infal <path>`）。
 - **[`docs/REQUIREMENT_INFERENCE.md`](docs/REQUIREMENT_INFERENCE.md)** — 中英双语自然语言需求推导、JIT 探测与 DB/HTTP 效应约束完整说明。
