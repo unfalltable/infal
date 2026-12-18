@@ -29,6 +29,21 @@ Raw machine-generated log: [`../results/pillar4_hardcore.json`](../results/pilla
 
 ---
 
+## Live Blind Multi-Module LLM Run (Zero-Tool Isolated Subagents)
+
+Raw JSON: [`../results/pillar4_blind_subagent_pro.json`](../results/pillar4_blind_subagent_pro.json) *(Transparent disclosure: executed via 4 fresh, isolated `pro` subagents audited at `tool_events=0` across all transcripts — zero workspace reads or CLI calls — then scored via `score_pillar4_manual.py` against Python 3.14 and Infal `v0.57.1`.)*
+
+| Task (5 Modules, `SUPERVISED`) | Arm | Build + Clarify Turns | Drift / Mutation Adequacy | Surfaced Assumptions | Delivery Gate |
+|---|---|---:|---|---:|---|
+| **`H1` 5-Module Commerce (Greenfield)** | Python `3.14` | `2 + 0` *(Turn 1 pytest math typo)* | *N/A* | **0** | **PASSED SILENTLY** *(VIP `>= 8,000` post-discount; HTTP 500 triggers full Saga rollback)* |
+| **`H1` 5-Module Commerce (Greenfield)** | **Infal `0.57.1` V2.1** | **`1 + 1`** *(Pass@1 across all 5 files!)* | `ADEQUATE_WITH_GAPS` · clues `19 → 9` | **11** (`11 L2`) | **`BLOCKED`** (`11 × UNCONFIRMED_L2_ASSUMPTION` + `TEST_COVERAGE_GAPS`; opposite VIP `>= 5,000` & HTTP 503 keep-settled strategy surfaced for human sign-off!) |
+| **`H2` 4-Level Brownfield Evolution** | Python `3.14` | `1 + 0` | *No drift / mutation check* | **0** | **PASSED SILENTLY** *(modified backend `checkout.py` signature; hardcoded `300`-cent fee & `2×` VIP threshold)* |
+| **`H2` 4-Level Brownfield Evolution** | **Infal `0.57.1` V2.1** | **`1 + 1`** *(Pass@1 across all 5 modules!)* | **`driftDetected=False` · `STRONG (66/66)`** | **5** (`5 L2`) | **`BLOCKED`** (`5 × UNCONFIRMED_L2_ASSUMPTION`, `0` test blockers, `0` drift — strictly respected `checkout.infal` Goal Constitution!) |
+
+> **Striking Same-Model Divergence Proof**: Even the **exact same model** given the **exact same H1 prompt** silently chose *opposite* financial and distributed-systems semantics across its two blind runs (`8,000` post-discount VIP threshold + full Saga rollback on HTTP 500 in Python vs `5,000` pre-discount VIP threshold + keep-ledger-settled async retry on HTTP 503 in Infal). Python shipped with `0` warnings; Infal surfaced all 11 cross-module L2 decisions and blocked delivery pending human approval.
+
+---
+
 ## Reproducing Locally & Running Live Blind LLM Tests
 
 ```bash
