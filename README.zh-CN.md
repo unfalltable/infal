@@ -33,6 +33,13 @@
 
 ## `v0.58.0`（生产安全保险箱、线上脱敏录流、零代码交付台与开源守门人）核心升级
 
+<p align="center">
+  <img src="docs/assets/studio-overview-zh.png" alt="Infal Studio 零代码上线台：L2 拦截、影子对比与自动回滚实机总览" width="100%">
+</p>
+<p align="center">
+  <img src="docs/assets/studio-demo-zh.gif" alt="Infal Studio 四步实机流程动图" width="100%">
+</p>
+
 - **零代码人类交付验收与一键上线台（`infal studio`，纯 Rust 单文件内置、零 Node）**：执行 `infal studio <entry.infal> --port 4330` 直接打开浏览器中英双语验收台——顶栏给出 `可安全上线 / 已拦截` 总闸，展示 **`12/12` 守门人 TCB 验签徽章**、**安全红线白话承诺单**、**一键拍板签字高危 L2 业务选择**、**真实试算台自己填数验结果**、**自动发现线上录流的影子双版本对比**、**熔断自动生成的 `auto_regression.infal` 预览**，并支持**【安全签名上线】**与**【一键回滚上一版】**（原始 `.infal` 默认收纳在底部审计抽屉）。
 - **脱敏线上真实流量录制（`--record-traffic`）+ 影子无副作用回放（`infal shadow`）**：`infal serve --vault .infal-vault --record-traffic` 自动将线上 `/api/*` 请求以有界环形 JSONL 录盘，**自动跳过含敏感参数、PII/SECRET 污点或密钥模式的请求，绝不落盘明文隐私**；`infal shadow` 与 `infal studio` 自动用真实录流同时回放线上基线与 AI 候选新版本（`SHADOW_SAFE_TO_PROMOTE` vs `SHADOW_DIFF_BLOCKED`）并导出 `#测试` 回归用例。
 - **Ed25519 签名生产保险箱与自动熔断秒级回滚（`infal vault` + `infal serve --vault`）**：`infal vault stage` 强制串行核查 5 道生产门禁；`infal serve --vault <dir> --rollback-on-errors 3` 支持零停机热切换（`POST /_infal/vault/reload`），一旦新版本在线上连续触发运行时异常或隐私污点拦截，毫秒级原子回滚至上一个已验签版本并自动生成 `auto_regression.infal`。

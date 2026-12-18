@@ -33,6 +33,15 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
 
 ## What's New in `v0.58.0` (Production Safety Vault, Live Traffic Loop, Zero-Code Studio & Open-Source TCB)
 
+<p align="center">
+  <img src="docs/assets/studio-01-blocked-en.png" alt="Infal Studio Zero-Code Safety Gate & L2 Sign-Off" width="100%">
+</p>
+<p align="center">
+  <img src="docs/assets/studio-03-shadow-rollback-en.png" alt="Infal Studio Shadow Traffic Diff & Millisecond Auto-Rollback" width="100%">
+</p>
+
+> Full 4-card gallery (`1270×760`): [01 Safety Gate & L2 Sign-Off](docs/assets/studio-01-blocked-en.png) · [02 Live Tryout & Safety Promises](docs/assets/studio-02-tryout-promises-en.png) · [03 Shadow Replay & Auto-Rollback](docs/assets/studio-03-shadow-rollback-en.png) · [04 943-LOC MIT TCB & Benchmarks](docs/assets/studio-04-tcb-benchmarks-en.png)
+
 - **Zero-Code Non-Programmer Delivery Console (`infal studio`, zero-Node single-binary)**: Run `infal studio <entry.infal> --port 4330` to open a built-in bilingual (EN/ZH) sign-off console (`127.0.0.1`, CSRF-protected). Without reading source code, business owners see a clear `READY_TO_SHIP / BLOCKED` gate, **`12/12` Minimal TCB Audit Badge**, **Plain-Language `#policy` Safety Promises**, **1-click L2 Business Decision Sign-Off**, an **Interactive Live Outcome Tryout** sandbox, **auto-discovered live-traffic Shadow Diff**, auto-generated `auto_regression.infal` previews, and **1-click Ed25519 Sign & Ship Live / Instant Rollback** (raw `.infal` files stay tucked in an optional collapsed audit drawer).
 - **PII-Safe Live Traffic Recording (`--record-traffic`) & Zero-Side-Effect Shadow Replay (`infal shadow`)**: `infal serve --vault .infal-vault --record-traffic` captures real production `/api/*` requests as bounded JSONL fixtures while **strictly skipping any sensitive-param, PII/SECRET-tainted, or secret-pattern request**; `infal shadow` and `infal studio` automatically replay those real traces simultaneously through active signed bytecode and AI's new candidate (`SHADOW_SAFE_TO_PROMOTE` vs `SHADOW_DIFF_BLOCKED`) and export divergent cases as executable `#test` regressions.
 - **Ed25519 Signed Production Vault & Automatic Circuit-Breaker Rollback (`infal vault` + `infal serve --vault`)**: `infal vault stage` enforces 5 sequential production gates (compile/0 stubs + 100% specs + 0 unconfirmed L2 + shadow diff + Ed25519 signing); `infal serve --vault <dir> --rollback-on-errors 3` supports zero-downtime hot-swap (`POST /_infal/vault/reload`) and automatically rolls live traffic back to the previous verified signed revision in milliseconds on consecutive runtime traps or PII taint blocks — auto-generating `auto_regression.infal` from the live failure!
