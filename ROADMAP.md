@@ -29,6 +29,6 @@ Infal is currently in **Public Preview (`v0.58.0`)**. Our mission is singular: *
 
 ## Next Milestones (`v0.59+`)
 
-- **TCB / Verifier Audit Transparency**: Publish an independently auditable minimal Trusted Computing Base (certificate verifier + policy/taint checker) and external fuzzing/soundness audit reports to earn enterprise production trust.
+- **TCB / Verifier Audit Transparency *(Part 1 Shipped: 836-LOC Minimal TCB + 10,000-Iter Fuzzer)***: Hardened `infal-ir::proof` (`836 LOC`, 2 external deps: `ed25519-dalek` & `getrandom`) with 12 compiler-independent invariants, `infal verify --tcb-audit`, and a 10,000-iteration adversarial fuzzer (`10,000/10,000` rejected, `0` panics — see [`docs/TCB_AUDIT_REPORT.md`](docs/TCB_AUDIT_REPORT.md)). Next: external third-party security review of the admission TCB + VM/JIT boundary.
 - **Real-World 30-Day Production Dogfooding Case Studies**: Document real live business rules and autonomous operational skills continuously evolved by AI through Infal's Production Vault.
 - **Embodied & Edge Skill Admission Kits**: Pre-built `#policy: envelope` and `infal_embed` C/Rust integration templates for deploying AI-evolved higher-level skills safely above real-time robotic controllers.
