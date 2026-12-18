@@ -1,8 +1,8 @@
 /**
- * Zero-dependency Node.js host SDK for invoking sandboxed `.infal` modules.
+ * Zero-dependency Node.js host SDK for invoking verified Infal safety capsules & Production Vaults.
  * Supports:
- *   1. Native in-process C ABI (`infal_embed.dll` / `libinfal_embed.so`) when `koffi` is installed, OR
- *   2. Zero-dependency `infal mcp` JSON-RPC bridge using the single-file `infal` binary.
+ *   1. Zero-dependency `infal mcp` JSON-RPC bridge (`checkSource`, `runSource`, `shadowDiff`, `vaultStatus`, `auditTcb`), AND
+ *   2. Native in-process C ABI (`infal_embed.dll` / `libinfal_embed.so` / `libinfal_embed.dylib`) with `infal_embed_load_vault` / `reload_vault` / `audit_tcb`.
  */
 
 import { spawn } from "node:child_process";
@@ -14,19 +14,45 @@ export class InfalHostClient {
     this.infalBin = infalBin;
   }
 
-  /** Compile & run a single exported function via `infal` CLI / MCP cleanly with full PolicyCap enforcement. */
   async checkSource(source, fileName = "host_embed.infal") {
-    const res = await this._callMcp("infal_verify_source", { source, fileName });
-    return res;
+    return this._callMcp("infal_verify_source", { source, fileName });
   }
 
   async runSource(source, fileName = "host_embed.infal") {
-    const res = await this._callMcp("infal_compile_and_run", { source, fileName });
-    return res;
+    return this._callMcp("infal_compile_and_run", { source, fileName });
   }
 
   async goalShowcase(entryPath, goalsPath) {
     return this._callMcp("infal_goal_showcase", { entryPath, goalsPath });
+  }
+
+  async shadowDiff(baseline, candidate, traffic) {
+    return this._callMcp("infal_shadow_diff", { baseline, candidate, traffic });
+  }
+
+  async vaultStatus(vaultDir) {
+    return this._callMcp("infal_vault_status", { vaultDir });
+  }
+
+  /** Run the 12-invariant Minimal TCB Verifier on an `.ibc.json` file via CLI `--tcb-audit --json`. */
+  auditTcb(pbcPath, pubkey = null) {
+    return new Promise((resolve, reject) => {
+      const args = ["verify", pbcPath, "--tcb-audit", "--json"];
+      if (pubkey) args.push("--pubkey", pubkey);
+      const child = spawn(this.infalBin, args, { stdio: ["ignore", "pipe", "pipe"] });
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (d) => (out += d.toString("utf8")));
+      child.stderr.on("data", (d) => (err += d.toString("utf8")));
+      child.on("error", reject);
+      child.on("close", () => {
+        try {
+          resolve(JSON.parse(out.trim()));
+        } catch (e) {
+          reject(new Error(`auditTcb parse failed: ${err || out}`));
+        }
+      });
+    });
   }
 
   _callMcp(toolName, args) {

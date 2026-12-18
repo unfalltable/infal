@@ -1,20 +1,20 @@
-# Infal `v0.58.0`（生产签名保险箱 · 影子流量回放 · 零代码人类交付控制台）
+# Infal `v0.58.0`（AI 代码的可验证生产安全舱 · 零代码人类上线台）
 
 **[English](README.md)** | **简体中文**
 
-**Infal** 是面向 **“AI 全程编写与运维软件”** 设计的静态可验证、能力沙箱化**安全运行时与生产交付闸门**——以**单个约 12–16 MB、零外部依赖、零内置大模型的可执行文件**（及可反向嵌入的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
+**Infal** 是面向 **“AI 全程编写与运维软件”** 设计的静态可验证、能力沙箱化**生产安全闸门、运行时与零代码人类交付控制台**——以**单个约 12–16 MB、零外部依赖、零内置大模型的可执行文件**（及支持签名保险箱热重载与 Cranelift JIT 的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
 
-> **核心定位（给非程序员和研发团队的一句话）**：**你只管提需求、看真实试算结果、拍板关键业务选择——完全不需要看代码、也不需要会编程**；写代码与修 Bug 全交给 AI 通过 27 个 MCP 工具完成，守住安全红线、防 AI 糊弄、拦截高危盲猜、影子回放验真并保驾护航直接上生产交给 Infal。同时通过 `wrap-py`/`wrap-node`/`wasm.call`/`infal_embed` 零迁移嵌入现有系统。*（Infal 是 AI 代码的生产防爆舱与安全准入闸门——不是取代 Python/Rust 生态的通用语言，也不是机器人毫秒级硬实时 RTOS 本体。）*
+> **核心定位（给非程序员和研发团队的一句话）**：**你只管提需求、看真实试算结果、拍板关键业务选择——完全不需要看代码、也不需要学新编程语言**。Infal 不要求人类切换通用语言，而是把 `.infal` 作为**给 AI 写入的可验证安全舱格式**（角色类似 Terraform 的 HCL、OPA 的 Rego、AWS 的 Cedar）：写代码与修 Bug 全交给 AI 通过 27 个 MCP 工具完成，守住安全红线、防 AI 糊弄、拦截高危盲猜、录制脱敏线上流量做影子回放、由 **MIT 开源 943 行最小守门人（[`verifier/`](verifier/README.md)）**验签放行并在异常时毫秒级自动回滚，全都交给 Infal——同时通过 `wrap-py`/`wrap-node`/`wasm.call`/`infal_embed` 无缝挂接现有 Python/Node/C 系统。*（不是取代 Python/Rust 生态的通用编程语言，也不是机器人毫秒级硬实时 RTOS 本体。）*
 
 <p align="center">
   <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 对比 Python 3.14 真实盲测动图（deepseek-chat）" width="100%">
 </p>
 
-自 **`v0.50+`** 起，Infal 全面收敛为**纯多语言受控自然语言**作为唯一一等对外语法（原生支持**中 / 英 / 日 / 西四语**），源码统一保存为 **`.infal`** 文件；`v0.57`–`v0.58` 在全栈运行时之上补齐 **静态 L0/L1/L2 风险定级与协同消歧（MCP 扩充至 27 工具，硬隔离 AI 草案权与人类拍板权）、`infal shadow` 影子流量对比、Ed25519 签名保险箱与线上异常自动熔断回滚（`infal vault` / `infal serve --vault`）、纯 Rust 单文件零代码人类交付台（`infal studio`）以及 836 行最小可审计准入内核（`infal verify --tcb-audit`，10,000/10,000 对抗模糊测试全拦截）**——既让非程序员无需看代码就能安全放行 AI 写的业务程序，也保证自主机器人在 `#底线` 宪法围栏内零停顿自由进化。
+底层 `.infal` 采用**多语言受控自然语言**（原生支持**中 / 英 / 日 / 西四语**），便于人类抽查且针对大模型一次过率深度优化；`v0.57`–`v0.58` 在全栈运行时之上补齐 **静态 L0/L1/L2 风险定级与协同消歧（27 工具 MCP，[`mcp/server.json`](mcp/server.json)）、`infal serve --record-traffic` 脱敏真实流量录制 + `infal shadow` 影子对比、Ed25519 签名保险箱与自动熔断回滚（`infal vault` / `infal serve --vault`）、纯 Rust 单文件零代码人类上线台（`infal studio`）、支持签名保险箱热重载与 Cranelift JIT 的 `infal_embed` SDK，以及 MIT 开源的 943 行最小可审计准入核（[`verifier/`](verifier/README.md)，`15/15` 红队用例与 `10,000/10,000` 对抗模糊测试 `0.57s` 全拦截）**。
 
 ---
 
-## 为什么要做一门新语言？直击 AI 写代码的 5 个真实痛点
+## 为什么需要 AI 生产安全舱？直击 AI 写代码上线后的 5 个真实翻车痛点
 
 让大模型自主写代码、持续改代码时，语法报错从来不是最危险的；真正致命的事故往往发生在**“普通单测全部变绿之后”**：
 
@@ -28,12 +28,13 @@
 
 ---
 
-## `v0.58.0`（生产安全保险箱与零代码人类交付台）核心升级
+## `v0.58.0`（生产安全保险箱、线上脱敏录流、零代码交付台与开源守门人）核心升级
 
-- **零代码人类交付验收与一键上线台（`infal studio`，纯 Rust 单文件内置、零 Node）**：执行 `infal studio <entry.infal> --port 4330` 直接打开浏览器中英双语验收台——顶栏给出 `可安全上线 / 已拦截` 总闸，业务方无需看代码即可阅读**安全红线白话承诺单**（数据库/外网/隐私防火墙/防死循环上限）、**一键拍板签字高危 L2 业务选择**、在**真实试算台自己填数验结果**、核对**影子流量双版本对比**并点击**【安全签名上线】**或**【一键回滚上一版】**（原始 `.infal` 代码默认收纳在底部可选审计抽屉中）。
-- **影子流量无副作用双版本回放（`infal shadow`）**：把真实录制流量或 `infal run --record` 黑匣子录屏同时回放给线上签名基线与 AI 候选新版本，精确报告输出偏差、新增异常、P50/P95 延迟（`SHADOW_SAFE_TO_PROMOTE` vs `SHADOW_DIFF_BLOCKED`），并自动将偏差用例导出为可执行 `#测试` 回归文件。
-- **Ed25519 签名生产保险箱与自动熔断秒级回滚（`infal vault` + `infal serve --vault`）**：`infal vault stage` 强制串行核查 5 道生产门禁（静态安全/0 占位 + 100% `#测试` + 0 未确认 L2 + 影子流量比对 + Ed25519 密码学签名）；`infal serve --vault <dir> --rollback-on-errors 3` 支持零停机热切换（`POST /_infal/vault/reload`），一旦新版本在线上连续触发运行时异常或隐私污点拦截，毫秒级原子回滚至上一个已验签版本并自动生成 `auto_regression.infal` 回归用例。
-- **MCP 扩充至 27 工具 & 新增 Demo 8**：新增只读 MCP 工具 `infal_shadow_diff` 与 `infal_vault_status`（保持 AI 草案/观测权与人类拍板/发布权硬隔离）；新增公开示范 [`examples/08-production-vault-and-studio/`](examples/08-production-vault-and-studio/)（`run-demos.py` **8/8** 全通）。
+- **零代码人类交付验收与一键上线台（`infal studio`，纯 Rust 单文件内置、零 Node）**：执行 `infal studio <entry.infal> --port 4330` 直接打开浏览器中英双语验收台——顶栏给出 `可安全上线 / 已拦截` 总闸，展示 **`12/12` 守门人 TCB 验签徽章**、**安全红线白话承诺单**、**一键拍板签字高危 L2 业务选择**、**真实试算台自己填数验结果**、**自动发现线上录流的影子双版本对比**、**熔断自动生成的 `auto_regression.infal` 预览**，并支持**【安全签名上线】**与**【一键回滚上一版】**（原始 `.infal` 默认收纳在底部审计抽屉）。
+- **脱敏线上真实流量录制（`--record-traffic`）+ 影子无副作用回放（`infal shadow`）**：`infal serve --vault .infal-vault --record-traffic` 自动将线上 `/api/*` 请求以有界环形 JSONL 录盘，**自动跳过含敏感参数、PII/SECRET 污点或密钥模式的请求，绝不落盘明文隐私**；`infal shadow` 与 `infal studio` 自动用真实录流同时回放线上基线与 AI 候选新版本（`SHADOW_SAFE_TO_PROMOTE` vs `SHADOW_DIFF_BLOCKED`）并导出 `#测试` 回归用例。
+- **Ed25519 签名生产保险箱与自动熔断秒级回滚（`infal vault` + `infal serve --vault`）**：`infal vault stage` 强制串行核查 5 道生产门禁；`infal serve --vault <dir> --rollback-on-errors 3` 支持零停机热切换（`POST /_infal/vault/reload`），一旦新版本在线上连续触发运行时异常或隐私污点拦截，毫秒级原子回滚至上一个已验签版本并自动生成 `auto_regression.infal`。
+- **MIT 开源 943 行最小可审计 TCB 守门人（[`verifier/`](verifier/README.md)）**：不信 AI，甚至不需要盲信编译器——决定字节码能否放行进生产的独立 12 不变量校验核（仅依赖 `ed25519-dalek` 与 `getrandom`，严格白名单 `TCB-12` 覆盖直接调用、闭包、`CallIndirect` 与 `CallMethod`）+ 独立 `infal-verify` CLI + `15/15` 红队与 `10,000` 次对抗 Fuzzer 现已在公开仓 **MIT 开源**（`cd verifier && cargo test --release` 仅 `0.57s` 本机亲测复现）。
+- **生产级 `infal_embed`（签名保险箱热重载 + Cranelift JIT）与 MCP 注册清单**：C/Python/Node SDK 新增 `load_pbc`、`load_vault`、零重启 `reload_vault` 与 `audit_tcb`（全走 12 不变量 TCB + Cranelift JIT）；提供 27 工具 Official MCP Registry 清单 [`mcp/server.json`](mcp/server.json) 与示范 [`examples/08-production-vault-and-studio/`](examples/08-production-vault-and-studio/)（`run-demos.py` **8/8** 全通）。
 
 ## `v0.57.0`（V2.1 协同消歧与双态门禁）核心升级
 
@@ -162,9 +163,9 @@ infal serve app.infal --port 4320              # 异步 Tokio + TLS 1.3 + Promet
 infal clarify review main.infal --json         # V2.1 静态 L0/L1/L2 风险定级与协同假设账本审查
 infal shadow base.ibc.json cand.infal --traffic t.json  # 影子流量无副作用双版本对比与回归导出
 infal vault stage main.infal && infal vault promote     # 5 道门禁 + Ed25519 签名生产保险箱
-infal serve --vault .infal-vault --rollback-on-errors 3 # 零停机热切换 + 连续异常毫秒级自动回滚
+infal serve --vault .infal-vault --rollback-on-errors 3 --record-traffic # 零停机热切换、自动熔断回滚与脱敏录流
 infal studio main.infal --port 4330            # 纯 Rust 单文件零代码人类交付与一键上线控制台（零 Node）
-infal verify app.ibc.json --tcb-audit --md     # 836 行最小可审计 TCB 准入核 12 项不变式验签报告
+infal verify app.ibc.json --tcb-audit --md     # 943 行 MIT 开源最小 TCB 准入核 12 项不变式验签报告
 infal mcp                                      # 启动内置 27 工具 MCP Server，直接接入 Claude Code / Codex / Cursor
 ```
 
@@ -178,29 +179,32 @@ infal mcp                                      # 启动内置 27 工具 MCP Serv
 | **核心类型与运行时事实** | 纯 Rust 编译器、FastVM 与 Cranelift JIT；采用标准 **64 位有符号整数 `i64` / IEEE-754 `f64` / 128 位十进制 `std.decimal`**、常规惰性 `if`/`else` 分支求值、原生 Rust UTF-8 字符串（`str`）、确定性步数与内存配额，**零内置本地大模型**。*（注：Infal 为独立纯 Rust 工具链，与 HVM2/Bend 等交互组合子语言完全无关。）* |
 | **四平台发行形态** | **Windows `x86_64`**、**macOS Apple Silicon (`arm64`)**、**Linux `x86_64`** 与 **Linux `ARM64` (`aarch64`)** 四平台原生编译验证的单文件零依赖二进制（`~12–16 MB`）+ 可嵌入动态库 `infal_embed`。 |
 | **纯多语言受控自然语言** | 全面统一为**中 / 英 / 日 / 西 4 语受控自然语言**（原生覆盖 `#特征`/`#实现`、`#监听`/`#故障兜底`/`#底线：安全包络`、`关键规则`/`critical`、`#需求` 与策略），废弃旧正交语法（`--allow-legacy-orthogonal` 仅作逃生舱）。 |
-| **验证、协同消歧与生产保险箱** | 中英双语 `#需求`/`#req` + **项目级需求宪法（`infal goal`）** + **V2.1 静态 L0/L1/L2 风险底线与协同消歧（`infal clarify`）** + **`infal shadow` 影子回放、Ed25519 签名自动回滚保险箱（`infal vault` / `infal serve --vault`）、零代码交付台（`infal studio`）与 836 行最小 TCB 验证核（`infal verify --tcb-audit`）**。 |
+| **验证、协同消歧与生产保险箱** | 中英双语 `#需求`/`#req` + **项目级需求宪法（`infal goal`）** + **V2.1 静态 L0/L1/L2 风险底线与协同消歧（`infal clarify`）** + **脱敏 `--record-traffic` + `infal shadow` 影子回放、Ed25519 签名自动回滚保险箱（`infal vault` / `infal serve --vault`）、零代码交付台（`infal studio`）与 MIT 开源 943 行最小 TCB 验证核（[`verifier/`](verifier/README.md)）**。 |
 | **性能与耐压实况** | Cranelift JIT（`Int64Slice`、`Int64MultiSlice`、`Int64MultiSliceRecord` + `JitListArena` 本地可变数组）**4/4 计算负载全线快于 Python 3.14（`4.83×`–`13.0×`）**——含九目标子集 DP `0.744 ms`（较 `v0.57.0` 提速 `11.3×`）——且 `W2_JOBS_32K` 快过 Node 24 V8（`0.354 ms` vs `0.371 ms`）；Linux 裸机 5 分钟 HTTP + SQLite + WebSocket 并发耐压 `141,032` 次零错误且 `RssAnon` 收敛平稳（`4.66 → 5.24 MB`）。 |
-| **生态策略** | 原生 **本地 `stdio` + 远程 Streamable HTTP/SSE** MCP 桥 + 一键 **`infal caps wrap-py`/`wrap-node`** + 纯 Rust **`wasmi` WebAssembly 沙箱（`47.8 µs/次`）** + 反向嵌入 **`infal_embed`**（C/Python/Node SDK）+ 池化 **PostgreSQL/MySQL/Redis** + **27 工具内置 MCP Server**（`infal mcp`）。 |
-| **当前明确局限与可信度透明** | • **早期社区与真实跑单案例**：目前处于公开预览期（`v0.58.0`），尚未形成大规模外部生产社区与 30 天外部真实业务连续跑单案例。<br>• **核心闭源与第三方审计**：核心编译器/VM 源码目前保留在私有仓库，所有 4 大支柱评测套件、8 个示范、标准套件与原始 JSON 均 MIT 开源并可本地复现。我们已公开 **836 行最小准入 TCB 验证核与 10,000 次对抗模糊测试报告**（[`docs/TCB_AUDIT_REPORT.md`](docs/TCB_AUDIT_REPORT.md)），但尚未完成外部独立第三方安全机构审计；预览期二进制暂未购买商业代码签名（请核对 `SHA256SUMS.txt`）。<br>• **自动回滚与契约边界**：线上异常自动熔断回滚保护无状态代码版本切换，无法自动逆转已提交的外部数据库写入或第三方打款（仍需业务侧幂等/补偿）；严格跨模块前置契约会增加模型前期修复轮次；纯 CPU 微内核仍慢于 Go/Rust AOT。 |
+| **生态策略** | 原生 **本地 `stdio` + 远程 Streamable HTTP/SSE** MCP 桥 + 一键 **`infal caps wrap-py`/`wrap-node`** + 纯 Rust **`wasmi` WebAssembly 沙箱（`47.8 µs/次`）** + 反向嵌入 **`infal_embed`**（支持签名 PBC/Vault 12 不变量验签、热重载与 Cranelift JIT，附 C/Python/Node SDK）+ 池化 **PostgreSQL/MySQL/Redis** + **27 工具内置 MCP Server**（[`mcp/server.json`](mcp/server.json)）。 |
+| **当前明确局限与可信度透明** | • **早期社区与真实跑单案例**：目前处于公开预览期（`v0.58.0`），尚未形成大规模外部生产社区与 30 天外部真实业务连续跑单案例。<br>• **最小内核开源 vs 编译器私有**：决定字节码准入的 **943 行最小 TCB 验证核与 10,000 次对抗模糊测试（[`verifier/`](verifier/README.md)）** 以及全部 4 大支柱评测、8 个示范、标准套件与 SDK 均已 **MIT 开源**并可本机亲手审计复现；核心编译器/VM/Studio 源码在预览期暂留私有仓库，尚未委托付费第三方安全机构对 VM/JIT 执行层做独立审计；预览期二进制暂未购买商业代码签名（请核对 `SHA256SUMS.txt`）。<br>• **自动回滚与契约边界**：线上异常自动熔断回滚保护无状态代码版本切换，无法自动逆转已提交的外部数据库写入或第三方打款（仍需业务侧幂等/补偿）；严格跨模块前置契约会增加模型前期修复轮次；纯 CPU 微内核仍慢于 Go/Rust AOT。 |
 
 ---
 
 ## 仓库目录导览
 
+- **[`verifier/`](verifier/README.md)** — **MIT 开源 943 行最小可审计 TCB 守门人（`infal-ir` + `infal-verify` CLI + `15/15` 红队 & `10,000` 次 Fuzzer）**——零编译器/VM 依赖，`cd verifier && cargo test --release` 一秒复现。
+- **[`mcp/`](mcp/README.md)** — 27 工具内置 MCP Server 的 Official MCP Registry 清单（`server.json`）与 Claude Code / Cursor / Codex 接入指南。
 - **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/REPORT.zh-CN.md)** — **四大支柱综合对照评测套件**（12 场景 AI 安全与治理、4 负载 × 5 语言逐位性能、三模型 V2.1 盲测、**支柱四硬核 5 模块架构与 4 层深目录老项目演进**及原始 JSON）。
 - **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** — 公开可复现 **InfalBench v2.0** 评测套件（12 题、8 语言适配器、9 探针、3 性能负载及脱敏实测报告）。
 - **[`examples/`](examples/README.md)** — **8 个** 30 秒可复现的痛点演示（`python scripts/run-demos.py --infal <path>`），含 Demo 8 生产签名保险箱、影子流量拦截与零代码交付台。
-- **[`docs/TCB_AUDIT_REPORT.md`](docs/TCB_AUDIT_REPORT.md)** — 836 行最小可审计 TCB 准入核架构、12 条不变式、8 项自审计漏洞修复与 10,000 次对抗模糊测试结果。
+- **[`docs/TCB_AUDIT_REPORT.md`](docs/TCB_AUDIT_REPORT.md)** — 943 行最小可审计 TCB 准入核架构、12 条不变式、12 项自审计漏洞修复与 10,000 次对抗模糊测试结果。
 - **[`docs/REQUIREMENT_INFERENCE.md`](docs/REQUIREMENT_INFERENCE.md)** — 中英双语自然语言需求推导、JIT 探测与 DB/HTTP 效应约束完整说明。
 - **[`docs/tutorial/`](docs/tutorial/README.md)** — 渐进式 16 章教程（**21/21** 纯受控自然语言代码块自动验真）。
 - **[`packages/`](packages/README.md)** — 可复用 `.infal` 标准套件（`web_kit`、`data_kit`、`agent_kit`）。
+- **[`sdks/`](sdks/)** — 零依赖 C / Python / Node 宿主嵌入 SDK（支持签名 PBC/Vault 加载、热重载与 Cranelift JIT）。
 - **[`ROADMAP.md`](ROADMAP.md)** & **[`SECURITY.md`](SECURITY.md)** — 公开路线图与安全漏洞私密披露指南。
 
 ---
 
 ## 许可协议与使用边界
 
+- **最小可审计 TCB 验证核（`verifier/`）、示例代码（`examples/`）、标准套件（`packages/`）、宿主 SDK（`sdks/`）、MCP 清单（`mcp/`）与基准套件（`benchmarks/`）**：全部采用 **MIT 开源协议**，可自由审计守门人源码、复现 10,000 次对抗测试及所有基准实验。
 - **预编译二进制与官方文档**：Copyright © 2026 `unfalltable`，**保留所有权利（All Rights Reserved）**。免费授权个人与团队用于**学习、技术评估、研究、内部非商用原型与公平公开评测**；未经书面授权禁止二次分发二进制、反编译或封装为商业产品/托管服务。详情见 [LICENSE](LICENSE) 与 [TRADEMARKS.md](TRADEMARKS.md)。
-- **示例代码（`examples/`）、标准套件（`packages/`）与基准套件（`benchmarks/`）**：单独采用 **MIT 协议**，可自由复制、修改、复现与审计。
-- **你编写的程序**：你使用 Infal 编写的所有 `.infal` 程序归你 100% 所有。
-- **核心编译器与虚拟机源码**：公开预览阶段保留在独立私有仓库中维护。
+- **你编写的安全舱逻辑**：你使用 Infal 构建的所有 `.infal` 业务逻辑归你 100% 所有。
+- **核心编译器、虚拟机与 Studio 源码**：公开预览阶段保留在独立私有仓库中维护。

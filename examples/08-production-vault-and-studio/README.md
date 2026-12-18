@@ -24,6 +24,6 @@ Demonstrates Infal's end-to-end **AI-to-Production Safety Gate** without requiri
    infal vault init --vault .infal-vault
    infal vault stage pricing_v1.infal --vault .infal-vault
    infal vault promote --vault .infal-vault
-   infal serve --vault .infal-vault --port 4320 --rollback-on-errors 2
+   infal serve --vault .infal-vault --port 4320 --rollback-on-errors 2 --record-traffic
    ```
-   If a newly promoted revision triggers consecutive runtime traps or taint-firewall blocks in production, `infal serve --vault` atomically rolls live traffic back to the previous Ed25519-signed revision in milliseconds and writes a reproducible `#测试` regression block to `.infal-vault/auto_regression.infal`.
+   `--record-traffic` captures real production `/api/*` calls into `.infal-vault/recorded_traffic.jsonl` (automatically skipping any sensitive-param, PII/SECRET-tainted, or secret-pattern request) so `infal studio` and `infal shadow` can replay real traffic with zero extra flags. If a newly promoted revision triggers consecutive runtime traps or taint-firewall blocks in production, `infal serve --vault` atomically rolls live traffic back to the previous Ed25519-signed revision in milliseconds and writes a reproducible `#测试` regression block to `.infal-vault/auto_regression.infal`.

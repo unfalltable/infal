@@ -1,4 +1,5 @@
 # Never commit compiled binaries, caches, or local staging artifacts to Git
+target/
 release-staging/
 dist/
 *.exe
