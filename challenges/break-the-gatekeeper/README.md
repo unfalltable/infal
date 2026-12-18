@@ -6,6 +6,20 @@
 
 ## 1. Verify the Live Signed Capsule Yourself (Zero Proprietary Binary Needed)
 
+Run our 1-command verifier script (or invoke `cargo` directly):
+
+```bash
+# macOS / Linux
+./verify.sh                         # Run 10,000-iter fuzzer + verify official target_refund.ibc.json
+./verify.sh my_attack.ibc.json      # Test your own crafted attack artifact
+
+# Windows PowerShell
+.\verify.ps1
+.\verify.ps1 .\my_attack.ibc.json
+```
+
+Or manually:
+
 ```bash
 cd verifier
 cargo test --locked --release -- --nocapture

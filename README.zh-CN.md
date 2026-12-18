@@ -194,7 +194,7 @@ infal mcp                                      # 启动内置 27 工具 MCP Serv
 - **[`OPEN_CORE.md`](OPEN_CORE.md)** & **[`LICENSE-MIT`](LICENSE-MIT)** — 最小内核开源架构与清晰的双许可边界说明（MIT 开源范围 vs 闭源预览二进制边界）。
 - **[`verifier/`](verifier/README.md)** — **MIT 开源 943 行最小可审计 TCB 守门人（`infal-ir` + `infal-verify` CLI + `15/15` 红队 & `10,000` 次 Fuzzer）**——零编译器/VM 依赖，`cd verifier && cargo test --locked --release` 一秒复现。
 - **[`spec/`](spec/README.md)** — **MIT 开源正式协议规范**（`IBC_FORMAT.md` `.ibc.json` 字节码协议 + 机读 `infal-spec.json` 与 `infal-nl-spec.json`）。
-- **[`challenges/break-the-gatekeeper/`](challenges/break-the-gatekeeper/README.md)** — 943 行守门人公开攻防挑战靶场（含真实 Ed25519 签名目标安全舱 `target_refund.ibc.json`，仅用开源 `verifier/` `~300 µs` 即可独立验签）。
+- **[`challenges/`](challenges/README.md)** — 两大 5 分钟公开靶场：**[挑战 A：打穿 943 行 MIT 守门人](challenges/break-the-gatekeeper/README.md)**（`./verify.sh` / `.\verify.ps1` 一键核验真实 Ed25519 签名安全舱）与 **[挑战 B：自带 AI 盲跑 3 道真实生产题](challenges/ai-production-showdown/README.md)**（用你自己的 Claude Code / Cursor / Codex 对照裸写 Python vs Infal MCP，含 `score_showdown.py` 客观计分器）。
 - **[`mcp/`](mcp/README.md)** — 27 工具内置 MCP Server 的 Official MCP Registry 清单（`server.json`）与 Claude Code / Cursor / Codex 接入指南。
 - **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/REPORT.zh-CN.md)** — **四大支柱综合对照评测套件**（12 场景 AI 安全与治理、4 负载 × 5 语言逐位性能、三模型 V2.1 盲测、**支柱四硬核 5 模块架构与 4 层深目录老项目演进**及原始 JSON）。
 - **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** — 公开可复现 **InfalBench v2.0** 评测套件（12 题、8 语言适配器、9 探针、3 性能负载及脱敏实测报告）。

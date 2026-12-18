@@ -62,4 +62,5 @@ jobs:
           assert mcp["packages"][0]["identifier"] == pkg["name"]
           print("MCP_REGISTRY_CHECK_OK:", mcp["name"], "npm=", pkg["name"], "desc_len=", len(mcp["description"]))
           PY
+          python3 -m py_compile challenges/ai-production-showdown/score_showdown.py
           node --check mcp/npm-wrapper/bin/infal-mcp.mjs
