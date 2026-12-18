@@ -73,12 +73,12 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
 
 ## 30-Second Quickstart (Zero Toolchain Dependencies)
 
-1. Download the precompiled single binary for your platform from **[GitHub Releases (`v0.57.1`)](https://github.com/unfalltable/infal/releases/tag/v0.57.1)**:
-   - **Windows `x86_64`**: `infal-v0.57.1-windows-x86_64.exe` + `infal_embed-v0.57.1-windows-x86_64.dll`
-   - **macOS Apple Silicon (`arm64`)**: `infal-v0.57.1-macos-arm64` + `libinfal_embed-v0.57.1-macos-arm64.dylib`
-   - **Linux `x86_64`**: `infal-v0.57.1-linux-x86_64` + `libinfal_embed-v0.57.1-linux-x86_64.so`
-   - **Linux `ARM64` (`aarch64`)**: `infal-v0.57.1-linux-arm64` + `libinfal_embed-v0.57.1-linux-arm64.so`
-   - Checksums: `SHA256SUMS.txt`
+1. Download the latest precompiled single binary for your platform from **[GitHub Releases (`v0.58.0` / Latest)](https://github.com/unfalltable/infal/releases/latest)**:
+   - **Windows `x86_64`**: `infal-v0.58.0-windows-x86_64.exe` + `infal_embed-v0.58.0-windows-x86_64.dll`
+   - **macOS Apple Silicon (`arm64`)**: `infal-v0.58.0-macos-arm64` + `libinfal_embed-v0.58.0-macos-arm64.dylib`
+   - **Linux `x86_64`**: `infal-v0.58.0-linux-x86_64` + `libinfal_embed-v0.58.0-linux-x86_64.so`
+   - **Linux `ARM64` (`aarch64`)**: `infal-v0.58.0-linux-arm64` + `libinfal_embed-v0.58.0-linux-arm64.so`
+   - Checksums: `SHA256SUMS.txt` *(or audit the MIT open-source 943-LOC TCB verifier directly from source via `cd verifier && cargo test --locked --release`)*
 2. Verify the binary and run all **8 live showcase demos**:
 
 ```bash

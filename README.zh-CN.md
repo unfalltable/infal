@@ -73,12 +73,12 @@
 
 ## 30 秒开箱实测（零依赖）
 
-1. 从 **[GitHub Releases (`v0.57.1`)](https://github.com/unfalltable/infal/releases/tag/v0.57.1)** 下载对应平台的预编译单文件二进制：
-   - **Windows `x86_64`**：`infal-v0.57.1-windows-x86_64.exe` + `infal_embed-v0.57.1-windows-x86_64.dll`
-   - **macOS Apple Silicon (`arm64`)**：`infal-v0.57.1-macos-arm64` + `libinfal_embed-v0.57.1-macos-arm64.dylib`
-   - **Linux `x86_64`**：`infal-v0.57.1-linux-x86_64` + `libinfal_embed-v0.57.1-linux-x86_64.so`
-   - **Linux `ARM64` (`aarch64`)**：`infal-v0.57.1-linux-arm64` + `libinfal_embed-v0.57.1-linux-arm64.so`
-   - 校验文件：`SHA256SUMS.txt`
+1. 从 **[GitHub Releases（`v0.58.0` / 最新版）](https://github.com/unfalltable/infal/releases/latest)** 下载对应平台的预编译单文件二进制：
+   - **Windows `x86_64`**：`infal-v0.58.0-windows-x86_64.exe` + `infal_embed-v0.58.0-windows-x86_64.dll`
+   - **macOS Apple Silicon (`arm64`)**：`infal-v0.58.0-macos-arm64` + `libinfal_embed-v0.58.0-macos-arm64.dylib`
+   - **Linux `x86_64`**：`infal-v0.58.0-linux-x86_64` + `libinfal_embed-v0.58.0-linux-x86_64.so`
+   - **Linux `ARM64` (`aarch64`)**：`infal-v0.58.0-linux-arm64` + `libinfal_embed-v0.58.0-linux-arm64.so`
+   - 校验文件：`SHA256SUMS.txt` *（无需下载闭源二进制也可直接从源码跑 `cd verifier && cargo test --locked --release` 审计 943 行 MIT 开源守门人）*
 2. 一键运行全部 **8 个可复现演示**：
 
 ```bash
