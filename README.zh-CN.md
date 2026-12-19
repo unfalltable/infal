@@ -7,7 +7,10 @@
 
 **Infal** 让 AI 写的业务逻辑**可试算、可拦截暗坑、可自动回滚，人不用看代码也能放心上生产**——以**单个约 12–16 MB、零外部依赖、零内置大模型的可执行文件**（及支持签名保险箱热重载与 Cranelift JIT 的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
 
-> **核心定位（对外是什么 / 底层是什么）**：**你只管提需求、看真实试算结果、拍板高危业务选择——完全不需要看代码、也不需要学新编程语言**。Infal 对外不是一门要求人类切换生态的通用编程语言，而是**AI 业务逻辑的可验证生产安全舱与零代码上线台**；底层坦诚包含一种**专门给 AI 写入的多语言受控自然语言安全舱格式 `.infal`**（角色类似 Terraform 的 HCL、OPA 的 Rego、AWS 的 Cedar）与纯 Rust 沙箱运行时：AI 通过 27 个内置 MCP 工具编写和维护 `.infal` 安全舱，Infal 守住安全红线、防 AI 糊弄、拦截高危盲猜、录制脱敏线上流量做影子回放、由 **MIT 开源 943 行最小守门人（[`verifier/`](verifier/README.md)）**验签放行并在异常时毫秒级自动回滚，同时经 `wrap-py`/`wrap-node`/`wasm.call`/`infal_embed` 无缝挂接现有 Python/Node/C 系统。*（不是取代 Python/Rust 生态的通用语言，也不是机器人毫秒级硬实时 RTOS 本体。）*
+> **核心定位（对外是什么 / 底层是什么）**：**你只管提需求、看真实试算结果、拍板高危业务选择——完全不需要看代码、也不需要学新编程语言**。Infal 对外不是一门要求人类切换生态的通用编程语言，而是**AI 业务逻辑的可验证生产安全舱与零代码上线台**；底层共享同一套纯 Rust `SafeIR` 形式化验证与生产沙箱内核，支持**双前端零开销直入**：
+> 1. **Python 3 严格可验证子集（`.py` → `SafeIR`，已在 `main` 合入 / `v0.59.0` 预告）**：AI 直接写带类型标注的标准 Python（`@dataclass`、`Enum`、`Protocol`、`policy(...)`、`@pure`、`@critical`、`@requires`/`@ensures`、`Sensitive[str]`、`def test_*`、`@property`），编译期 Fail-Closed 拒绝动态逃逸语法（`eval`/`exec`/`getattr`/`import os`/`requests`/`subprocess`/`global`/`yield`/`*args`/`**kwargs` → `PY_SUBSET_REJECTED`），零改动复用全部形式化证明、隐私/控制流污点防火墙、AST 变异门禁、不可降级 L0/L1/L2 协同消歧、Cranelift JIT、影子回放、Ed25519 自动回滚保险箱与零代码 Studio（详见 [`examples/09-python-strict-subset/`](examples/09-python-strict-subset/)）。
+> 2. **四语受控自然语言格式（`.infal`，100% 向后兼容）**：中/英/日/西受控自然语言安全舱格式（角色类似 Terraform HCL、OPA Rego、AWS Cedar），并支持与 `.py` 跨前端直接互导。
+> *（注：`v0.58.0` 预编译二进制为 `.infal` 版本；`.py` 严格子集前端将在 `v0.59.0` 预编译包中发布。Infal 不是替代完整 CPython/Rust 生态的通用语言，也不是机器人毫秒级硬实时 RTOS 本体。）*
 
 <p align="center">
   <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 对比 Python 3.14 真实盲测动图（deepseek-chat）" width="100%">
