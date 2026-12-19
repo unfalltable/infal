@@ -96,6 +96,7 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
 ```bash
 infal --version
 infal primer --lang py          # Python 3 Strict Subset Golden Primer (v0.59.0 / main)
+infal new my-app --lang py      # Scaffold a verified Python 3 strict-subset capsule (v0.59.0 / main)
 python scripts/run-demos.py --infal /path/to/infal
 ```
 

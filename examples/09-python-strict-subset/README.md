@@ -35,27 +35,29 @@ To guarantee sound static verification, bounded execution, and zero ambient auth
 ## Quick End-to-End Verification
 
 ```bash
-# 0. Inspect Python 3 Strict Subset Golden Primer
+# 0. Inspect Python 3 Strict Subset Golden Primer & scaffold a new .py project
 infal primer --lang py
+infal new my-py-app --lang py --template api
 
-# 1. Static formal proof (`PROVED`) + tests + property fuzzing + AST mutation testing
-infal check examples/python-strict-subset/billing.py --json
-infal test examples/python-strict-subset/billing.py --no-ai --json
-infal mutate examples/python-strict-subset/billing.py --json
+# 1. Static formal proof (`PROVED`) + tests + property fuzzing + indentation-safe fmt + AST mutation testing
+infal check examples/09-python-strict-subset/billing.py --json
+infal test examples/09-python-strict-subset/billing.py --no-ai --json
+infal fmt examples/09-python-strict-subset/billing.py --check
+infal mutate examples/09-python-strict-subset/billing.py --json
 
 # 2. L2 high-risk disambiguation & deterministic mocked capability tests
-infal test examples/python-strict-subset/refund_service.py --no-ai --json
-infal clarify examples/python-strict-subset/refund_service.py --json
+infal test examples/09-python-strict-subset/refund_service.py --no-ai --json
+infal clarify examples/09-python-strict-subset/refund_service.py --json
 
 # 3. Robotics physical safety envelope + PROVED
-infal check examples/python-strict-subset/robot_patrol.py --json
-infal test examples/python-strict-subset/robot_patrol.py --no-ai --json
+infal check examples/09-python-strict-subset/robot_patrol.py --json
+infal test examples/09-python-strict-subset/robot_patrol.py --no-ai --json
 
 # 4. Native Cranelift JIT (Float64Slice / Float64MultiSlice / Int64MultiSlice)
-infal jit examples/python-strict-subset/quant_jit.py --json
-infal test examples/python-strict-subset/quant_jit.py --no-ai --json
+infal jit examples/09-python-strict-subset/quant_jit.py --json
+infal test examples/09-python-strict-subset/quant_jit.py --no-ai --json
 
 # 5. Live production Vault + Shadow Replay + Auto-Rollback + Zero-Code Studio
-infal shadow examples/python-strict-subset/pricing_v1.py examples/python-strict-subset/pricing_v2.py --traffic examples/python-strict-subset/traffic.json --out-regression auto_regression.infal
-infal studio examples/python-strict-subset/pricing_v1.py --port 4330
+infal shadow examples/09-python-strict-subset/pricing_v1.py examples/09-python-strict-subset/pricing_v2.py --traffic examples/09-python-strict-subset/traffic.json --out-regression auto_regression.infal
+infal studio examples/09-python-strict-subset/pricing_v1.py --port 4330
 ```

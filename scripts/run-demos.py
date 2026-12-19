@@ -571,11 +571,24 @@ def main() -> int:
         badj = parse_json_stdout(bad, "demo9 fail-closed eval")
         assert bad.returncode != 0 and any("PY_SUBSET_REJECTED" in d.get("message", "") for d in badj.get("diagnostics", [])), badj
 
+        fmt9 = run_cmd([str(exe), "fmt", "billing.py", "--check"], d9)
+        assert fmt9.returncode == 0, f"demo9 fmt --check failed: {fmt9.stdout} {fmt9.stderr}"
+
+        scaf = run_cmd([str(exe), "new", "py_scaffold", "--lang", "py", "--json"], d9)
+        scafj = parse_json_stdout(scaf, "demo9 new --lang py")
+        assert scaf.returncode == 0 and scafj.get("ok") is True and (d9 / "py_scaffold" / "main.py").is_file(), scafj
+        scaf_chk = run_cmd([str(exe), "check", "py_scaffold/main.py", "--json"], d9)
+        scaf_chkj = parse_json_stdout(scaf_chk, "demo9 scaffold check")
+        assert scaf_chk.returncode == 0 and scaf_chkj.get("proved") is True, scaf_chkj
+        scaf_t = run_cmd([str(exe), "test", "py_scaffold/main.py", "--no-ai", "--json"], d9)
+        scaf_tj = parse_json_stdout(scaf_t, "demo9 scaffold test")
+        assert scaf_t.returncode == 0 and scaf_tj.get("allPassed") is True, scaf_tj
+
         print(
-            f"  1) `billing.py` PROVED (`syntax=python-strict`), `test` {tbj['passed']}/{tbj['total']}, "
+            f"  1) `billing.py` PROVED (`syntax=python-strict`, `fmt --check` OK), `test` {tbj['passed']}/{tbj['total']}, "
             f"`mutate` {mutj['killed']}/{mutj['effectiveMutants']} ({mutj['mutationScorePct']}%); "
             f"`refund_service.py` L0/L1/L2 clarify + strict mocks PASSED\n"
-            f"  2) `quant_jit.py` compiled 3/3 native Cranelift JIT tiers; "
+            f"  2) `quant_jit.py` compiled 3/3 native Cranelift JIT tiers; `new --lang py` scaffold PROVED & tested; "
             f"`shadow` blocked `pricing_v2.py` regression + unsafe `eval` rejected fail-closed!\n"
         )
 

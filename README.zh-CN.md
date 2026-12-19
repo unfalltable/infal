@@ -94,6 +94,7 @@
 ```bash
 infal --version
 infal primer --lang py          # 查看 Python 3 严格子集 Golden Primer（v0.59.0 / main）
+infal new my-app --lang py      # 一键脚手架创建可验证 Python 3 严格子集胶囊（v0.59.0 / main）
 python scripts/run-demos.py --infal /path/to/infal
 ```
 
