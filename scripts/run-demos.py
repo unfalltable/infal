@@ -1,5 +1,5 @@
-#!/usr/bin/env python3
-"""Run all 8 Infal public showcase demos end-to-end in isolated temp directories.
+﻿#!/usr/bin/env python3
+"""Run all 9 Infal public showcase demos end-to-end in isolated temp directories.
 
 Usage:
     python scripts/run-demos.py --infal /path/to/infal
@@ -68,7 +68,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 01: One-Line Natural-Language Requirements (Cross-Module Math + DB/HTTP Effects)
     # ------------------------------------------------------------------
-    print("=== [Demo 1/8] Natural-Language Requirement & Effect Verification (01-nl-requirement-guard) ===")
+    print("=== [Demo 1/9] Natural-Language Requirement & Effect Verification (01-nl-requirement-guard) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "01-nl-requirement-guard", w / "d1")
@@ -101,7 +101,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 02: Anti-Self-Deception (Buggy Code + Weak Tests)
     # ------------------------------------------------------------------
-    print("=== [Demo 2/8] Anti-Weak-Test Mutation Gate (02-anti-weak-test) ===")
+    print("=== [Demo 2/9] Anti-Weak-Test Mutation Gate (02-anti-weak-test) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "02-anti-weak-test", w / "d2")
@@ -135,7 +135,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 03: Deep 5-Level Cross-File Patch Regression Guard
     # ------------------------------------------------------------------
-    print("=== [Demo 3/8] Deep 5-Level Cross-File Patch Guard (03-deep-patch-guard) ===")
+    print("=== [Demo 3/9] Deep 5-Level Cross-File Patch Guard (03-deep-patch-guard) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "03-deep-patch-guard", w / "d3")
@@ -160,7 +160,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 04: Zero-Flag Workspace `infal.mcp.json` + Compile-Time & Runtime Taint Firewall
     # ------------------------------------------------------------------
-    print("=== [Demo 4/8] Workspace infal.mcp.json + Static/Runtime Taint Firewall (04-mcp-taint-firewall) ===")
+    print("=== [Demo 4/9] Workspace infal.mcp.json + Static/Runtime Taint Firewall (04-mcp-taint-firewall) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "04-mcp-taint-firewall", w / "d4")
@@ -207,7 +207,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 05: Project Goal Constitution, Anti-Drift & Live Human Outcome Showcase
     # ------------------------------------------------------------------
-    print("=== [Demo 5/8] Goal Constitution, Drift Audit & Live Outcome Showcase (05-goal-drift-and-progress) ===")
+    print("=== [Demo 5/9] Goal Constitution, Drift Audit & Live Outcome Showcase (05-goal-drift-and-progress) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "05-goal-drift-and-progress", w / "d5")
@@ -260,7 +260,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 06: Smooth Cross-Language Bridge (`infal caps wrap-py` + Static Taint Firewall)
     # ------------------------------------------------------------------
-    print("=== [Demo 6/8] Smooth Python Ecosystem Bridge & Taint Firewall (06-polyglot-eco-bridge) ===")
+    print("=== [Demo 6/9] Smooth Python Ecosystem Bridge & Taint Firewall (06-polyglot-eco-bridge) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "06-polyglot-eco-bridge", w / "d6")
@@ -289,7 +289,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 07: V2.1 Objective Risk Floor, Collaborative Clarification & Dual-Mode Gate
     # ------------------------------------------------------------------
-    print("=== [Demo 7/8] V2.1 Collaborative Clarification, Risk Floor & Dual-Mode Gate (07-v21-collaborative-clarification) ===")
+    print("=== [Demo 7/9] V2.1 Collaborative Clarification, Risk Floor & Dual-Mode Gate (07-v21-collaborative-clarification) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "07-v21-collaborative-clarification", w / "d7")
@@ -443,7 +443,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 08: Production Safety Vault, Shadow Traffic Replay & Instant Rollback
     # ------------------------------------------------------------------
-    print("=== [Demo 8/8] Production Safety Vault, Shadow Replay & Instant Rollback (08-production-vault-and-studio) ===")
+    print("=== [Demo 8/9] Production Safety Vault, Shadow Replay & Instant Rollback (08-production-vault-and-studio) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "08-production-vault-and-studio", w / "d8")
@@ -517,7 +517,69 @@ def main() -> int:
         assert rb.returncode == 0 and rbj.get("fromRevision") == "rev_0002" and rbj.get("activeRevision") == "rev_0001", rbj
         print("  3) `infal vault stage` blocked unapproved shadow diff, then verified atomic `rev_0002 -> rev_0001` rollback!\n")
 
-    print("ALL 8/8 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
+    # ------------------------------------------------------------------
+    # Demo 09: Python 3 Strict Subset (.py -> SafeIR) Full Pipeline
+    # ------------------------------------------------------------------
+    print("=== [Demo 9/9] Python 3 Strict Subset (.py -> SafeIR) Full Pipeline (09-python-strict-subset) ===")
+    with tempfile.TemporaryDirectory() as td:
+        w = Path(td)
+        shutil.copytree(examples_dir / "09-python-strict-subset", w / "d9")
+        d9 = w / "d9"
+
+        pr = run_cmd([str(exe), "primer", "--lang", "py"], d9)
+        if pr.returncode != 0 or "Python 3 Strict Subset" not in pr.stdout:
+            print("  (Skipped Demo 9: current binary predates v0.59.0 Python Strict Subset frontend; Demos 1-8 passed!)")
+            print("\nALL 8/8 v0.58.0 SHOWCASE DEMOS PASSED!")
+            return 0
+
+        chk = run_cmd([str(exe), "check", "billing.py", "--json"], d9)
+        chkj = parse_json_stdout(chk, "demo9 check billing.py")
+        assert chk.returncode == 0 and chkj.get("ok") is True and chkj.get("proved") is True, chkj
+        assert chkj.get("syntax") == "python-strict", chkj
+
+        tb = run_cmd([str(exe), "test", "billing.py", "--no-ai", "--json"], d9)
+        tbj = parse_json_stdout(tb, "demo9 test billing.py")
+        assert tb.returncode == 0 and tbj.get("allPassed") is True and tbj.get("passed", 0) >= 6, tbj
+
+        tr = run_cmd([str(exe), "test", "refund_service.py", "--no-ai", "--json"], d9)
+        trj = parse_json_stdout(tr, "demo9 test refund_service.py")
+        assert tr.returncode == 0 and trj.get("allPassed") is True, trj
+
+        cl = run_cmd([str(exe), "clarify", "refund_service.py", "--json"], d9)
+        clj = parse_json_stdout(cl, "demo9 clarify refund_service.py")
+        tiers = {p["function"]: p["riskTier"] for p in clj.get("riskProfiles", [])}
+        assert tiers.get("format_cny") == "L0" and tiers.get("save_refund_draft") == "L1" and tiers.get("execute_refund") == "L2", tiers
+
+        mut = run_cmd([str(exe), "mutate", "billing.py", "--json"], d9)
+        mutj = parse_json_stdout(mut, "demo9 mutate billing.py")
+        assert mutj.get("killed", 0) >= 35 and mutj.get("mutationScorePct", 0) >= 95.0, mutj
+
+        jt = run_cmd([str(exe), "jit", "quant_jit.py", "--json"], d9)
+        jtj = parse_json_stdout(jt, "demo9 jit quant_jit.py")
+        jtiers = {d["name"]: d["jitTier"] for d in jtj.get("jitDiagnostics", [])}
+        assert jtiers.get("scaled_mean") == "Float64Slice" and jtiers.get("vwap_with_spread") == "Float64MultiSlice" and jtiers.get("notional_dot_i64") == "Int64MultiSlice", jtiers
+
+        sh9 = run_cmd(
+            [str(exe), "shadow", "pricing_v1.py", "pricing_v2.py", "--traffic", "traffic.json", "--out-regression", "shadow_reg.infal", "--json"],
+            d9,
+        )
+        sh9j = parse_json_stdout(sh9, "demo9 shadow .py")
+        assert sh9.returncode != 0 and sh9j.get("verdict") == "SHADOW_DIFF_BLOCKED" and (d9 / "shadow_reg.infal").is_file(), sh9j
+
+        (d9 / "unsafe_eval.py").write_text("def bad(x: str) -> int:\n    return eval(x)\n", encoding="utf-8")
+        bad = run_cmd([str(exe), "check", "unsafe_eval.py", "--json"], d9)
+        badj = parse_json_stdout(bad, "demo9 fail-closed eval")
+        assert bad.returncode != 0 and any("PY_SUBSET_REJECTED" in d.get("message", "") for d in badj.get("diagnostics", [])), badj
+
+        print(
+            f"  1) `billing.py` PROVED (`syntax=python-strict`), `test` {tbj['passed']}/{tbj['total']}, "
+            f"`mutate` {mutj['killed']}/{mutj['effectiveMutants']} ({mutj['mutationScorePct']}%); "
+            f"`refund_service.py` L0/L1/L2 clarify + strict mocks PASSED\n"
+            f"  2) `quant_jit.py` compiled 3/3 native Cranelift JIT tiers; "
+            f"`shadow` blocked `pricing_v2.py` regression + unsafe `eval` rejected fail-closed!\n"
+        )
+
+    print("ALL 9/9 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
     return 0
 
 

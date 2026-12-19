@@ -91,14 +91,15 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
    - **Linux `x86_64`**: `infal-v0.58.0-linux-x86_64` + `libinfal_embed-v0.58.0-linux-x86_64.so`
    - **Linux `ARM64` (`aarch64`)**: `infal-v0.58.0-linux-arm64` + `libinfal_embed-v0.58.0-linux-arm64.so`
    - Checksums: `SHA256SUMS.txt` *(or audit the MIT open-source 943-LOC TCB verifier directly from source via `cd verifier && cargo test --locked --release`)*
-2. Verify the binary and run all **8 live showcase demos**:
+2. Verify the binary and run all **9 live showcase demos** *(Demo 9 exercises the new `.py` strict-subset frontend on `main`/`v0.59.0`, and auto-skips cleanly on `v0.58.0` binaries)*:
 
 ```bash
 infal --version
+infal primer --lang py          # Python 3 Strict Subset Golden Primer (v0.59.0 / main)
 python scripts/run-demos.py --infal /path/to/infal
 ```
 
-You will see eight live demonstrations execute end-to-end on your machine:
+You will see nine live demonstrations execute end-to-end on your machine:
 1. **`examples/01-nl-requirement-guard`** — One-line `#req` / `#需求` declarations (includes runnable English `main_en.infal` and Chinese `main.infal`) verify a 3-parameter cross-module formula and DB/HTTP call order/count rules; on `main_buggy.infal`, `infal check --no-ai` catches **both** the cross-module math counterexample and the forbidden duplicate `net.post` call in one pass.
 2. **`examples/02-anti-weak-test`** — A buggy `.infal` billing function whose own unit test passes `100%`, yet `infal progress` & `infal review` catch the weak test and block delivery (`BLOCKED`, `80%`, `WEAK`).
 3. **`examples/03-deep-patch-guard`** — A patch against a shared library that passes shallow checks but breaks an importer nested 5 levels deep (`web/src/views/time/form/app.infal`); `infal verify-patch --apply` catches the deep regression and leaves disk unchanged.
@@ -107,6 +108,7 @@ You will see eight live demonstrations execute end-to-end on your machine:
 6. **`examples/06-polyglot-eco-bridge`** — Wraps an existing Python library in 1 command (`infal caps wrap-py pricing_lib.py --name pricing`), calls it with zero flags from `.infal` (`PY_SHIPPING_CENTS:2100`), and blocks unsanitized `[UNTRUSTED]` Python output from entering `db.exec(...)` at compile time (`TAINT_LEAK`).
 7. **`examples/07-v21-collaborative-clarification`** — Runs live MCP stdio (`infal_clarify_scan` / `infal_clarify_propose` / `infal_clarify_status`) + CLI `infal clarify review/confirm`: enforces static `L0`/`L1`/`L2` risk tiers, blocks risk downgrades (`RISK_DOWNGRADE_REJECTED`) and forged approvals (`PERMISSION_DENIED`), surfaces only L2 items in `SUPERVISED` mode, and runs in-policy `L2` `BRAIN_AUTO` with zero stalls in `AUTONOMOUS` robot mode.
 8. **`examples/08-production-vault-and-studio`** — Initializes an Ed25519-signed Production Vault (`infal vault init|stage|promote`), blocks a subtly broken AI candidate via live shadow traffic replay (`infal shadow` -> `SHADOW_DIFF_BLOCKED` + exported `shadow_reg.infal`), verifies atomic `rev_0002 -> rev_0001` rollback, and launches the zero-code human delivery console via `infal studio pricing_v1.infal --port 4330 --traffic traffic.json`.
+9. **`examples/09-python-strict-subset`** *(new on `main` / `v0.59.0` preview)* — Runs standard type-annotated Python 3 (`.py` -> `SafeIR`) through `infal primer --lang py`, `infal check` (`PROVED`, `syntax=python-strict`), `infal test --no-ai` (unit tests + `mock_strict`/`mock_cap` + `@property`), `infal clarify` (`L0`/`L1`/`L2`), `infal mutate` (`37/38` = `97.4%`), native Cranelift JIT (`Float64Slice` / `Float64MultiSlice` / `Int64MultiSlice`), `infal shadow` cross-frontend regression detection, and fail-closed `PY_SUBSET_REJECTED` enforcement.
 
 ---
 

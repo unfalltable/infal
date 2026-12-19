@@ -89,14 +89,15 @@
    - **Linux `x86_64`**：`infal-v0.58.0-linux-x86_64` + `libinfal_embed-v0.58.0-linux-x86_64.so`
    - **Linux `ARM64` (`aarch64`)**：`infal-v0.58.0-linux-arm64` + `libinfal_embed-v0.58.0-linux-arm64.so`
    - 校验文件：`SHA256SUMS.txt` *（无需下载闭源二进制也可直接从源码跑 `cd verifier && cargo test --locked --release` 审计 943 行 MIT 开源守门人）*
-2. 一键运行全部 **8 个可复现演示**：
+2. 一键运行全部 **9 个可复现演示** *（Demo 9 验证 `main`/`v0.59.0` 的 Python 3 严格子集全链路；若运行 `v0.58.0` 二进制会自动跳过 Demo 9 并跑完前 8 项）*：
 
 ```bash
 infal --version
+infal primer --lang py          # 查看 Python 3 严格子集 Golden Primer（v0.59.0 / main）
 python scripts/run-demos.py --infal /path/to/infal
 ```
 
-脚本会在你本机现场跑通 8 组对照实验（跨模块自然语言需求+DB/HTTP 校验、反弱测试变异门禁、5 层深目录跨文件补丁回滚、零参数 `infal.mcp.json` 与编译期 `TAINT_LEAK` 污点防火墙、项目级需求宪法冻结与 6 类漂移拦截、`infal caps wrap-py` 一键包装现有 Python 库防 SQL 注入、V2.1 实时 MCP 协同消歧双态门禁，以及 **`v0.58.0` 生产签名保险箱 + `infal shadow` 影子流量拦截回归 + 原子秒级回滚**；并可运行 `infal studio examples/08-production-vault-and-studio/pricing_v1.infal --port 4330 --traffic examples/08-production-vault-and-studio/traffic.json` 直接体验零代码交付验收台）。
+脚本会在你本机现场跑通 9 组对照实验（跨模块自然语言需求+DB/HTTP 校验、反弱测试变异门禁、5 层深目录跨文件补丁回滚、零参数 `infal.mcp.json` 与编译期 `TAINT_LEAK` 污点防火墙、项目级需求宪法冻结与 6 类漂移拦截、`infal caps wrap-py` 一键包装现有 Python 库防 SQL 注入、V2.1 实时 MCP 协同消歧双态门禁、`v0.58.0` 生产签名保险箱 + `infal shadow` 影子流量拦截回归 + 原子秒级回滚，以及 **`09-python-strict-subset` Python 3 严格子集 `PROVED` + L0/L1/L2 消歧 + AST 变异 + 3 档 Cranelift JIT + 影子回放 + `eval` Fail-Closed 拦截**；并可直接运行 `infal studio examples/08-production-vault-and-studio/pricing_v1.infal --port 4330 --traffic examples/08-production-vault-and-studio/traffic.json` 或 `infal studio examples/09-python-strict-subset/pricing_v1.py --port 4330` 体验零代码交付验收台）。
 
 ---
 

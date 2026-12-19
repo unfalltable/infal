@@ -1,6 +1,6 @@
-# Infal 30-Second Runnable Showcase Demos (`v0.58.0`)
+# Infal 30-Second Runnable Showcase Demos (`v0.58.0` + `v0.59.0` Python Subset Preview)
 
-Run all **8** live safety-gate & production-capsule demos in isolated temporary directories (without modifying this repository):
+Run all **9** live safety-gate & production-capsule demos in isolated temporary directories (without modifying this repository):
 
 ```bash
 python scripts/run-demos.py --infal /path/to/infal

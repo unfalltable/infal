@@ -1,0 +1,6 @@
+[
+  {"id": "live_1", "function": "quote_price", "args": [5000, true]},
+  {"id": "live_2", "function": "quote_price", "args": [10000, true]},
+  {"id": "live_3", "function": "quote_price", "args": [20000, false]},
+  {"id": "live_4", "function": "quote_price", "args": [60000, true]}
+]
