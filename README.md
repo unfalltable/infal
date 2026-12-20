@@ -1,4 +1,4 @@
-# Infal — A Verifiable Production Runtime & Zero-Code Safety Gate for AI-Authored Logic (`v0.58.0`)
+# Infal — A Verifiable Production Runtime & Zero-Code Safety Gate for AI-Authored Logic (`v0.59.0`)
 
 [![Open-Core TCB Verifier CI](https://github.com/unfalltable/infal/actions/workflows/open-core-ci.yml/badge.svg)](https://github.com/unfalltable/infal/actions/workflows/open-core-ci.yml)
 [![Verifier & Specs License: MIT](https://img.shields.io/badge/Verifier%20%26%20Specs-MIT-green.svg)](OPEN_CORE.md)
@@ -8,9 +8,9 @@
 **Infal** is a statically verified, capability-sandboxed **production runtime and zero-code safety gate for AI-authored business and agent logic** — shipped as a **single ~12–16 MB zero-dependency executable** (plus embeddable C ABI library `infal_embed` with Cranelift JIT & Vault hot-reload) with **zero bundled local LLM required**, natively built across **Windows `x86_64`**, **Linux `x86_64`**, **Linux `ARM64` (`aarch64`)**, and **macOS Apple Silicon (`arm64`)**.
 
 > **Core Positioning**: You state goals, inspect real input→output results, and sign off only on high-risk business decisions — **you never have to read or write code**. Infal is **not** positioned as a general-purpose programming language asking humans to switch ecosystems; it is a **verifiable production safety capsule and zero-code delivery gate for AI-authored business & agent logic**. Under the hood, Infal's shared pure-Rust `SafeIR` verification & sandbox engine accepts **two first-class frontends**:
-> 1. **Python 3 Strict Subset (`.py` -> `SafeIR`, new on `main` / `v0.59.0` preview)**: AI writes standard type-annotated Python (`@dataclass`, `Enum`, `Protocol`, `policy(...)`, `@pure`, `@critical`, `@requires`/`@ensures`, `Sensitive[str]`, `def test_*`, `@property`); unsafe dynamic Python (`eval`, `exec`, `getattr`, `import os`/`requests`/`subprocess`, `global`, `yield`, `*args`/`**kwargs`) is fail-closed rejected at compile time (`PY_SUBSET_REJECTED`), while valid `.py` runs through the exact same symbolic prover, taint firewall, AST mutation gate, L0/L1/L2 disambiguation, Cranelift JIT, Shadow Replay, Ed25519 Auto-Rollback Vault, and Studio (`examples/09-python-strict-subset/`).
+> 1. **Python 3 Strict Subset (`.py` -> `SafeIR`, shipped in `v0.59.0`)**: AI writes standard type-annotated Python (`@dataclass`, `Enum`, `Protocol`, `policy(...)`, `@pure`, `@critical`, `@requires`/`@ensures`, `Sensitive[str]`, `def test_*`, `@property`); unsafe dynamic Python (`eval`, `exec`, `getattr`, `import os`/`requests`/`subprocess`, `global`, `yield`, `*args`/`**kwargs`) is fail-closed rejected at compile time (`PY_SUBSET_REJECTED`), while valid `.py` runs through the exact same symbolic prover, taint firewall, AST mutation gate, L0/L1/L2 disambiguation, Cranelift JIT, Shadow Replay, Ed25519 Auto-Rollback Vault, and Studio (`examples/09-python-strict-subset/`).
 > 2. **4-Language Controlled Natural Language (`.infal`, 100% backward-compatible)**: `en`/`zh`/`ja`/`es` verifiable capsule format (similar in role to Terraform HCL, OPA Rego, or AWS Cedar), cross-importable with `.py`.
-> *(Prebuilt `v0.58.0` release binaries ship `.infal`; `.py` strict-subset support lands in the upcoming `v0.59.0` release binaries. Not a full CPython/Rust replacement and not a hard-real-time RTOS reflex loop.)*
+> *(Infal is not a full CPython/Rust replacement and not a hard-real-time RTOS reflex loop.)*
 
 <p align="center">
   <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 vs Python 3.14 Live Blind Run (deepseek-chat)" width="100%">
@@ -34,7 +34,16 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
 
 ---
 
-## What's New in `v0.58.0` (Production Safety Vault, Live Traffic Loop, Zero-Code Studio & Open-Source TCB)
+## What's New in `v0.59.0` (Python 3 Strict Subset `.py -> SafeIR`, Dual-Frontend Safety Capsule & Full Pipeline Parity)
+
+- **Zero-Dependency Pure-Rust Python 3 Strict Subset Frontend (`.py -> SafeIR`)**: AI can write standard type-annotated Python 3 (`@dataclass` incl. cross-module constructors, `Enum`, `Protocol`, `policy(...)`, `@public`/`@pure`/`@readonly`/`@critical`/`@effects`/`@requires`/`@ensures`, `Sensitive[str]`, `T | None`, `//`/`**`/bitwise/chained comparisons, negative indexing & polymorphic slicing, list/dict/set comprehensions, `enumerate`/`zip`/`reversed`/`sorted(..., reverse=True)`/`any`/`all`/`set`/`dict.items()`/`values()`, f-strings, `match/case`, `try/except`, `with defer():`, `def test_*`, `@property`) and compile directly into Infal's canonical `SafeIR` & `.ibc` Proof-Carrying Bytecode — cross-importable with `.infal`.
+- **Fail-Closed Dynamic Python Rejection (`PY_SUBSET_REJECTED`)**: Statically rejects `eval`/`exec`/`compile`/`getattr`/`open`/`import os`/`requests`/`subprocess`/`socket`/`sqlite3`/`ctypes`/`pickle`/`global`/`yield`/`async`/`*args`/`**kwargs`/`sorted(..., key=...)` at compile time.
+- **Full Verification, JIT, Vault & Studio Parity + Python Ergonomics**:
+  - `infal primer --lang py` (and MCP `infal_spec(section="primer_core", lang="py")`) for concise LLM onboarding;
+  - `infal new <dir> --lang py [--template skill|api]` & `infal init <dir> --lang py` generating `PROVED` + tested capsules out of the box;
+  - Indentation-safe `infal fmt` (`--check` tolerates OS CRLF checkouts), Python `def test_regression_*` / `def test_failure_*` auto-scaffolds, corrected LHS-literal chained comparison clarify clues, native Cranelift JIT (`Float64Slice`/`Float64MultiSlice`/`Int64MultiSlice`), and **Demo 9 (`examples/09-python-strict-subset/`, `run-demos.py` 9/9 PASS)**.
+
+## Earlier Milestone: `v0.58.0` (Production Safety Vault, Live Traffic Loop, Zero-Code Studio & Open-Source TCB)
 
 <p align="center">
   <img src="docs/assets/studio-01-blocked-en.png" alt="Infal Studio Zero-Code Safety Gate & L2 Sign-Off" width="100%">
@@ -85,18 +94,18 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
 
 ## 30-Second Quickstart (Zero Toolchain Dependencies)
 
-1. Download the latest precompiled single binary for your platform from **[GitHub Releases (`v0.58.0` / Latest)](https://github.com/unfalltable/infal/releases/latest)**:
-   - **Windows `x86_64`**: `infal-v0.58.0-windows-x86_64.exe` + `infal_embed-v0.58.0-windows-x86_64.dll`
-   - **macOS Apple Silicon (`arm64`)**: `infal-v0.58.0-macos-arm64` + `libinfal_embed-v0.58.0-macos-arm64.dylib`
-   - **Linux `x86_64`**: `infal-v0.58.0-linux-x86_64` + `libinfal_embed-v0.58.0-linux-x86_64.so`
-   - **Linux `ARM64` (`aarch64`)**: `infal-v0.58.0-linux-arm64` + `libinfal_embed-v0.58.0-linux-arm64.so`
+1. Download the latest precompiled single binary for your platform from **[GitHub Releases (`v0.59.0` / Latest)](https://github.com/unfalltable/infal/releases/latest)**:
+   - **Windows `x86_64`**: `infal-v0.59.0-windows-x86_64.exe` + `infal_embed-v0.59.0-windows-x86_64.dll`
+   - **macOS Apple Silicon (`arm64`)**: `infal-v0.59.0-macos-arm64` + `libinfal_embed-v0.59.0-macos-arm64.dylib`
+   - **Linux `x86_64`**: `infal-v0.59.0-linux-x86_64` + `libinfal_embed-v0.59.0-linux-x86_64.so`
+   - **Linux `ARM64` (`aarch64`)**: `infal-v0.59.0-linux-arm64` + `libinfal_embed-v0.59.0-linux-arm64.so`
    - Checksums: `SHA256SUMS.txt` *(or audit the MIT open-source 943-LOC TCB verifier directly from source via `cd verifier && cargo test --locked --release`)*
-2. Verify the binary and run all **9 live showcase demos** *(Demo 9 exercises the new `.py` strict-subset frontend on `main`/`v0.59.0`, and auto-skips cleanly on `v0.58.0` binaries)*:
+2. Verify the binary and run all **9 live showcase demos**:
 
 ```bash
 infal --version
-infal primer --lang py          # Python 3 Strict Subset Golden Primer (v0.59.0 / main)
-infal new my-app --lang py      # Scaffold a verified Python 3 strict-subset capsule (v0.59.0 / main)
+infal primer --lang py          # Python 3 Strict Subset Golden Primer
+infal new my-app --lang py      # Scaffold a verified Python 3 strict-subset capsule
 python scripts/run-demos.py --infal /path/to/infal
 ```
 
@@ -109,7 +118,7 @@ You will see nine live demonstrations execute end-to-end on your machine:
 6. **`examples/06-polyglot-eco-bridge`** — Wraps an existing Python library in 1 command (`infal caps wrap-py pricing_lib.py --name pricing`), calls it with zero flags from `.infal` (`PY_SHIPPING_CENTS:2100`), and blocks unsanitized `[UNTRUSTED]` Python output from entering `db.exec(...)` at compile time (`TAINT_LEAK`).
 7. **`examples/07-v21-collaborative-clarification`** — Runs live MCP stdio (`infal_clarify_scan` / `infal_clarify_propose` / `infal_clarify_status`) + CLI `infal clarify review/confirm`: enforces static `L0`/`L1`/`L2` risk tiers, blocks risk downgrades (`RISK_DOWNGRADE_REJECTED`) and forged approvals (`PERMISSION_DENIED`), surfaces only L2 items in `SUPERVISED` mode, and runs in-policy `L2` `BRAIN_AUTO` with zero stalls in `AUTONOMOUS` robot mode.
 8. **`examples/08-production-vault-and-studio`** — Initializes an Ed25519-signed Production Vault (`infal vault init|stage|promote`), blocks a subtly broken AI candidate via live shadow traffic replay (`infal shadow` -> `SHADOW_DIFF_BLOCKED` + exported `shadow_reg.infal`), verifies atomic `rev_0002 -> rev_0001` rollback, and launches the zero-code human delivery console via `infal studio pricing_v1.infal --port 4330 --traffic traffic.json`.
-9. **`examples/09-python-strict-subset`** *(new on `main` / `v0.59.0` preview)* — Runs standard type-annotated Python 3 (`.py` -> `SafeIR`) through `infal primer --lang py`, `infal check` (`PROVED`, `syntax=python-strict`), `infal test --no-ai` (unit tests + `mock_strict`/`mock_cap` + `@property`), `infal clarify` (`L0`/`L1`/`L2`), `infal mutate` (`37/38` = `97.4%`), native Cranelift JIT (`Float64Slice` / `Float64MultiSlice` / `Int64MultiSlice`), `infal shadow` cross-frontend regression detection, and fail-closed `PY_SUBSET_REJECTED` enforcement.
+9. **`examples/09-python-strict-subset`** — Runs standard type-annotated Python 3 (`.py` -> `SafeIR`) through `infal primer --lang py`, `infal new --lang py`, `infal fmt --check`, `infal check` (`PROVED`, `syntax=python-strict`), `infal test --no-ai` (unit tests + `mock_strict`/`mock_cap` + `@property`), `infal clarify` (`L0`/`L1`/`L2`), `infal mutate` (`37/38` = `97.4%`), native Cranelift JIT (`Float64Slice` / `Float64MultiSlice` / `Int64MultiSlice`), `infal shadow` cross-frontend regression detection, and fail-closed `PY_SUBSET_REJECTED` enforcement.
 
 ---
 
@@ -221,16 +230,16 @@ infal mcp                                     # Start built-in 27-tool MCP serve
 
 ## Honest Status, Scope & Current Limitations
 
-| Dimension | Current State (`v0.58.0` — Public Preview) |
+| Dimension | Current State (`v0.59.0` — Public Preview) |
 |---|---|
 | **Positioning (What Infal Is / Is Not)** | **Is**: A verifiable production safety gate, capability-sandboxed runtime, and zero-code delivery console for AI-authored business logic, multi-module agent workflows, and autonomous robot skill planning — so non-programmers can approve and ship AI-built logic safely without reading raw code.<br>**Is Not**: A general-purpose drop-in replacement for Python/Rust/TS ecosystems, nor a hard-real-time RTOS reflex controller (for embodied systems, Infal verifies and sandboxes AI-generated skills before/above real-time controllers, or embeds via `infal_embed` C ABI). |
 | **Runtime & Type-System Facts** | Pure-Rust compiler, FastVM, and Cranelift JIT with standard **64-bit signed `i64` / IEEE-754 `f64` / 128-bit `std.decimal`**, standard lazy `if`/`else` branching, native Rust UTF-8 strings (`str`), deterministic step/memory quotas, and **zero bundled local LLM**. *(Note: Infal is an independent pure-Rust toolchain and is unrelated to HVM2/Bend or interaction-combinator runtimes.)* |
 | **Distribution** | Zero-dependency single-file binaries (`~12–16 MB`) + embeddable C ABI (`infal_embed`) natively built & verified across **Windows `x86_64`**, **macOS Apple Silicon (`arm64`)**, **Linux `x86_64`**, and **Linux `ARM64` (`aarch64`)**. |
-| **Unified Multilingual Surface** | Pure Controlled Natural Language in **4 languages (`en`, `zh`, `ja`, `es`)** covering traits/impls, safety watches/envelopes/failsafes, requirements, critical-rule qualifiers (`critical`/`关键规则`), and policies; legacy orthogonal syntax deprecated (`--allow-legacy-orthogonal` opt-in). |
+| **Dual Verifiable Frontends** | **Python 3 Strict Subset (`.py -> SafeIR`)** (`infal primer --lang py`, `infal new --lang py`, fail-closed `PY_SUBSET_REJECTED`) AND **4-Language Controlled Natural Language (`.infal`, `en`/`zh`/`ja`/`es`)**, sharing one pure-Rust `SafeIR` verification/JIT/sandbox engine and cross-importing seamlessly. |
 | **Verification, Goal Constitution, V2.1 Clarification & Production Vault** | Bilingual `#req`/`#需求` + **Project Goal Constitution (`infal goal`)** + **V2.1 Static `L0`/`L1`/`L2` Risk Floor & Collaborative Clarification (`infal clarify`)** + **PII-safe `--record-traffic` + `infal shadow` Replay, Ed25519 Signed Auto-Rollback Vault (`infal vault` / `infal serve --vault`), Zero-Code Delivery Console (`infal studio`), and MIT Open-Source 943-LOC Minimal TCB Verifier ([`verifier/`](verifier/README.md))** |
 | **Performance & Endurance** | Cranelift JIT (`Int64Slice`, `Int64MultiSlice`, `Int64MultiSliceRecord` + `JitListArena` local mutable arrays) beats Python 3.14 across **all 4/4 compute workloads (`4.83×`–`13.0×`)** — including 9-target subset-DP (`0.744 ms`) — and beats Node 24 V8 on `W2_JOBS_32K` (`0.354 ms` vs `0.371 ms`); bare-Linux 5-minute concurrent HTTP + SQLite + WebSocket soak passed `141,032` ops with `0` errors and flat `RssAnon` (`4.66 → 5.24 MB`). |
 | **Ecosystem Strategy** | Native **Local `stdio` + Remote Streamable HTTP/SSE** MCP Client Bridge (`infal.mcp.json`), 1-command **`infal caps wrap-py`/`wrap-node`**, pure-Rust **`wasmi` WebAssembly sandbox (`wasm.call`, `47.8 µs/call`)**, reverse C/Python/Node host embedding (**`infal_embed`** with Vault/PBC TCB verification, hot-reload & Cranelift JIT), pooled **PostgreSQL/MySQL/Redis**, and **27-tool built-in MCP Server** ([`mcp/server.json`](mcp/server.json)). |
-| **Known Limitations & Trust Transparency** | • **Early Community & Preview Status**: Infal is in Public Preview (`v0.58.0`) and does not yet have a large external production community or 30-day external production case studies.<br>• **Open-Core Admission TCB vs. Private Compiler**: The **943-LOC minimal bytecode admission verifier & 10,000-iteration adversarial fuzzer ([`verifier/`](verifier/README.md))** plus all 4 benchmark suites, 8 demos, kits, and SDKs are **MIT open-source** and locally auditable (`cd verifier && cargo test --release`). Core compiler/VM/Studio source remains private during preview, and an external paid third-party audit of the VM/JIT layer has not yet been commissioned; preview binaries are unsigned (verify `SHA256SUMS.txt`).<br>• **Rollback & Contract Boundaries**: Auto circuit-breaker rollback restores stateless code revisions instantaneously but cannot automatically undo already-committed external DB/payment side effects; strict cross-module `#pre` contracts can require extra LLM repair turns; pure CPU micro-kernels remain faster in Go/Rust AOT. |
+| **Known Limitations & Trust Transparency** | • **Early Community & Preview Status**: Infal is in Public Preview (`v0.59.0`) and does not yet have a large external production community or 30-day external production case studies.<br>• **Open-Core Admission TCB vs. Private Compiler**: The **943-LOC minimal bytecode admission verifier & 10,000-iteration adversarial fuzzer ([`verifier/`](verifier/README.md))** plus all 4 benchmark suites, 9 demos, kits, and SDKs are **MIT open-source** and locally auditable (`cd verifier && cargo test --release`). Core compiler/VM/Studio source remains private during preview, and an external paid third-party audit of the VM/JIT layer has not yet been commissioned; preview binaries are unsigned (verify `SHA256SUMS.txt`).<br>• **Rollback & Contract Boundaries**: Auto circuit-breaker rollback restores stateless code revisions instantaneously but cannot automatically undo already-committed external DB/payment side effects; strict cross-module `#pre` contracts can require extra LLM repair turns; pure CPU micro-kernels remain faster in Go/Rust AOT. |
 
 See [ROADMAP.md](ROADMAP.md) for upcoming milestones.
 
@@ -245,7 +254,7 @@ See [ROADMAP.md](ROADMAP.md) for upcoming milestones.
 - **[`mcp/`](mcp/README.md)** — Official MCP Registry manifest (`server.json`) & setup guide for Infal's 27-tool MCP server (`infal mcp`).
 - **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/README.md)** — **4-Pillar Comparative Benchmark Suite** (12 safety/governance scenarios, 4 bit-exact perf workloads × 5 languages, 3-model V2.1 blind runs, and **Pillar 4 hardcore 5-module & 4-level brownfield evolution suite** + raw JSON logs).
 - **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** — Reproducible **InfalBench v2.0** (12 tasks, 8 targets, 9 probes, 3 perf workloads + sanitized live head-to-head results).
-- **[`examples/`](examples/README.md)** — **8** runnable 30-second demos (`python scripts/run-demos.py --infal <path>`), including Demo 8 (Production Vault, Shadow Replay & Zero-Code Studio).
+- **[`examples/`](examples/README.md)** — **9** runnable 30-second demos (`python scripts/run-demos.py --infal <path>`), including Demo 8 (Production Vault, Shadow Replay & Zero-Code Studio) and Demo 9 (Python 3 Strict Subset `.py -> SafeIR` full pipeline).
 - **[`docs/TCB_AUDIT_REPORT.md`](docs/TCB_AUDIT_REPORT.md)** — Minimal 943-LOC TCB verifier architecture, 12 invariants, 12 self-audit gaps closed, and 10,000-iteration adversarial fuzzing results.
 - **[`docs/REQUIREMENT_INFERENCE.md`](docs/REQUIREMENT_INFERENCE.md)** — Detailed specification of compile-time ZH/EN requirement inference, JIT probing, and DB/HTTP effect constraints.
 - **[`docs/tutorial/`](docs/tutorial/README.md)** — Progressive 16-chapter tutorial with **21/21** automatically verified pure Controlled NL `.infal` code blocks (`python scripts/verify-tutorial.py --infal <path>`).

@@ -36,7 +36,7 @@ fn build_sealed_signed_package_with_methods(
     let mut cert_fields = vec![
         ("version".to_string(), JsonValue::String("1.0".to_string())),
         ("skillId".to_string(), JsonValue::String("skill:tcb_test".to_string())),
-        ("skillVersion".to_string(), JsonValue::String("0.58.0".to_string())),
+        ("skillVersion".to_string(), JsonValue::String("0.59.0".to_string())),
         ("compilerModelHash".to_string(), JsonValue::String("test-compiler".to_string())),
         ("codeSha256".to_string(), JsonValue::String(code_sha.clone())),
         ("manifestSha256".to_string(), JsonValue::String(man_sha.clone())),
@@ -65,7 +65,7 @@ fn build_sealed_signed_package_with_methods(
     let mut pkg_fields = vec![
         ("version".to_string(), JsonValue::String("1.0".to_string())),
         ("skillId".to_string(), JsonValue::String("skill:tcb_test".to_string())),
-        ("skillVersion".to_string(), JsonValue::String("0.58.0".to_string())),
+        ("skillVersion".to_string(), JsonValue::String("0.59.0".to_string())),
         ("compilerModelHash".to_string(), JsonValue::String("test-compiler".to_string())),
         ("manifest".to_string(), manifest_json),
         ("invariants".to_string(), inv_json),

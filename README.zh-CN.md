@@ -1,4 +1,4 @@
-# Infal — AI 代码的可验证生产安全舱与零代码上线台（`v0.58.0`）
+# Infal — AI 代码的可验证生产安全舱与零代码上线台（`v0.59.0`）
 
 [![Open-Core TCB Verifier CI](https://github.com/unfalltable/infal/actions/workflows/open-core-ci.yml/badge.svg)](https://github.com/unfalltable/infal/actions/workflows/open-core-ci.yml)
 [![最小内核与规范: MIT](https://img.shields.io/badge/%E6%9C%80%E5%B0%8F%E5%AE%88%E9%97%A8%E4%BA%BA%E4%B8%8E%E8%A7%84%E8%8C%83-MIT-green.svg)](OPEN_CORE.md)
@@ -8,9 +8,9 @@
 **Infal** 让 AI 写的业务逻辑**可试算、可拦截暗坑、可自动回滚，人不用看代码也能放心上生产**——以**单个约 12–16 MB、零外部依赖、零内置大模型的可执行文件**（及支持签名保险箱热重载与 Cranelift JIT 的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
 
 > **核心定位（对外是什么 / 底层是什么）**：**你只管提需求、看真实试算结果、拍板高危业务选择——完全不需要看代码、也不需要学新编程语言**。Infal 对外不是一门要求人类切换生态的通用编程语言，而是**AI 业务逻辑的可验证生产安全舱与零代码上线台**；底层共享同一套纯 Rust `SafeIR` 形式化验证与生产沙箱内核，支持**双前端零开销直入**：
-> 1. **Python 3 严格可验证子集（`.py` → `SafeIR`，已在 `main` 合入 / `v0.59.0` 预告）**：AI 直接写带类型标注的标准 Python（`@dataclass`、`Enum`、`Protocol`、`policy(...)`、`@pure`、`@critical`、`@requires`/`@ensures`、`Sensitive[str]`、`def test_*`、`@property`），编译期 Fail-Closed 拒绝动态逃逸语法（`eval`/`exec`/`getattr`/`import os`/`requests`/`subprocess`/`global`/`yield`/`*args`/`**kwargs` → `PY_SUBSET_REJECTED`），零改动复用全部形式化证明、隐私/控制流污点防火墙、AST 变异门禁、不可降级 L0/L1/L2 协同消歧、Cranelift JIT、影子回放、Ed25519 自动回滚保险箱与零代码 Studio（详见 [`examples/09-python-strict-subset/`](examples/09-python-strict-subset/)）。
+> 1. **Python 3 严格可验证子集（`.py` → `SafeIR`，`v0.59.0` 正式发布）**：AI 直接写带类型标注的标准 Python（`@dataclass`、`Enum`、`Protocol`、`policy(...)`、`@pure`、`@critical`、`@requires`/`@ensures`、`Sensitive[str]`、`def test_*`、`@property`），编译期 Fail-Closed 拒绝动态逃逸语法（`eval`/`exec`/`getattr`/`import os`/`requests`/`subprocess`/`global`/`yield`/`*args`/`**kwargs` → `PY_SUBSET_REJECTED`），零改动复用全部形式化证明、隐私/控制流污点防火墙、AST 变异门禁、不可降级 L0/L1/L2 协同消歧、Cranelift JIT、影子回放、Ed25519 自动回滚保险箱与零代码 Studio（详见 [`examples/09-python-strict-subset/`](examples/09-python-strict-subset/)）。
 > 2. **四语受控自然语言格式（`.infal`，100% 向后兼容）**：中/英/日/西受控自然语言安全舱格式（角色类似 Terraform HCL、OPA Rego、AWS Cedar），并支持与 `.py` 跨前端直接互导。
-> *（注：`v0.58.0` 预编译二进制为 `.infal` 版本；`.py` 严格子集前端将在 `v0.59.0` 预编译包中发布。Infal 不是替代完整 CPython/Rust 生态的通用语言，也不是机器人毫秒级硬实时 RTOS 本体。）*
+> *（注：Infal 不是替代完整 CPython/Rust 生态的通用语言，也不是机器人毫秒级硬实时 RTOS 本体。）*
 
 <p align="center">
   <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 对比 Python 3.14 真实盲测动图（deepseek-chat）" width="100%">
@@ -34,7 +34,16 @@
 
 ---
 
-## `v0.58.0`（生产安全保险箱、线上脱敏录流、零代码交付台与开源守门人）核心升级
+## `v0.59.0`（Python 3 严格子集 `.py -> SafeIR`、双前端安全舱与全链路对齐）核心升级
+
+- **零外部依赖的纯 Rust Python 3 严格子集前端（`.py -> SafeIR`）**：AI 直接编写带类型标注的标准 Python 3（含跨模块 `@dataclass` 构造、`Enum`、`Protocol`、`policy(...)`、`@public`/`@pure`/`@readonly`/`@critical`/`@effects`/`@requires`/`@ensures`、`Sensitive[str]`、`T | None`、`//`/`**`/位运算/链式比较、负下标与多态切片、列表/字典/集合推导式、`enumerate`/`zip`/`reversed`/`sorted(..., reverse=True)`/`any`/`all`/`set`/`dict.items()`/`values()`、f-string、`match/case`、`try/except`、`with defer():`、`def test_*`、`@property`），直接编译为标准 `SafeIR` 与 `.ibc` 字节码，并与 `.infal` 100% 跨前端互导。
+- **动态逃逸语法编译期 Fail-Closed 拦截（`PY_SUBSET_REJECTED`）**：静态拒绝 `eval`/`exec`/`compile`/`getattr`/`open`/`import os`/`requests`/`subprocess`/`socket`/`sqlite3`/`ctypes`/`pickle`/`global`/`yield`/`async`/`*args`/`**kwargs`/`sorted(..., key=...)`。
+- **全安全门禁、Cranelift JIT、脚手架与 Python 工程体验对齐**：
+  - `infal primer --lang py` 与 MCP `infal_spec(section="primer_core", lang="py")` 输出精炼 Python 严格子集 Golden Primer；
+  - `infal new <dir> --lang py [--template skill|api]` / `infal init <dir> --lang py` 一键生成开箱即 `PROVED` 且单测全过的 `.py` 胶囊项目；
+  - 缩进安全 `infal fmt`（`--check` 兼容 Windows CRLF）、自动输出原生 Python `def test_regression_*` / `def test_failure_*` 脚手架、修正链式比较左常量消歧方向、3 档 Cranelift JIT（`Float64Slice`/`Float64MultiSlice`/`Int64MultiSlice`），以及 **Demo 9（`examples/09-python-strict-subset/`，`run-demos.py` 9/9 全通）**。
+
+## 历史里程碑：`v0.58.0`（生产安全保险箱、线上脱敏录流、零代码交付台与开源守门人）
 
 <p align="center">
   <img src="docs/assets/studio-overview-zh.png" alt="Infal Studio 零代码上线台：L2 拦截、影子对比与自动回滚实机总览" width="100%">
@@ -83,18 +92,18 @@
 
 ## 30 秒开箱实测（零依赖）
 
-1. 从 **[GitHub Releases（`v0.58.0` / 最新版）](https://github.com/unfalltable/infal/releases/latest)** 下载对应平台的预编译单文件二进制：
-   - **Windows `x86_64`**：`infal-v0.58.0-windows-x86_64.exe` + `infal_embed-v0.58.0-windows-x86_64.dll`
-   - **macOS Apple Silicon (`arm64`)**：`infal-v0.58.0-macos-arm64` + `libinfal_embed-v0.58.0-macos-arm64.dylib`
-   - **Linux `x86_64`**：`infal-v0.58.0-linux-x86_64` + `libinfal_embed-v0.58.0-linux-x86_64.so`
-   - **Linux `ARM64` (`aarch64`)**：`infal-v0.58.0-linux-arm64` + `libinfal_embed-v0.58.0-linux-arm64.so`
+1. 从 **[GitHub Releases（`v0.59.0` / 最新版）](https://github.com/unfalltable/infal/releases/latest)** 下载对应平台的预编译单文件二进制：
+   - **Windows `x86_64`**：`infal-v0.59.0-windows-x86_64.exe` + `infal_embed-v0.59.0-windows-x86_64.dll`
+   - **macOS Apple Silicon (`arm64`)**：`infal-v0.59.0-macos-arm64` + `libinfal_embed-v0.59.0-macos-arm64.dylib`
+   - **Linux `x86_64`**：`infal-v0.59.0-linux-x86_64` + `libinfal_embed-v0.59.0-linux-x86_64.so`
+   - **Linux `ARM64` (`aarch64`)**：`infal-v0.59.0-linux-arm64` + `libinfal_embed-v0.59.0-linux-arm64.so`
    - 校验文件：`SHA256SUMS.txt` *（无需下载闭源二进制也可直接从源码跑 `cd verifier && cargo test --locked --release` 审计 943 行 MIT 开源守门人）*
-2. 一键运行全部 **9 个可复现演示** *（Demo 9 验证 `main`/`v0.59.0` 的 Python 3 严格子集全链路；若运行 `v0.58.0` 二进制会自动跳过 Demo 9 并跑完前 8 项）*：
+2. 一键运行全部 **9 个可复现演示**：
 
 ```bash
 infal --version
-infal primer --lang py          # 查看 Python 3 严格子集 Golden Primer（v0.59.0 / main）
-infal new my-app --lang py      # 一键脚手架创建可验证 Python 3 严格子集胶囊（v0.59.0 / main）
+infal primer --lang py          # 查看 Python 3 严格子集 Golden Primer
+infal new my-app --lang py      # 一键脚手架创建可验证 Python 3 严格子集胶囊
 python scripts/run-demos.py --infal /path/to/infal
 ```
 
@@ -188,16 +197,16 @@ infal mcp                                      # 启动内置 27 工具 MCP Serv
 
 ## 诚实说明：定位边界、技术事实与当前局限
 
-| 维度 | 当前状态（`v0.58.0` — 公开预览版） |
+| 维度 | 当前状态（`v0.59.0` — 公开预览版） |
 |---|---|
 | **精准定位（是什么 / 不是什么）** | **是什么**：面向“AI 全程编写与运维软件”的静态可验证生产安全闸门、能力沙箱运行时与零代码交付台——让非程序员和研发团队无需读源码即可安全验收并把 AI 写的业务逻辑、多模块 Agent 工作流或机器人高层技能直接送上生产。<br>**不是什么**：不是取代 Python/Rust/TS 生态的通用开发语言，也不是机器人毫秒级失稳接管的硬实时脑干/RTOS 本体（在具身智能架构中，Infal 位于大脑/小脑自主生成代码进入真实执行前的安全准入与技能运行时层，需要时经 `infal_embed` C ABI 嵌入底层宿主）。 |
 | **核心类型与运行时事实** | 纯 Rust 编译器、FastVM 与 Cranelift JIT；采用标准 **64 位有符号整数 `i64` / IEEE-754 `f64` / 128 位十进制 `std.decimal`**、常规惰性 `if`/`else` 分支求值、原生 Rust UTF-8 字符串（`str`）、确定性步数与内存配额，**零内置本地大模型**。*（注：Infal 为独立纯 Rust 工具链，与 HVM2/Bend 等交互组合子语言完全无关。）* |
 | **四平台发行形态** | **Windows `x86_64`**、**macOS Apple Silicon (`arm64`)**、**Linux `x86_64`** 与 **Linux `ARM64` (`aarch64`)** 四平台原生编译验证的单文件零依赖二进制（`~12–16 MB`）+ 可嵌入动态库 `infal_embed`。 |
-| **纯多语言受控自然语言** | 全面统一为**中 / 英 / 日 / 西 4 语受控自然语言**（原生覆盖 `#特征`/`#实现`、`#监听`/`#故障兜底`/`#底线：安全包络`、`关键规则`/`critical`、`#需求` 与策略），废弃旧正交语法（`--allow-legacy-orthogonal` 仅作逃生舱）。 |
+| **双可验证前端** | **Python 3 严格子集（`.py -> SafeIR`）**（`infal primer --lang py`、`infal new --lang py`、编译期 Fail-Closed `PY_SUBSET_REJECTED`）与 **中 / 英 / 日 / 西 4 语受控自然语言（`.infal`）**，共享同一纯 Rust `SafeIR` 验证/JIT/沙箱内核并支持跨前端互导。 |
 | **验证、协同消歧与生产保险箱** | 中英双语 `#需求`/`#req` + **项目级需求宪法（`infal goal`）** + **V2.1 静态 L0/L1/L2 风险底线与协同消歧（`infal clarify`）** + **脱敏 `--record-traffic` + `infal shadow` 影子回放、Ed25519 签名自动回滚保险箱（`infal vault` / `infal serve --vault`）、零代码交付台（`infal studio`）与 MIT 开源 943 行最小 TCB 验证核（[`verifier/`](verifier/README.md)）**。 |
 | **性能与耐压实况** | Cranelift JIT（`Int64Slice`、`Int64MultiSlice`、`Int64MultiSliceRecord` + `JitListArena` 本地可变数组）**4/4 计算负载全线快于 Python 3.14（`4.83×`–`13.0×`）**——含九目标子集 DP `0.744 ms`（较 `v0.57.0` 提速 `11.3×`）——且 `W2_JOBS_32K` 快过 Node 24 V8（`0.354 ms` vs `0.371 ms`）；Linux 裸机 5 分钟 HTTP + SQLite + WebSocket 并发耐压 `141,032` 次零错误且 `RssAnon` 收敛平稳（`4.66 → 5.24 MB`）。 |
 | **生态策略** | 原生 **本地 `stdio` + 远程 Streamable HTTP/SSE** MCP 桥 + 一键 **`infal caps wrap-py`/`wrap-node`** + 纯 Rust **`wasmi` WebAssembly 沙箱（`47.8 µs/次`）** + 反向嵌入 **`infal_embed`**（支持签名 PBC/Vault 12 不变量验签、热重载与 Cranelift JIT，附 C/Python/Node SDK）+ 池化 **PostgreSQL/MySQL/Redis** + **27 工具内置 MCP Server**（[`mcp/server.json`](mcp/server.json)）。 |
-| **当前明确局限与可信度透明** | • **早期社区与真实跑单案例**：目前处于公开预览期（`v0.58.0`），尚未形成大规模外部生产社区与 30 天外部真实业务连续跑单案例。<br>• **最小内核开源 vs 编译器私有**：决定字节码准入的 **943 行最小 TCB 验证核与 10,000 次对抗模糊测试（[`verifier/`](verifier/README.md)）** 以及全部 4 大支柱评测、8 个示范、标准套件与 SDK 均已 **MIT 开源**并可本机亲手审计复现；核心编译器/VM/Studio 源码在预览期暂留私有仓库，尚未委托付费第三方安全机构对 VM/JIT 执行层做独立审计；预览期二进制暂未购买商业代码签名（请核对 `SHA256SUMS.txt`）。<br>• **自动回滚与契约边界**：线上异常自动熔断回滚保护无状态代码版本切换，无法自动逆转已提交的外部数据库写入或第三方打款（仍需业务侧幂等/补偿）；严格跨模块前置契约会增加模型前期修复轮次；纯 CPU 微内核仍慢于 Go/Rust AOT。 |
+| **当前明确局限与可信度透明** | • **早期社区与真实跑单案例**：目前处于公开预览期（`v0.59.0`），尚未形成大规模外部生产社区与 30 天外部真实业务连续跑单案例。<br>• **最小内核开源 vs 编译器私有**：决定字节码准入的 **943 行最小 TCB 验证核与 10,000 次对抗模糊测试（[`verifier/`](verifier/README.md)）** 以及全部 4 大支柱评测、9 个示范、标准套件与 SDK 均已 **MIT 开源**并可本机亲手审计复现；核心编译器/VM/Studio 源码在预览期暂留私有仓库，尚未委托付费第三方安全机构对 VM/JIT 执行层做独立审计；预览期二进制暂未购买商业代码签名（请核对 `SHA256SUMS.txt`）。<br>• **自动回滚与契约边界**：线上异常自动熔断回滚保护无状态代码版本切换，无法自动逆转已提交的外部数据库写入或第三方打款（仍需业务侧幂等/补偿）；严格跨模块前置契约会增加模型前期修复轮次；纯 CPU 微内核仍慢于 Go/Rust AOT。 |
 
 ---
 
@@ -210,7 +219,7 @@ infal mcp                                      # 启动内置 27 工具 MCP Serv
 - **[`mcp/`](mcp/README.md)** — 27 工具内置 MCP Server 的 Official MCP Registry 清单（`server.json`）与 Claude Code / Cursor / Codex 接入指南。
 - **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/REPORT.zh-CN.md)** — **四大支柱综合对照评测套件**（12 场景 AI 安全与治理、4 负载 × 5 语言逐位性能、三模型 V2.1 盲测、**支柱四硬核 5 模块架构与 4 层深目录老项目演进**及原始 JSON）。
 - **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** — 公开可复现 **InfalBench v2.0** 评测套件（12 题、8 语言适配器、9 探针、3 性能负载及脱敏实测报告）。
-- **[`examples/`](examples/README.md)** — **8 个** 30 秒可复现的痛点演示（`python scripts/run-demos.py --infal <path>`），含 Demo 8 生产签名保险箱、影子流量拦截与零代码交付台。
+- **[`examples/`](examples/README.md)** — **9 个** 30 秒可复现的痛点演示（`python scripts/run-demos.py --infal <path>`），含 Demo 8 生产签名保险箱/影子流量拦截/零代码交付台与 Demo 9 Python 3 严格子集全链路。
 - **[`docs/TCB_AUDIT_REPORT.md`](docs/TCB_AUDIT_REPORT.md)** — 943 行最小可审计 TCB 准入核架构、12 条不变式、12 项自审计漏洞修复与 10,000 次对抗模糊测试结果。
 - **[`docs/REQUIREMENT_INFERENCE.md`](docs/REQUIREMENT_INFERENCE.md)** — 中英双语自然语言需求推导、JIT 探测与 DB/HTTP 效应约束完整说明。
 - **[`docs/tutorial/`](docs/tutorial/README.md)** — 渐进式 16 章教程（**21/21** 纯受控自然语言代码块自动验真）。

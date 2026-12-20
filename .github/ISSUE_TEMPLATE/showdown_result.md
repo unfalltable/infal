@@ -8,7 +8,7 @@ labels: ["benchmark", "community-showdown"]
 ### Environment & Model
 - **Model & Coding Agent**: e.g. Claude Code (Sonnet 4) / Cursor / Codex CLI / Gemini
 - **Task**: `01_refund` / `02_billing` / `03_patrol`
-- **OS & Infal Version**: e.g. macOS arm64 · `infal 0.58.0`
+- **OS & Infal Version**: e.g. macOS arm64 · `infal 0.59.0`
 
 ### Raw Scorecard Output (`score_showdown.py`)
 ```markdown

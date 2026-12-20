@@ -1,10 +1,15 @@
 # Infal Public Roadmap
 
-Infal is currently in **Public Preview (`v0.58.0`)**. Our mission is singular: **close the trust gap between "AI wrote the code" and "safe to ship directly to production"** — so even non-programmers operating purely through AI can approve and run real business and autonomous-agent logic safely, without having to read raw source code or rewrite existing systems.
+Infal is currently in **Public Preview (`v0.59.0`)**. Our mission is singular: **close the trust gap between "AI wrote the code" and "safe to ship directly to production"** — so even non-programmers operating purely through AI can approve and run real business and autonomous-agent logic safely, without having to read raw source code or rewrite existing systems.
 
 ---
 
-## Shipped Milestones (`v0.43.0` – `v0.58.0`)
+## Shipped Milestones (`v0.43.0` – `v0.59.0`)
+
+- **`v0.59.0` — Python 3 Strict Subset (`.py -> SafeIR`), Dual-Frontend Capsule & Full Safety Gate Parity**:
+  - **Zero-Dependency Pure-Rust Python 3 Strict Subset Frontend**: Compiles standard type-annotated `.py` (`@dataclass` incl. cross-module constructors, `Enum`, `Protocol`, `policy(...)`, `@public`/`@pure`/`@critical`/`@effects`/`@requires`/`@ensures`, `Sensitive[str]`, `T | None`, chained comparisons, negative indexing/slicing, list/dict/set comprehensions, `enumerate`/`zip`/`reversed`/`sorted(..., reverse=True)`/`any`/`all`/`set`/`dict.items()`/`values()`, f-strings, `match/case`, `try/except`, `with defer():`, `def test_*`, `@property`) directly into canonical `SafeIR` & `.ibc` bytecode, cross-importable with `.infal`.
+  - **Fail-Closed Rejection (`PY_SUBSET_REJECTED`)**: Statically rejects dynamic/unsafe Python (`eval`/`exec`/`getattr`/`open`/`import os`/`requests`/`subprocess`/`socket`/`sqlite3`/`ctypes`/`pickle`/`global`/`yield`/`async`/`*args`/`**kwargs`/`sorted(..., key=...)`).
+  - **Full Pipeline & Ergonomics Parity**: `infal primer --lang py`, `infal new/init --lang py [--template skill|api]`, indentation-safe `infal fmt` (CRLF-tolerant `--check`), Python `def test_regression_*` / `def test_failure_*` auto-scaffolds, native Cranelift JIT (`Float64Slice`/`Float64MultiSlice`/`Int64MultiSlice`), and Demo 9 (`examples/09-python-strict-subset/`, `run-demos.py` 9/9 PASS).
 
 - **`v0.58.0` — Production Safety Vault, PII-Safe Traffic Recording, Zero-Code Studio & Open-Source Minimal TCB (`verifier/`)**:
   - **`infal shadow` + `infal serve --record-traffic`**: Captures real production `/api/*` requests as bounded JSONL shadow fixtures while strictly skipping any sensitive-param, PII/SECRET-tainted, or secret-pattern request — then replays them simultaneously through active signed bytecode (`baseline`) and AI's new candidate (`candidate`) to emit `SHADOW_SAFE_TO_PROMOTE` vs `SHADOW_DIFF_BLOCKED` and auto-export `#测试` regressions.
@@ -28,7 +33,9 @@ Infal is currently in **Public Preview (`v0.58.0`)**. Our mission is singular: *
 
 ---
 
-## Next Milestones (`v0.59+`)
+## Next Milestones (`v0.60+`)
+
+- **TypeScript Strict Subset Frontend (`.ts -> SafeIR`)**: Bring the same zero-dependency compile-to-`SafeIR` safety capsule model to AI-authored TypeScript business logic alongside `.py` and `.infal`.
 
 - **Independent Third-Party Security Review**: Commission external review of the MIT open-source admission TCB (`verifier/`) plus the VM/JIT execution boundary (`infal-vm`, `infal-jit`) and publish commercial code-signed binaries.
 - **Real-World 30-Day Production Dogfooding Case Studies**: Document real live business rules and autonomous operational skills continuously evolved by AI through Infal's Production Vault & PII-safe live traffic replay loop.

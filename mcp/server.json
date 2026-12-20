@@ -3,7 +3,7 @@
   "name": "io.github.unfalltable/infal",
   "title": "Infal Production Safety Gate & Verifiable Runtime",
   "description": "27-tool MCP safety gate & sandboxed runtime for AI-authored business and agent logic.",
-  "version": "0.58.0",
+  "version": "0.59.0",
   "repository": {
     "url": "https://github.com/unfalltable/infal",
     "source": "github"
@@ -13,7 +13,7 @@
     {
       "registryType": "npm",
       "identifier": "infal-mcp",
-      "version": "0.58.0",
+      "version": "0.59.0",
       "transport": {
         "type": "stdio"
       }

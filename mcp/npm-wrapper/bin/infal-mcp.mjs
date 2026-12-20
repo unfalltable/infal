@@ -6,7 +6,7 @@
  * starts Infal's built-in 27-tool stdio MCP server (`infal mcp`).
  *
  * Set `INFAL_BIN=/path/to/infal` to use a local pre-downloaded binary offline.
- * Set `INFAL_VERSION=v0.58.0` to pin a specific GitHub Release tag.
+ * Set `INFAL_VERSION=v0.59.0` to pin a specific GitHub Release tag.
  */
 
 import { spawn } from "node:child_process";
@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 
 const REPO = "unfalltable/infal";
-const PKG_VERSION = "v0.58.0";
+const PKG_VERSION = "v0.59.0";
 
 function detectTarget() {
   const p = process.platform;
