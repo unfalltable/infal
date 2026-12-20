@@ -8,9 +8,22 @@
 **Infal** is a brand-new, **AI-native programming language written in 4-language Controlled Natural Language (`.infal`: English, Chinese, Japanese, Spanish)** — built for an era where AI writes and maintains code and humans inspect intent, verify real outcomes, and ship straight to production. Shipped as a **single ~12–16 MB zero-dependency executable** (plus embeddable C ABI library `infal_embed` with Cranelift JIT & Vault hot-reload) with **zero bundled local LLM required**, natively built across **Windows `x86_64`**, **Linux `x86_64`**, **Linux `ARM64` (`aarch64`)**, and **macOS Apple Silicon (`arm64`)**.
 
 > **Core Positioning**: Designed primarily for **application-layer software** (HTTP/TLS/WebSocket services, commercial billing/ERP/data apps, multi-agent workflows, CLI/automation tools) while extending downward into **safe device & robotics control** (`std.bytes`, `std.rt` periodic loops & watchdogs, `#policy: envelope`, `#watch`/`#failsafe`, UDP/IPC, and `infal_embed` C ABI). Requirements (`#req`), least-privilege policies (`#policy`), critical rules, tests (`#test`), and property fuzzing (`#property`) are first-class language constructs.
-> - **Primary Language — 4-Language Controlled Natural Language (`.infal`, `en`/`zh`/`ja`/`es`)**: Readable by humans without memorizing symbol-heavy syntax and engineered for high LLM first-shot accuracy (`infal primer --core --lang en|zh|ja|es`), backed by 6 composable pure-`.infal` official kits ([`packages/`](packages/README.md)).
+> - **Primary Language — 4-Language Controlled Natural Language (`.infal`, `en`/`zh`/`ja`/`es`)**: Readable by humans without memorizing symbol-heavy syntax and engineered for high LLM first-shot accuracy (`infal primer --core --lang en|zh|ja|es`), backed by 6 composable pure-`.infal` official kits ([`packages/`](packages/README.md)). On `main` (upcoming `v0.60.0`), files declaring a `程序：...` / `套件：...` / `program: ...` header also unlock **zero-`#`, zero-English-dotted-API Full-Sentence CNL** parsed 100% deterministically in pure Rust with zero bundled LLM while still rejecting unmarked free prose fail-closed ([`examples/10-full-sentence-cnl/`](examples/10-full-sentence-cnl/README.md)).
 > - **Optional Compatibility Frontend — Python 3 Strict Subset (`.py -> SafeIR`)**: Retained as a secondary interop/migration entry (`infal primer --lang py`, `infal new --lang py`) for Python-oriented AI agents or migrating critical rules; cross-importable with `.infal` on the same `SafeIR` compiler, prover, taint firewall, JIT, Vault, and Studio.
 > *(Honest boundary: Infal is focused on application logic and safe higher-level/device control — it does not aim to replace bare-metal OS kernels / microsecond RTOS interrupt drivers or run arbitrary unmanaged third-party CPython/npm packages directly; external ecosystems connect through MCP, `infal caps wrap-py`/`wrap-node`, Wasm plugins, or `infal_embed`.)*
+
+```infal
+// Full-Sentence Controlled Natural Language (main / upcoming v0.60.0 — zero #, zero dotted stdlib APIs, zero bundled LLM)
+套件：设备与机器人安全控制套件
+底线：最大步数 200000
+
+定义方法 封装协议帧，纯函数，接收（指令号 为 整数，载荷值 为 整数），返回 字节
+  前置：指令号 至少 0 且 指令号 至多 65535 且 载荷值 至少 0 且 载荷值 至多 4294967295，说明 "指令号为 u16 且载荷为 u32"
+  设 帧头 为 列表转字节([170, 85])
+  设 主体 为 拼接字节(拼接字节(帧头, 编码大端16位整数(指令号)), 编码大端32位整数(载荷值))
+  设 校验值 为 计算CRC32校验(主体)
+  返回 拼接字节(主体, 编码大端32位整数(校验值))
+```
 
 <p align="center">
   <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 vs Python 3.14 Live Blind Run (deepseek-chat)" width="100%">

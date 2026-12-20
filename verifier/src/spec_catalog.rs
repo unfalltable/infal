@@ -231,7 +231,9 @@ pub const ALL_SYMBOL_SPECS: &[SymbolSpec] = &[
     pure_sym!("bytes.read_u32_be", "std.bytes", "(b: Bytes, off: i64)", "i64", "STDLIB_ERROR", "Reads big-endian u32."),
     pure_sym!("bytes.read_u16_le", "std.bytes", "(b: Bytes, off: i64)", "i64", "STDLIB_ERROR", "Reads little-endian u16."),
     pure_sym!("bytes.read_u32_le", "std.bytes", "(b: Bytes, off: i64)", "i64", "STDLIB_ERROR", "Reads little-endian u32."),
-    pure_sym!("bytes.write_u32_be", "std.bytes", "(val: i64)", "Bytes", "", "Encodes standalone 4-byte big-endian u32."),
+    pure_sym!("bytes.write_u16_be", "std.bytes", "(b: Bytes, off: i64, val: i64) | (val: i64)", "Bytes", "", "Writes big-endian u16 into Bytes buffer or returns standalone 2-byte big-endian u16."),
+    pure_sym!("bytes.write_u16_le", "std.bytes", "(b: Bytes, off: i64, val: i64) | (val: i64)", "Bytes", "", "Writes little-endian u16 into Bytes buffer or returns standalone 2-byte little-endian u16."),
+    pure_sym!("bytes.write_u32_be", "std.bytes", "(b: Bytes, off: i64, val: i64) | (val: i64)", "Bytes", "", "Writes big-endian u32 into Bytes buffer or returns standalone 4-byte big-endian u32."),
     pure_sym!("bytes.write_u32_le", "std.bytes", "(b: Bytes, off: i64, val: i64)", "Bytes", "STDLIB_ERROR", "Returns new Bytes with little-endian u32 written at offset."),
     pure_sym!("bytes.read_i32_le", "std.bytes", "(b: Bytes, off: i64)", "i64", "STDLIB_ERROR", "Reads little-endian i32."),
     pure_sym!("bytes.read_i64_le", "std.bytes", "(b: Bytes, off: i64)", "i64", "STDLIB_ERROR", "Reads little-endian i64."),
@@ -380,6 +382,9 @@ pub const ALL_SYMBOL_SPECS: &[SymbolSpec] = &[
     // --- Embedded SQLite (`std.db`) ---
     cap_sym!("db.query", "std.db", "(sql: str, params?: List<any>)", "List<Map<str, any>>", "readonly", "allow_table", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,CAP_CALL_FAILED", "Parameterized SQLite 3 WAL query (blocks DDL/multi-statement/SQLi)."),
     cap_sym!("db.exec", "std.db", "(sql: str, params?: List<any>)", "Map<str, any>", "write", "allow_table", "CLEAN", "recorded_hal", "POLICY_DENIED,TAINT_VIOLATION,CAP_CALL_FAILED", "Parameterized SQLite 3 write -> {changes, lastInsertId}."),
+    cap_sym!("db.begin", "std.db", "()", "Map<str, any>", "write", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Begins explicit multi-statement SQLite ACID transaction (BEGIN IMMEDIATE)."),
+    cap_sym!("db.commit", "std.db", "()", "Map<str, any>", "write", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Commits active explicit SQLite ACID transaction."),
+    cap_sym!("db.rollback", "std.db", "()", "Map<str, any>", "write", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Rolls back active explicit SQLite ACID transaction (idempotent no-op if none active)."),
     // --- PostgreSQL (`std.pg`) ---
     cap_sym!("pg.connect", "std.pg", "(dsn_or_map: str | Map, ca_pem?: str)", "Map<str, any>", "write", "allow_domain,max_handles", "CLEAN", "recorded_hal", "POLICY_DENIED,HANDLE_QUOTA_EXCEEDED", "Pure-Rust PG v3 connection (SSLRequest TLS 1.3 + SCRAM-SHA-256; per-connection lock)."),
     cap_sym!("pg.query", "std.pg", "(id: i64, sql: str, params?: List<any>)", "List<Map<str, any>>", "readonly", "allow_table", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,CAP_CALL_FAILED", "Parameterized PostgreSQL query ($1, $2)."),
@@ -990,19 +995,71 @@ pub const SYMBOL_ALIAS_TABLE: &[(&str, &str)] = &[
     ("uuid_v5", "uuid.v5"),
     // Encoding & Time & Crypto
     ("哈希SHA256", "crypto.sha256"),
+    ("计算SHA256", "crypto.sha256"),
     ("sha256", "crypto.sha256"),
+    ("计算SHA512", "crypto.sha512"),
+    ("计算HMAC签名", "crypto.hmac_sha256"),
+    ("计算HMAC", "crypto.hmac_sha256"),
+    ("计算HMAC512", "crypto.hmac_sha512"),
+    ("恒定时间相等", "crypto.constant_time_eq"),
+    ("安全比对", "crypto.constant_time_eq"),
+    ("生成随机字节", "crypto.random_bytes"),
+    ("生成随机UUID", "crypto.uuid_v4"),
+    ("AES加密", "crypto.aes_gcm_encrypt"),
+    ("AES解密", "crypto.aes_gcm_decrypt"),
+    ("生成签名密钥对", "crypto.ed25519_keygen"),
+    ("数字签名", "crypto.ed25519_sign"),
+    ("校验数字签名", "crypto.ed25519_verify"),
+    ("派生密钥", "crypto.hkdf_sha256"),
+    ("口令派生密钥", "crypto.pbkdf2_sha256"),
     ("Base64编码", "base64.encode"),
     ("base64_encode", "base64.encode"),
     ("Base64解码", "base64.decode"),
     ("base64_decode", "base64.decode"),
     ("Hex编码", "hex.encode"),
+    ("十六进制编码", "hex.encode"),
     ("hex_encode", "hex.encode"),
     ("Hex解码", "hex.decode"),
+    ("十六进制解码", "hex.decode"),
     ("hex_decode", "hex.decode"),
     ("URL编码", "url.encode"),
     ("url_encode", "url.encode"),
     ("URL解码", "url.decode"),
     ("url_decode", "url.decode"),
+    // Bitwise & Binary Wire Framing (`std.bytes`)
+    ("按位与", "bit.and"),
+    ("按位或", "bit.or"),
+    ("按位异或", "bit.xor"),
+    ("按位取反", "bit.not"),
+    ("按位左移", "bit.shl"),
+    ("按位右移", "bit.shr"),
+    ("文本转字节", "bytes.from_utf8"),
+    ("字节转文本", "bytes.to_utf8"),
+    ("十六进制转字节", "bytes.from_hex"),
+    ("字节转十六进制", "bytes.to_hex"),
+    ("Base64转字节", "bytes.from_base64"),
+    ("字节转Base64", "bytes.to_base64"),
+    ("列表转字节", "bytes.from_list"),
+    ("字节转列表", "bytes.to_list"),
+    ("字节长度", "bytes.len"),
+    ("字节切片", "bytes.slice"),
+    ("拼接字节", "bytes.concat"),
+    ("读取字节", "bytes.get"),
+    ("分配零字节", "bytes.alloc"),
+    ("读取大端16位整数", "bytes.read_u16_be"),
+    ("读取大端32位整数", "bytes.read_u32_be"),
+    ("读取小端16位整数", "bytes.read_u16_le"),
+    ("读取小端32位整数", "bytes.read_u32_le"),
+    ("编码大端16位整数", "bytes.write_u16_be"),
+    ("写入大端16位整数", "bytes.write_u16_be"),
+    ("编码小端16位整数", "bytes.write_u16_le"),
+    ("写入小端16位整数", "bytes.write_u16_le"),
+    ("编码大端32位整数", "bytes.write_u32_be"),
+    ("写入大端32位整数", "bytes.write_u32_be"),
+    ("编码小端32位整数", "bytes.write_u32_le"),
+    ("写入小端32位整数", "bytes.write_u32_le"),
+    ("计算CRC32校验", "bytes.crc32"),
+    ("计算CRC32", "bytes.crc32"),
     ("格式化日期", "time.format_utc"),
     ("format_utc", "time.format_utc"),
     ("解析日期", "time.parse_utc"),
@@ -1048,6 +1105,12 @@ pub const SYMBOL_ALIAS_TABLE: &[(&str, &str)] = &[
     ("执行写入", "db.exec"),
     ("建表", "db.exec"),
     ("db_exec", "db.exec"),
+    ("开启事务", "db.begin"),
+    ("db_begin", "db.begin"),
+    ("提交事务", "db.commit"),
+    ("db_commit", "db.commit"),
+    ("回滚事务", "db.rollback"),
+    ("db_rollback", "db.rollback"),
     ("当前毫秒", "time.now_ms"),
     ("休眠毫秒", "time.sleep_ms"),
     ("创建通道", "chan.new"),
@@ -1067,7 +1130,49 @@ pub const SYMBOL_ALIAS_TABLE: &[(&str, &str)] = &[
     ("任务已完成", "task.is_done"),
     ("取消任务", "task.cancel"),
     ("任务已取消", "task.is_cancelled"),
+    // Real-time Control, Net, FS, Cache, Sync & Wasm
+    ("当前微秒", "rt.now_us"),
+    ("等待周期", "rt.wait_period"),
+    ("启动看门狗", "rt.watchdog_arm"),
+    ("重置看门狗", "rt.watchdog_kick"),
+    ("关闭看门狗", "rt.watchdog_disarm"),
+    ("发起网络请求", "net.request"),
+    ("网络读取", "net.get"),
+    ("网络提交", "net.post"),
+    ("绑定UDP端口", "net.udp_bind"),
+    ("发送UDP报文", "net.udp_send"),
+    ("接收UDP报文", "net.udp_recv"),
+    ("文件存在", "fs.exists"),
+    ("创建目录", "fs.mkdir"),
+    ("删除文件", "fs.remove"),
+    ("读取字节文件", "fs.read_bytes"),
+    ("写入字节文件", "fs.write_bytes"),
+    ("缓存读取", "redis.get"),
+    ("缓存写入", "redis.set"),
+    ("缓存删除", "redis.del"),
+    ("创建原子整数", "sync.atomic_new"),
+    ("读取原子整数", "sync.atomic_load"),
+    ("写入原子整数", "sync.atomic_store"),
+    ("原子增加", "sync.atomic_add"),
+    ("调用组件", "wasm.call"),
+    ("列组件", "wasm.list"),
 ];
+
+pub fn all_symbol_aliases() -> &'static [(&'static str, &'static str)] {
+    SYMBOL_ALIAS_TABLE
+}
+
+pub fn resolve_pure_symbol_alias(query: &str) -> Option<&'static str> {
+    let canon = resolve_symbol_alias(query)?;
+    if ALL_SYMBOL_SPECS
+        .iter()
+        .any(|s| s.symbol == canon && s.effect == "pure")
+    {
+        Some(canon)
+    } else {
+        None
+    }
+}
 
 pub fn resolve_symbol_alias(query: &str) -> Option<&'static str> {
     let q = query.trim();
@@ -1306,6 +1411,13 @@ pub const SUPPORTED_NL_LANGUAGES: &[&str] = &["zh", "en", "ja", "es"];
 /// Compiler unit tests automatically compile every `example` and assert 100% keyword parity.
 pub const ALL_NL_ACTION_SPECS: &[NlActionSpec] = &[
     NlActionSpec {
+        primary: "#程序",
+        keywords: &["程序", "模块", "套件", "自然语言程序", "program", "nl_module"],
+        kind: "module",
+        summary: "Declare module name and enable `#`-free full-sentence controlled natural-language syntax (`程序：订单计费` / `套件：账务`)",
+        example: "程序：示例模块\n设 数值 为 42\n打印 数值\n",
+    },
+    NlActionSpec {
         primary: "#引入",
         keywords: &["引入", "导入", "import", "use", "インポート", "読込", "importar", "usar"],
         kind: "import",
@@ -1356,7 +1468,7 @@ pub const ALL_NL_ACTION_SPECS: &[NlActionSpec] = &[
     },
     NlActionSpec {
         primary: "#方法",
-        keywords: &["方法", "函数", "fn", "func", "function", "method", "関数", "メソッド", "funcion", "función"],
+        keywords: &["方法", "定义方法", "函数", "fn", "func", "function", "method", "関数", "メソッド", "funcion", "función"],
         kind: "func",
         summary: "Declare function with comma-separated exact qualifiers: `纯函数`/`pure`/`純粋`/`pura`, `只读`/`readonly`/`読取専用`/`solo_lectura`, `公开`/`public`/`pub`/`公開`/`publico`, `参数(...)`/`params(...)`/`引数(...)`/`parametros(...)`, `返回 <类型>`/`returns <Type>`/`戻り値 <Type>`/`devuelve <Type>`, `能力预算(\"cap\", min..=max)`/`cap_budget(...)`, `效应(...)`/`effects(...)`, `可并发`/`concurrent`, `可批量`/`batch`, `超时 <N>秒`/`timeout <N>s`",
         example: "#方法 读时钟，公开，只读，效应（\"time.now_ms\"），能力预算（\"time.now_ms\"，0..=1），返回 整数\n  #返回 当前毫秒()\n",
@@ -1377,9 +1489,9 @@ pub const ALL_NL_ACTION_SPECS: &[NlActionSpec] = &[
     },
     NlActionSpec {
         primary: "#修改",
-        keywords: &["修改", "赋值", "更新", "set", "assign", "変更", "代入", "asignar", "fijar"],
+        keywords: &["修改", "把", "将", "赋值", "更新", "set", "assign", "変更", "代入", "asignar", "fijar"],
         kind: "assign",
-        summary: "Assign variable, list index (`a[i] = v`), map key (`m[k] = v`), field (`o.f = v`), or single-evaluation compound op (`+=`, `-=`, `*=`, `/=`, `%=`)",
+        summary: "Assign variable, list index (`a[i] = v`), map key (`m[k] = v`), field (`o.f = v`), natural-language `把 x 改为 y` / `把 x 增加 y`, or single-evaluation compound op (`+=`, `-=`, `*=`, `/=`, `%=`)",
         example: "#可变 数据: 列表<整数> = [1, 2, 3]\n#修改 数据[1] += 40\n#打印 数据[1]\n",
     },
     NlActionSpec {
@@ -1391,9 +1503,9 @@ pub const ALL_NL_ACTION_SPECS: &[NlActionSpec] = &[
     },
     NlActionSpec {
         primary: "#追加",
-        keywords: &["追加", "添加", "push", "append", "agregar", "anadir", "añadir"],
+        keywords: &["追加", "向", "添加", "push", "append", "agregar", "anadir", "añadir"],
         kind: "push",
-        summary: "Append element to mutable list or nested list (`#追加 列表，元素` / `#push xs, val`)",
+        summary: "Append element to mutable list or nested list (`#追加 列表，元素`, `向 列表 追加 元素`, `#push xs, val`)",
         example: "#可变 表: 列表<整数> = [1]\n#追加 表，2\n#打印 长度(表)\n",
     },
     NlActionSpec {
@@ -1720,9 +1832,9 @@ pub const NL_SYNTAX_SPEC_MD: &str = r#"# Infal Controlled Natural-Language Front
 
 > **Single User-Facing Surface (v0.50+)**: Infal uses **Multilingual Controlled Natural Language (`zh` / `en` / `ja` / `es`)** in `.infal` and `.infal.md` files, compiled into a single **AST, static verifier, bytecode (`.ibc`), FastVM, and Cranelift JIT**. Legacy orthogonal (`fn ... { ... }`) syntax is deprecated and rejected by default unless `--allow-legacy-orthogonal` is explicitly passed.
 > **Fail-Closed Rules**:
-> 1. Every non-empty, non-comment line of a controlled natural-language program MUST start with a supported `#` action tag. Unmarked prose is rejected (`UNMARKED_NATURAL_LANGUAGE`).
+> 1. Every non-empty, non-comment line of a controlled natural-language program MUST start with a supported `#` action tag — **OR**, when a file begins with an explicit full-sentence module header (`程序：名称` / `套件：名称` / `模块：名称` / `program: name`), every executable line MUST begin with a recognized controlled action keyword (still rejecting arbitrary unmarked free prose with `UNMARKED_NATURAL_LANGUAGE`).
 > 2. Unclosed `/*` block comments are rejected (`UNCLOSED_BLOCK_COMMENT`).
-> 3. Every `#方法` / `#fn` qualifier must be separated by commas and matched strictly (`UNKNOWN_FN_QUALIFIER` on fused/unknown clauses like `只读能力预算(...)`).
+> 3. Every `#方法` / `定义方法` / `#fn` qualifier must be separated by commas and matched strictly (`UNKNOWN_FN_QUALIFIER` on fused/unknown clauses like `只读能力预算(...)`).
 
 ## 1. Supported `#` Action Statements (Single Source of Truth with Parser)
 
@@ -1773,7 +1885,9 @@ pub const NL_SYNTAX_SPEC_MD: &str = r#"# Infal Controlled Natural-Language Front
 ## 2. Type Aliases, Operators & Chinese Concurrency/Stdlib Aliases
 
 - **Types**: `整数` (`i64`), `数字`/`小数` (`f64`), `文本`/`字符串` (`str`), `布尔` (`bool`), `字节流` (`Bytes`), `列表<T>` (`List<T>`), `字典<K, V>` (`Map<K, V>`), `结果<T, E>` (`Result<T, E>`), `可选<T>` (`Option<T>`).
-- **Operators**: `等于` (`==`), `不等于` (`!=`), `大于` (`>`), `大于等于` (`>=`), `小于` (`<`), `小于等于` (`<=`), `并且`/`且` (`&&`), `或者`/`或` (`||`), `非` (`!`), `真` (`true`), `假` (`false`), `无` (`None`/`null`).
+- **Operators**: `等于` (`==`), `不等于`/`不是` (`!=`), `大于`/`超过` (`>`), `大于等于`/`至少` (`>=`), `小于`/`低于` (`<`), `小于等于`/`至多` (`<=`), `加上`/`拼上` (`+`), `减去` (`-`), `乘以` (`*`), `除以` (`/`), `取余` (`%`), `并且`/`且` (`&&`), `或者`/`或` (`||`), `非` (`!`), `真` (`true`), `假` (`false`), `无` (`None`/`null`).
+- **Full-Sentence `#`-Free CNL Mode (Opt-In Header)**: Begin a file with `程序：名称` / `套件：名称` / `模块：名称` to omit `#` prefixes and write fluent clauses: `定义方法 名，纯函数，接收（参数 为 类型 默认 值），返回 类型`, `设 变量 为 表达`, `可变 变量 为 表达`, `把 变量 改为/增加/减少 表达`, `向 列表 追加 项`, `如果 条件 则`, `当 条件 时`, `遍历 项 在 列表 中`. Unmarked free prose still fails closed (`UNMARKED_NATURAL_LANGUAGE`).
+- **Pure Chinese Stdlib & Capability Aliases**: `计算SHA256`, `计算HMAC签名`, `恒定时间相等`, `Base64编码/解码`, `列表转字节`, `字节转列表`, `字节长度`, `字节切片`, `拼接字节`, `读取字节`, `编码/读取大端16/32位整数`, `计算CRC32校验`, `按位与/或/异或/取反/左移/右移`, `当前微秒`, `等待周期`, `启动/重置/关闭看门狗`, `发起网络请求`, `绑定/发送/接收UDP报文`, `缓存读取/写入/删除`, `创建/读取/写入/原子增加原子整数`.
 - **Concurrency & Time Aliases**: `创建通道` (`chan.new`), `发送通道` (`chan.send`), `尝试发送通道` (`chan.try_send`), `限时发送通道` (`chan.send_timeout`), `接收通道` (`chan.recv`), `限时接收通道` (`chan.recv_timeout`), `尝试接收通道` (`chan.try_recv`), `选择通道` (`chan.select`), `通道长度` (`chan.len`), `关闭通道` (`chan.close`), `启动任务`/`派生任务` (`task.spawn`), `等待任务` (`task.join`), `等待全部任务` (`task.join_all`), `任务已完成` (`task.is_done`), `取消任务` (`task.cancel`), `任务已取消` (`task.is_cancelled`), `当前毫秒` (`time.now_ms`), `休眠毫秒` (`time.sleep_ms`).
 - **Non-Destructive Boundary Validation (Preferred over `净化`/`clean` for Multi-Line Protocols)**: `校验字符集(原文, 允许字符)` (`validate.chars`), `白名单净化(原文, 允许字符, 替换符)` (`sanitize.whitelist`), `校验格式(原文, 正则)` (`validate.regex`). All three clear `TAINT_UNTRUSTED` while preserving `\n`/`\r`/`\t` and protocol delimiters verbatim (never clearing `TAINT_PII`/`TAINT_SECRET`); note `净化(v)` (`clean`) replaces control characters (`\n`/`\r`/`\t`) with spaces.
 - **Persistent Cross-Process Idempotency (`std.tx`)**: `幂等认领(键, 账本?)` (`tx.claim`), `幂等完成(键, 结果?, 账本?)` (`tx.complete`), `幂等失败(键, 原因?, 账本?)` (`tx.fail`), `幂等状态(键, 账本?)` (`tx.status`). Atomic lockfile + temp-file-rename persistence prevents duplicate external side-effects across retries and restarts.
@@ -2280,6 +2394,7 @@ pub const PRIMER_CORE_ZH_MD: &str = r#"# Infal 高质量编程速查（`infal pr
   - 隐私字段（`手机`/`phone`/`邮箱`/`email`/`@敏感`）输出前必须：`脱敏(phone, "手机严格")`（前3****后4，不足7位返回`"***"`）、`脱敏(email, "邮箱域名")`（`"***@域名"`/`"***"`）、`脱敏(s, "掩码")`。
 - **底线、需求与实时**：`#底线：最大步数 N` / `允许目录 "./d"` / `允许域名 "h"` / `允许表 "t"` / `安全包络 温度 <= 85.0 "上限"`；`#需求 算价：当 额 大于等于 100 时返回 额 - 10，否则返回 额`；`#模拟能力 "cap", [...]`；`#监听 "id"，当 温度 > 75.0` / `#取消监听 "id"` / `#故障兜底`。
 - **协同消歧与风险分级（V2.1）**：商业后果极重的纯函数可加限定语 `关键规则`（或锁定 `#需求`）强制归入 L2；开发期若存在未明业务口径/阈值假设，请先通过 MCP `infal_clarify_propose` 登记草案（编译器按静态效应强制兜底 L0/L1/L2 且禁止 MCP 伪造人类确认）；`AUTONOMOUS` 模式下在 `#底线` 围栏内零停顿自主运行，`SUPERVISED` 模式下仅在 `infal review` 置顶 L2 项由人类 `infal clarify confirm` 确认。
+- **全句式无 `#` 自然语言模式**：在文件首行声明 `程序：名称` / `套件：名称` / `模块：名称` 即可省略全部 `#` 前缀，并直接书写自然句式：`定义方法 名，纯函数，接收（甲 为 整数 默认 0），返回 整数`、`设 甲 为 1`、`把 甲 改为 2` / `把 甲 增加 3`、`向 列表 追加 项`、`如果 条件 则`、`当 条件 时`、`遍历 项 在 列表 中`，以及自然算术/比较词（`加上`/`拼上`/`减去`/`乘以`/`除以`/`取余`/`超过`/`低于`/`至少`/`至多`/`不是`）和完整中文标准库动词（`计算HMAC签名`、`恒定时间相等`、`编码大端32位整数`、`计算CRC32校验`、`按位异或` 等）；任意未受控散文仍会被 fail-closed 拦截。
 - **CLI**：`infal check <f> --no-ai --json` | `infal test <f> --json` | `infal progress <f> --json` | `infal review <f> --md`。
 "#;
 
@@ -2353,8 +2468,79 @@ pub const PRIMER_CORE_ES_MD: &str = r#"# Infal Guía de Alta Calidad (`infal pri
 - **CLI**: `infal check <f> --no-ai --json` | `infal test <f> --json` | `infal progress <f> --json` | `infal describe <sym>`.
 "#;
 
+pub const PRIMER_CORE_PY_MD: &str = r#"# Infal Python 3 Strict Subset Golden Primer (`infal primer --lang py`)
+
+Write type-annotated **Python 3 (`.py`)** — compile directly into Infal's shared pure-Rust `SafeIR` formal prover, taint firewall, Cranelift JIT, AST mutator, Shadow Replay, Ed25519 Auto-Rollback Vault & Zero-Code Studio.
+
+## Complete Worked Example
+
+```python
+from dataclasses import dataclass
+from typing import Final
+
+policy(allow_table="refunds", allow_domain="pay.example.invalid", max_steps=200000)
+
+REFUND_WINDOW_MS: Final[int] = 259200000
+
+@dataclass
+class Bill:
+    shipping_fen: int
+    payable_fen: int
+
+@public
+@pure
+@critical
+@requires("0 <= qty <= 10000", "bounded qty avoids i64 overflow")
+@requires("0 <= subtotal_fen <= 1000000000", "bounded subtotal")
+@ensures("result.payable_fen >= subtotal_fen", "payable >= subtotal")
+def calculate_bill(qty: int, subtotal_fen: int, vip: bool = False) -> Bill:
+    base: int = 0 if qty <= 0 else 500 + (qty - 1) * 200
+    fee: int = 0 if (vip and subtotal_fen >= 20000) else (base // 2 if (vip and subtotal_fen >= 10000) else base)
+    return Bill(shipping_fen=fee, payable_fen=subtotal_fen + fee)
+
+@public
+@effects("db.exec", "net.post")
+def refund_order(order_id: str, amount_fen: int, customer_phone: Sensitive[str]) -> dict[str, Any]:
+    safe_id: str = sanitize_whitelist(order_id.strip(), "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", "!")
+    if len(safe_id) == 0 or str.contains(safe_id, "!"):
+        return {"ok": False, "error": "INVALID_ORDER_ID"}
+    db_res = db.exec("UPDATE refunds SET status = ? WHERE order_id = ?", ["REFUNDED", safe_id])
+    raw_changes: str = sanitize_whitelist(str(db_res.get("changes", 0)), "-0123456789", "!")
+    if int(raw_changes) <= 0:
+        return {"ok": False, "error": "NOT_FOUND"}
+    # Sensitive[str] cannot leak raw to net.post/print — mask first:
+    masked_phone: str = mask_pii(customer_phone, "phone_strict")
+    resp = net.post("https://pay.example.invalid/refund", {"order_id": safe_id, "amount_fen": amount_fen, "phone": masked_phone})
+    code_s: str = sanitize_whitelist(str(resp.get("status", 0)), "0123456789", "!")
+    if int(code_s) < 200 or int(code_s) >= 300:
+        return {"ok": False, "error": "PAYOUT_FAILED"}
+    return {"ok": True, "order_id": safe_id}
+
+def test_refund_with_strict_mocks() -> None:
+    mock_strict(True)
+    mock_cap("db.exec", {"changes": 1})
+    mock_cap("net.post", {"status": 200})
+    r = refund_order("ORD-1", 19900, "13800138000")
+    assert r["ok"] == True
+```
+
+## Supported Python 3 Idioms & Semantics
+
+- **Types**: `int` (**64-bit signed wrapping `i64`** — always add upper bounds in `@requires` when proving arithmetic `@ensures`!), `float` (`f64`), `str`, `bool`, `bytes`, `list[T]`, `dict[str, V]`, `set[T]` (deduplicated list via `set.*`), `T | None` / `Optional[T]` (nullable `any`), `Sensitive[str]` / `Annotated[str, "sensitive"]`.
+- **Declarations**: `policy(...)`, `@dataclass` (positional & keyword construction, including cross-module imports!), `class E(Enum)`, `class P(Protocol)`, `@public`/`@export`, `@pure`, `@readonly`, `@critical`, `@effects(...)`, `@timeout(ms)`, `@cap_budget(cap, max)`, `@requires`/`@ensures`/`@invariant`, `def test_*():` / `@test`, `@property(x=[0, 100], cases=64)`.
+- **Idioms**: `//`, `**`, `& | ^ ~ << >>`, chained `0 <= x <= 255`, `a if c else b`, `a, b = 10, 20`, `return a, b`, negative index `xs[-1]`, polymorphic slicing `s[:32]` / `xs[1:-1]` / `xs[::-1]`, list/dict/set comprehensions (incl. tuple unpacking `[p*q for p, q in zip(a, b) if p > 0]`), `enumerate`, `zip`, `reversed`, `sorted(xs, reverse=True)`, `any(...)`, `all(...)`, `sum`/`min`/`max`/`abs`/`round` (`1-arg -> int`), `isinstance`, `d.items()`/`d.values()`/`d.keys()`/`d.get(k, def)`, `for k in d:`, `s.add(x)`/`s.remove(x)`, `f"{v:02d}"`, `match/case`, `try/except`, `with defer():`.
+- **Capabilities, Taint & Mocks**:
+  - External responses (`db.*`, `net.*`, `fs.*`, `mcp`) carry `[UNTRUSTED]` taint: sanitize with `sanitize_whitelist(...)` / `validate_chars(...)` / `validate_regex(...)` / `clean(...)` before branching (`TAINT_CONTROL_FLOW`).
+  - `Sensitive[T]` AND security-sensitive variable names (`password`, `secret`, `token`, `phone`, `api_key`) carry `[PII]` taint: mask via `mask_pii(v, "phone_strict" | "email_domain")` before logging/network output (`TAINT_LEAK`).
+  - `mock_cap("db.exec", {"changes": 1})` returns the map directly; to inject a catchable failure use `mock_cap("db.exec", {"ok": False, "error": "db_timeout"})` (do NOT put `"ok": True` on normal mock return maps).
+- **Cranelift JIT Tips**: For maximum native JIT (`Float64Slice` / `Float64MultiSlice` / `Int64MultiSlice`), use `if len(xs) == 0:` and `for i in range(len(xs)):` (or `while i < n:`) over typed `list[float]` / `list[int]` parameters.
+- **Fail-Closed Rejections (`PY_SUBSET_REJECTED`)**: `eval`, `exec`, `compile`, `__import__`, `getattr`/`setattr`/`delattr`, `globals`/`locals`/`vars`, `open`, `input`, `global`, `nonlocal`, `del`, `yield`, `async`/`await`, `*args`, `**kwargs`, `from ... import *`, `sorted(..., key=...)`, arbitrary class inheritance, and uncontrolled OS/network imports (`os`, `sys`, `subprocess`, `requests`, `urllib`, `socket`, `sqlite3`, `ctypes`, `pickle`, `asyncio`).
+- **CLI Loop**: `infal check app.py --json` | `infal test app.py --no-ai --json` | `infal clarify app.py --json` | `infal mutate app.py --json` | `infal jit app.py --json` | `infal shadow v1.py v2.py --traffic t.jsonl` | `infal studio app.py --port 4330`.
+"#;
+
 pub fn primer_core_for_lang(lang: &str) -> &'static str {
     match lang.trim().to_ascii_lowercase().as_str() {
+        "py" | "python" | "safepy" => PRIMER_CORE_PY_MD,
         "zh" | "zh-cn" | "cn" | "chinese" => PRIMER_CORE_ZH_MD,
         "ja" | "jp" | "japanese" => PRIMER_CORE_JA_MD,
         "es" | "spanish" => PRIMER_CORE_ES_MD,
@@ -2365,6 +2551,7 @@ pub fn primer_core_for_lang(lang: &str) -> &'static str {
 pub fn primer_topic_md(topic: &str) -> Result<String, String> {
     match topic.trim().to_ascii_lowercase().as_str() {
         "core" | "syntax" | "types" => Ok(PRIMER_CORE_MD.to_string()),
+        "py" | "python" | "safepy" => Ok(PRIMER_CORE_PY_MD.to_string()),
         "nl" | "natural" | "pons" => Ok(NL_SYNTAX_SPEC_MD.to_string()),
         "traits" | "oop" | "polymorphism" => Ok(r#"# Infal Traits, Supertraits & Impl Guide (`infal primer --topic traits`)
 
@@ -2453,8 +2640,9 @@ pub fn primer_topic_md(topic: &str) -> Result<String, String> {
 
 pub fn primer_list_markdown() -> String {
     let mut md = String::from("# Infal On-Demand Primer & Spec Index\n\n");
-    md.push_str("## Topics (`infal primer --topic <name>` / `infal primer --core --lang <en|zh|ja|es>`)\n\n");
-    md.push_str("- `core` (quality-first Golden Primer with worked example & top-8 AI rules: `infal primer --core --lang en|zh|ja|es`)\n");
+    md.push_str("## Topics (`infal primer --topic <name>` / `infal primer --core --lang <py|en|zh|ja|es>`)\n\n");
+    md.push_str("- `python` (`--lang py`): **Python 3 Strict Subset (`.py` -> `SafeIR`)** Golden Primer — types, `@dataclass`, `policy(...)`, taint, mocks, JIT & fail-closed boundaries\n");
+    md.push_str("- `core` (quality-first Golden Primer with worked example & top-8 AI rules: `infal primer --core --lang py|en|zh|ja|es`)\n");
     md.push_str("- `nl`: Controlled Natural-Language (`.infal`) syntax, qualifiers, concurrency aliases & fail-closed rules (`infal spec --nl`)\n");
     md.push_str("- `traits`: Traits, supertraits, impls, UFCS & vtable dispatch\n");
     md.push_str("- `charter`: `req`/`forbid`/`decision`, Anti-Trivial-Test & Ed25519 Anti-Ratchet locks\n");

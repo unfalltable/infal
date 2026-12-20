@@ -8,9 +8,22 @@
 **Infal** 是一门全新设计的、**面向 AI 时代的受控自然语言编程语言（`.infal`，原生支持中 / 英 / 日 / 西四语）**——以“人看懂意图与业务红线、AI 高效编写与迭代、编译器与最小内核确保可直接上生产”为核心理念。全套工具链以**单个约 12–16 MB、零外部依赖、零内置大模型的可执行文件**（及支持签名保险箱热重载与 Cranelift JIT 的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
 
 > **核心定位（应用层为主，向下衔接设备与底层安全控制）**：Infal 将需求规约（`#需求`）、最小权限红线（`#底线`）、关键规则（`关键规则`）、测试与性质验证（`#测试`/`#性质`）全部作为编程语言一等公民，覆盖**应用层完整项目开发**（HTTP/TLS/WebSocket 微服务、SQLite/PG/MySQL/Redis 商业系统与数据工程、AI Agent 编排、自动化工具）并向下延伸至**设备与机器人安全控制**（`std.bytes` 字节协议与 CRC-32、`std.rt` 固定周期与看门狗、`#底线：安全包络`/`#监听`/`#故障兜底`、UDP/IPC 与 `infal_embed` 宿主嵌入）：
-> - **主语言 — 四语受控自然语言（`.infal`，中 / 英 / 日 / 西）**：普通人无需背诵晦涩符号即可读懂业务规则与安全承诺，AI 结合黄金 Primer（`infal primer --core --lang zh|en|ja|es`）与 **6 大官方纯 `.infal` 标准套件**（[`packages/`](packages/README.md)）即可直接组装完整项目。
+> - **主语言 — 四语受控自然语言（`.infal`，中 / 英 / 日 / 西）**：普通人无需背诵晦涩符号即可读懂业务规则与安全承诺，AI 结合黄金 Primer（`infal primer --core --lang zh|en|ja|es`）与 **6 大官方纯 `.infal` 标准套件**（[`packages/`](packages/README.md)）即可直接组装完整项目。`main` 分支（下版 `v0.60.0`）已新增**零 `#` 前缀、零英文点号标准库 API 的全句式受控自然语言**（首行声明 `程序：...`/`套件：...`，全链路纯 Rust 确定性解析、零内置大模型，自由散文仍 Fail-Closed 拦截，见 [`examples/10-full-sentence-cnl/`](examples/10-full-sentence-cnl/README.md)）。
 > - **次级可选兼容入口 — Python 3 严格子集（`.py -> SafeIR`）**：作为面向 Python 习惯 Agent 或存量核心规则迁移的可选兼容入口保留（`infal primer --lang py`、`infal new --lang py`），编译期 Fail-Closed 拦截动态逃逸语法（`PY_SUBSET_REJECTED`），并与 `.infal` 共享同一套形式化证明、污点防火墙、协同消歧、Cranelift JIT、保险箱与 Studio，且支持跨前端互导。
 > *（诚实边界：Infal 以应用层开发与设备/机器人安全控制为主，不替代无 OS 操作系统内核或微秒级裸机中断驱动，也不直接运行未受控的任意第三方 CPython/npm 动态包；外部既有生态通过 MCP、`infal caps wrap-py`/`wrap-node`、Wasm 插件与 `infal_embed` 衔接。）*
+
+```infal
+// 全句式受控自然语言示例（main / upcoming v0.60.0 — 零 #、零英文点号 API、零内置大模型）
+套件：设备与机器人安全控制套件
+底线：最大步数 200000
+
+定义方法 封装协议帧，纯函数，接收（指令号 为 整数，载荷值 为 整数），返回 字节
+  前置：指令号 至少 0 且 指令号 至多 65535 且 载荷值 至少 0 且 载荷值 至多 4294967295，说明 "指令号为 u16 且载荷为 u32"
+  设 帧头 为 列表转字节([170, 85])
+  设 主体 为 拼接字节(拼接字节(帧头, 编码大端16位整数(指令号)), 编码大端32位整数(载荷值))
+  设 校验值 为 计算CRC32校验(主体)
+  返回 拼接字节(主体, 编码大端32位整数(校验值))
+```
 
 <p align="center">
   <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 对比 Python 3.14 真实盲测动图（deepseek-chat）" width="100%">

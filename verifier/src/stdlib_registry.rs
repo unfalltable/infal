@@ -37,7 +37,7 @@ pub const PURE_STDLIB_FNS: &[&str] = &[
     "bytes.from_base64", "bytes.to_base64", "bytes.from_list", "bytes.to_list",
     "bytes.len", "bytes.slice", "bytes.concat", "bytes.get",
     "bytes.read_u16_be", "bytes.read_u32_be", "bytes.read_u16_le", "bytes.read_u32_le",
-    "bytes.write_u32_be", "bytes.write_u32_le", "bytes.alloc",
+    "bytes.write_u16_be", "bytes.write_u16_le", "bytes.write_u32_be", "bytes.write_u32_le", "bytes.alloc",
     "bytes.read_i32_le", "bytes.read_i64_le", "bytes.read_f32_le", "bytes.read_f64_le",
     "bytes.read_f32_slice_le", "bytes.read_f64_slice_le",
     "bytes.write_i32_le", "bytes.write_i64_le", "bytes.write_f32_le", "bytes.write_f64_le",
@@ -187,6 +187,8 @@ pub fn is_valid_stdlib_fn(name: &str) -> bool {
             | "bytes.read_u32_be"
             | "bytes.read_u16_le"
             | "bytes.read_u32_le"
+            | "bytes.write_u16_be"
+            | "bytes.write_u16_le"
             | "bytes.write_u32_be"
             | "bytes.write_u32_le"
             | "bytes.alloc"

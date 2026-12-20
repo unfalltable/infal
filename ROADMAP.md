@@ -35,6 +35,7 @@ Infal is currently in **Public Preview (`v0.59.0`)**. It is a brand-new, **AI-na
 
 ## Next Milestones (`v0.60+`)
 
+- **Full-Sentence `#`-Free Controlled Natural Language (`main`, releasing in `v0.60.0`)**: Opt-in module headers (`程序：...` / `套件：...` / `模块：...`), fluent natural-language clauses (`定义方法 ... 接收(...)`, `设 ... 为 ...`, `把 ... 改为/增加/减少 ...`, `向 ... 追加 ...`, `如果 ... 则`, `当 ... 时`, `遍历 ... 在 ... 中`), natural-language arithmetic/comparison operators (`加上`/`拼上`/`减去`/`乘以`/`除以`/`取余`/`超过`/`低于`/`至少`/`至多`/`不是`), and ~65 single-source-of-truth Chinese stdlib/capability aliases (`计算HMAC签名`, `恒定时间相等`, `编码大端32位整数`, `计算CRC32校验`, `按位异或`, `当前微秒`, `启动看门狗`, etc.) — parsed 100% deterministically in pure Rust with zero bundled local LLM and fail-closed unmarked-prose rejection.
 - **Richer Pure-`.infal` Application & Control Ecosystem (`packages/`)**: Expand composable official standard kits (auth/HMAC/RBAC, commercial ledgers & state machines, device/robotics PID/envelope/frame control, webhook/scheduler kits) so AI assembles complete production applications with minimal boilerplate.
 - **Profile-Guided Hot-Path Cranelift JIT Expansion**: Use real `infal profile` flamegraphs from full-scale `.infal` applications to widen Cranelift JIT coverage on verified real-world hot loops.
 
