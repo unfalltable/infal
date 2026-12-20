@@ -1,0 +1,6 @@
+{
+  "name": "ledger_kit",
+  "version": "0.59.0",
+  "entry": "mod.infal",
+  "description": "Composable pure-Infal integer-cent formatting, basis-point fees, zero-drift proportional split, double-entry balance checks, and payout state machine"
+}

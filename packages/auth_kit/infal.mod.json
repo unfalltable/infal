@@ -1,0 +1,6 @@
+{
+  "name": "auth_kit",
+  "version": "0.59.0",
+  "entry": "mod.infal",
+  "description": "Composable pure-Infal HMAC-SHA256 session tokens, constant-time Webhook replay verification, and RBAC permission guards"
+}

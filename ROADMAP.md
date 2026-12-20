@@ -1,6 +1,6 @@
 # Infal Public Roadmap
 
-Infal is currently in **Public Preview (`v0.59.0`)**. Our mission is singular: **close the trust gap between "AI wrote the code" and "safe to ship directly to production"** — so even non-programmers operating purely through AI can approve and run real business and autonomous-agent logic safely, without having to read raw source code or rewrite existing systems.
+Infal is currently in **Public Preview (`v0.59.0`)**. It is a brand-new, **AI-native Controlled Natural-Language programming language (`.infal`, EN/ZH/JA/ES)** focused primarily on application-layer software while extending into safe device & robotics control — closing the trust gap between "AI wrote the code" and "safe to ship directly to production", while retaining a Python 3 strict subset (`.py`) as a secondary compatibility entry.
 
 ---
 
@@ -35,7 +35,8 @@ Infal is currently in **Public Preview (`v0.59.0`)**. Our mission is singular: *
 
 ## Next Milestones (`v0.60+`)
 
-- **TypeScript Strict Subset Frontend (`.ts -> SafeIR`)**: Bring the same zero-dependency compile-to-`SafeIR` safety capsule model to AI-authored TypeScript business logic alongside `.py` and `.infal`.
+- **Richer Pure-`.infal` Application & Control Ecosystem (`packages/`)**: Expand composable official standard kits (auth/HMAC/RBAC, commercial ledgers & state machines, device/robotics PID/envelope/frame control, webhook/scheduler kits) so AI assembles complete production applications with minimal boilerplate.
+- **Profile-Guided Hot-Path Cranelift JIT Expansion**: Use real `infal profile` flamegraphs from full-scale `.infal` applications to widen Cranelift JIT coverage on verified real-world hot loops.
 
 - **Independent Third-Party Security Review**: Commission external review of the MIT open-source admission TCB (`verifier/`) plus the VM/JIT execution boundary (`infal-vm`, `infal-jit`) and publish commercial code-signed binaries.
 - **Real-World 30-Day Production Dogfooding Case Studies**: Document real live business rules and autonomous operational skills continuously evolved by AI through Infal's Production Vault & PII-safe live traffic replay loop.

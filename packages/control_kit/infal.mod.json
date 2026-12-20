@@ -1,0 +1,6 @@
+{
+  "name": "control_kit",
+  "version": "0.59.0",
+  "entry": "mod.infal",
+  "description": "Composable pure-Infal device & robotics control primitives: formal clamp, slew-rate limiter, anti-windup fixed-point PID, physical safety envelope, and IEEE CRC-32 binary protocol framing"
+}
