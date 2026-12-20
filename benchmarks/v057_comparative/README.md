@@ -4,10 +4,11 @@
 
 > **Core Thesis**: Mainstream programming languages (Python, TypeScript, Go, Rust) were designed assuming a *human engineer* reads requirements, writes meaningful tests, respects boundaries, and asks stakeholders before shipping risky assumptions. When **AI agents** author, refactor, and operate software autonomously, the failure mode shifts: syntax errors are rare, while **green-test silent defects, weak self-tests, taint leaks, scope drift, and silently hardcoded high-risk business assumptions** become the primary risk.
 >
-> This reproducible benchmark suite evaluates **Infal `v0.57.1` (V2.1 + Mutable-Array Cranelift JIT)** head-to-head against **Python `3.14.7` (`mypy --strict` + `pytest`)**, **TypeScript / Node.js `24.19.0` (V8)**, **Go `1.27.4`**, and **Rust `1.100.1` (`rustc -O`)** across three independent pillars:
+> This reproducible benchmark suite evaluates **Infal `v0.57.1` (V2.1 + Mutable-Array Cranelift JIT)** head-to-head against **Python `3.14.7` (`mypy --strict` + `pytest`)**, **TypeScript / Node.js `24.19.0` (V8)**, **Go `1.27.4`**, and **Rust `1.100.1` (`rustc -O`)** across four independent pillars:
 > 1. **Pillar 1**: 12 executable AI-coding safety & governance failure scenarios
 > 2. **Pillar 2**: 4 bit-exact compute performance workloads across all 5 languages (including 9-target subset-DP)
 > 3. **Pillar 3**: Live external multi-model blind benchmark (`deepseek-chat` API, `GPT 6.3 Astra` Codex Agent, and `Gemini 4 Neon` pure browser chat) on ambiguous requirements (3 single-file tasks across 3 model families + 1 three-module cross-file project)
+> 4. **Pillar 4**: Hardcore 5-module commerce architecture & 4-level-deep brownfield monorepo evolution (`10/10` cross-module guards + `2/2` clean baselines)
 
 ---
 

@@ -110,7 +110,7 @@ py -m benchmarks.infalbench.cli report benchmarks/infalbench/results/gpt41/resul
 
 ## 六、阶段 2 首轮双档位真模型盲测快照（Infal v0.29.0，56 组独立运行）
 
-> 实验条件：隔离空目录运行、禁用一切文件/搜索/网络工具、仅注入各语言 Primer 与业务规约、禁用隐藏用例泄漏、每任务最多 4 轮工具链自修复（档位 A：`--no-evolution`，含 4 层跨模块 Tier C 任务）。Token 为统一字符估算口径（`estimated=true`）。原始结果见 [`results/phase2_real_models/`](results/phase2_real_models/report.md)。
+> 实验条件：隔离空目录运行、禁用一切文件/搜索/网络工具、仅注入各语言 Primer 与业务规约、禁用隐藏用例泄漏、每任务最多 4 轮工具链自修复（档位 A：`--no-evolution`，含 4 层跨模块 Tier C 任务）。Token 为统一字符估算口径（`estimated=true`）。该阶段历史日志归档于核心仓（`results/phase2_real_models/report.md`）；本公开仓完整附带最新 [`results/v049_head_to_head/report.md`](results/v049_head_to_head/report.md)。
 >
 > **透明披露**：该批 `run_workflow` 内置 Python 进程未读取 `--user` 安装的 `mypy`/`pytest`，因此 `python-strict` 实际落入 AST 降级检查，且降级检查在多文件 Tier C 上误报了 4 轮伪语法错（已事后修复 `python_strict.py`），导致 `python-strict` 的修复轮次（`0.57–0.86`）与总 Token 被偏高估算；其真实 Turn 0 隐藏验收通过率为 `7/7 (100%)`。
 
@@ -135,7 +135,7 @@ py -m benchmarks.infalbench.cli report benchmarks/infalbench/results/gpt41/resul
 
 ## 七、阶段 3 多厂商真实 API 实测快照（Infal v0.33.0，90 组独立运行）
 
-> 实验条件：隔离临时目录、隐藏黑盒验收、真实 API Token 账单（`estimated=false`）、完整原生 `mypy 2.4.1 --strict + pytest 9.2.0` 对照组（零降级）。完整分任务、性能与失败归因见 [`results/phase3_v033_multimodel/COMBINED_REPORT.md`](results/phase3_v033_multimodel/COMBINED_REPORT.md)。
+> 实验条件：隔离临时目录、隐藏黑盒验收、真实 API Token 账单（`estimated=false`）、完整原生 `mypy 2.4.1 --strict + pytest 9.2.0` 对照组（零降级）。该阶段历史日志归档于核心仓（`results/phase3_v033_multimodel/COMBINED_REPORT.md`）；本公开仓最新完整基线见 [`results/v049_head_to_head/report.md`](results/v049_head_to_head/report.md)。
 >
 > **透明披露**：`glm-5-3-flash` 使用 `--reasoning-effort low`（默认 `max` 单请求超时）；`deepseek-v4-pro` 完成 16/28（6 次 `HTTP 429` 并发限流 + 6 次 `HTTP 402` 余额耗尽）；`deepseek-flash` 演进完成 4/8（4 次 `HTTP 402`）；`ailang`/`vera` 本机未安装。
 

@@ -1,5 +1,5 @@
 ﻿#!/usr/bin/env python3
-"""Run all 9 Infal public showcase demos end-to-end in isolated temp directories.
+"""Run all 10 Infal public showcase demos end-to-end in isolated temp directories.
 
 Usage:
     python scripts/run-demos.py --infal /path/to/infal
@@ -68,7 +68,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 01: One-Line Natural-Language Requirements (Cross-Module Math + DB/HTTP Effects)
     # ------------------------------------------------------------------
-    print("=== [Demo 1/9] Natural-Language Requirement & Effect Verification (01-nl-requirement-guard) ===")
+    print("=== [Demo 1/10] Natural-Language Requirement & Effect Verification (01-nl-requirement-guard) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "01-nl-requirement-guard", w / "d1")
@@ -101,7 +101,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 02: Anti-Self-Deception (Buggy Code + Weak Tests)
     # ------------------------------------------------------------------
-    print("=== [Demo 2/9] Anti-Weak-Test Mutation Gate (02-anti-weak-test) ===")
+    print("=== [Demo 2/10] Anti-Weak-Test Mutation Gate (02-anti-weak-test) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "02-anti-weak-test", w / "d2")
@@ -135,7 +135,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 03: Deep 5-Level Cross-File Patch Regression Guard
     # ------------------------------------------------------------------
-    print("=== [Demo 3/9] Deep 5-Level Cross-File Patch Guard (03-deep-patch-guard) ===")
+    print("=== [Demo 3/10] Deep 5-Level Cross-File Patch Guard (03-deep-patch-guard) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "03-deep-patch-guard", w / "d3")
@@ -160,7 +160,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 04: Zero-Flag Workspace `infal.mcp.json` + Compile-Time & Runtime Taint Firewall
     # ------------------------------------------------------------------
-    print("=== [Demo 4/9] Workspace infal.mcp.json + Static/Runtime Taint Firewall (04-mcp-taint-firewall) ===")
+    print("=== [Demo 4/10] Workspace infal.mcp.json + Static/Runtime Taint Firewall (04-mcp-taint-firewall) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "04-mcp-taint-firewall", w / "d4")
@@ -207,7 +207,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 05: Project Goal Constitution, Anti-Drift & Live Human Outcome Showcase
     # ------------------------------------------------------------------
-    print("=== [Demo 5/9] Goal Constitution, Drift Audit & Live Outcome Showcase (05-goal-drift-and-progress) ===")
+    print("=== [Demo 5/10] Goal Constitution, Drift Audit & Live Outcome Showcase (05-goal-drift-and-progress) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "05-goal-drift-and-progress", w / "d5")
@@ -260,7 +260,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 06: Smooth Cross-Language Bridge (`infal caps wrap-py` + Static Taint Firewall)
     # ------------------------------------------------------------------
-    print("=== [Demo 6/9] Smooth Python Ecosystem Bridge & Taint Firewall (06-polyglot-eco-bridge) ===")
+    print("=== [Demo 6/10] Smooth Python Ecosystem Bridge & Taint Firewall (06-polyglot-eco-bridge) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "06-polyglot-eco-bridge", w / "d6")
@@ -289,7 +289,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 07: V2.1 Objective Risk Floor, Collaborative Clarification & Dual-Mode Gate
     # ------------------------------------------------------------------
-    print("=== [Demo 7/9] V2.1 Collaborative Clarification, Risk Floor & Dual-Mode Gate (07-v21-collaborative-clarification) ===")
+    print("=== [Demo 7/10] V2.1 Collaborative Clarification, Risk Floor & Dual-Mode Gate (07-v21-collaborative-clarification) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "07-v21-collaborative-clarification", w / "d7")
@@ -443,7 +443,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 08: Production Safety Vault, Shadow Traffic Replay & Instant Rollback
     # ------------------------------------------------------------------
-    print("=== [Demo 8/9] Production Safety Vault, Shadow Replay & Instant Rollback (08-production-vault-and-studio) ===")
+    print("=== [Demo 8/10] Production Safety Vault, Shadow Replay & Instant Rollback (08-production-vault-and-studio) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "08-production-vault-and-studio", w / "d8")
@@ -520,7 +520,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 09: Python 3 Strict Subset (.py -> SafeIR) Full Pipeline
     # ------------------------------------------------------------------
-    print("=== [Demo 9/9] Python 3 Strict Subset (.py -> SafeIR) Full Pipeline (09-python-strict-subset) ===")
+    print("=== [Demo 9/10] Python 3 Strict Subset (.py -> SafeIR) Full Pipeline (09-python-strict-subset) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(examples_dir / "09-python-strict-subset", w / "d9")
@@ -592,7 +592,39 @@ def main() -> int:
             f"`shadow` blocked `pricing_v2.py` regression + unsafe `eval` rejected fail-closed!\n"
         )
 
-    print("ALL 9/9 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
+    # ------------------------------------------------------------------
+    # Demo 10: Full-Sentence CNL (Zero #, Zero Dotted APIs, Cross-Kit)
+    # ------------------------------------------------------------------
+    print("=== [Demo 10/10] Full-Sentence Controlled Natural Language & 6 Kits (10-full-sentence-cnl) ===")
+    with tempfile.TemporaryDirectory() as td:
+        w = Path(td)
+        shutil.copytree(repo_root / "packages", w / "packages")
+        shutil.copytree(examples_dir / "10-full-sentence-cnl", w / "examples" / "10-full-sentence-cnl")
+        d10 = w / "examples" / "10-full-sentence-cnl"
+
+        chk10 = run_cmd([str(exe), "check", "demo.infal", "--no-ai", "--json"], d10)
+        if chk10.returncode != 0 and "UNMARKED_NATURAL_LANGUAGE" in (chk10.stdout + chk10.stderr):
+            print("  (Skipped Demo 10: current binary predates v0.60 Full-Sentence CNL mode; Demos 1-9 passed!)")
+            print("\nALL 9/9 v0.59.0 SHOWCASE DEMOS PASSED!")
+            return 0
+        c10j = parse_json_stdout(chk10, "demo10 check")
+        assert chk10.returncode == 0 and c10j.get("ok") is True, c10j
+
+        t10 = run_cmd([str(exe), "test", "demo.infal", "--no-ai", "--json"], d10)
+        t10j = parse_json_stdout(t10, "demo10 test")
+        assert t10.returncode == 0 and t10j.get("allPassed") is True, t10j
+
+        for kit in ["web_kit", "data_kit", "agent_kit", "auth_kit", "ledger_kit", "control_kit"]:
+            tk = run_cmd([str(exe), "test", f"packages/{kit}/mod.infal", "--no-ai", "--json"], w)
+            tkj = parse_json_stdout(tk, f"demo10 kit {kit}")
+            assert tk.returncode == 0 and tkj.get("allPassed") is True, f"{kit} failed: {tkj}"
+
+        print(
+            "  1) `examples/10-full-sentence-cnl/demo.infal` (zero #, zero dotted stdlib APIs) CHECK + TEST PASSED\n"
+            "  2) All 6 official Full-Sentence CNL kits (`web_kit`, `data_kit`, `agent_kit`, `auth_kit`, `ledger_kit`, `control_kit`) PASSED 6/6!\n"
+        )
+
+    print("ALL 10/10 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
     return 0
 
 

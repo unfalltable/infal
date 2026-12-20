@@ -5,10 +5,10 @@
 
 **[English](README.md)** | **简体中文** | **[最小内核开源边界 (`OPEN_CORE.md`)](OPEN_CORE.md)** | **[943 行守门人公开攻防挑战](challenges/break-the-gatekeeper/README.md)**
 
-**Infal** 是一门全新设计的、**面向 AI 时代的受控自然语言编程语言（`.infal`，原生支持中 / 英 / 日 / 西四语）**——以“人看懂意图与业务红线、AI 高效编写与迭代、编译器与最小内核确保可直接上生产”为核心理念。全套工具链以**单个约 12–16 MB、零外部依赖、零内置大模型的可执行文件**（及支持签名保险箱热重载与 Cranelift JIT 的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
+**Infal** 是一门全新设计的、**面向 AI 时代的受控自然语言编程语言（`.infal`，原生支持中 / 英 / 日 / 西四语）**——以“人看懂意图与业务红线、AI 高效编写与迭代、编译器与最小内核确保可直接上生产”为核心理念。全套工具链以**单个约 13–17 MB、零外部依赖、零内置大模型的可执行文件**（及支持签名保险箱热重载与 Cranelift JIT 的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
 
 > **核心定位（应用层为主，向下衔接设备与底层安全控制）**：Infal 将需求规约（`#需求`）、最小权限红线（`#底线`）、关键规则（`关键规则`）、测试与性质验证（`#测试`/`#性质`）全部作为编程语言一等公民，覆盖**应用层完整项目开发**（HTTP/TLS/WebSocket 微服务、SQLite/PG/MySQL/Redis 商业系统与数据工程、AI Agent 编排、自动化工具）并向下延伸至**设备与机器人安全控制**（`std.bytes` 字节协议与 CRC-32、`std.rt` 固定周期与看门狗、`#底线：安全包络`/`#监听`/`#故障兜底`、UDP/IPC 与 `infal_embed` 宿主嵌入）：
-> - **主语言 — 四语受控自然语言（`.infal`，中 / 英 / 日 / 西）**：普通人无需背诵晦涩符号即可读懂业务规则与安全承诺，AI 结合黄金 Primer（`infal primer --core --lang zh|en|ja|es`）与 **6 大官方纯 `.infal` 标准套件**（[`packages/`](packages/README.md)）即可直接组装完整项目。`main` 分支（下版 `v0.60.0`）已新增**零 `#` 前缀、零英文点号标准库 API 的全句式受控自然语言**（首行声明 `程序：...`/`套件：...`，全链路纯 Rust 确定性解析、零内置大模型，自由散文仍 Fail-Closed 拦截，见 [`examples/10-full-sentence-cnl/`](examples/10-full-sentence-cnl/README.md)）。
+> - **主语言 — 四语受控自然语言（`.infal`，中 / 英 / 日 / 西）**：普通人无需背诵晦涩符号即可读懂业务规则与安全承诺，AI 结合黄金 Primer（`infal primer --core --lang zh|en|ja|es`）与 **6 大官方纯 `.infal` 标准套件**（[`packages/`](packages/README.md)）即可直接组装完整项目。`main` 分支（下版 `v0.60.0`）已新增**零 `#` 前缀的全句式受控自然语言**（首行声明 `程序：...`/`套件：...`，中文完整支持自然运算符与零点号标准库动词，英/日/西支持去 `#` 指令；全链路纯 Rust 确定性解析、零内置大模型，自由散文仍 Fail-Closed 拦截，见 [`examples/10-full-sentence-cnl/`](examples/10-full-sentence-cnl/README.md)）。
 > - **次级可选兼容入口 — Python 3 严格子集（`.py -> SafeIR`）**：作为面向 Python 习惯 Agent 或存量核心规则迁移的可选兼容入口保留（`infal primer --lang py`、`infal new --lang py`），编译期 Fail-Closed 拦截动态逃逸语法（`PY_SUBSET_REJECTED`），并与 `.infal` 共享同一套形式化证明、污点防火墙、协同消歧、Cranelift JIT、保险箱与 Studio，且支持跨前端互导。
 > *（诚实边界：Infal 以应用层开发与设备/机器人安全控制为主，不替代无 OS 操作系统内核或微秒级裸机中断驱动，也不直接运行未受控的任意第三方 CPython/npm 动态包；外部既有生态通过 MCP、`infal caps wrap-py`/`wrap-node`、Wasm 插件与 `infal_embed` 衔接。）*
 
@@ -29,7 +29,7 @@
   <img src="docs/assets/infal-vs-python-demo.gif" alt="Infal v0.57.1 对比 Python 3.14 真实盲测动图（deepseek-chat）" width="100%">
 </p>
 
-底层 `.infal` 采用**多语言受控自然语言**（原生支持**中 / 英 / 日 / 西四语**），便于人类抽查且针对大模型一次过率深度优化；`v0.57`–`v0.58` 在全栈运行时之上补齐 **静态 L0/L1/L2 风险定级与协同消歧（27 工具 MCP，[`mcp/server.json`](mcp/server.json)）、`infal serve --record-traffic` 脱敏真实流量录制 + `infal shadow` 影子对比、Ed25519 签名保险箱与自动熔断回滚（`infal vault` / `infal serve --vault`）、纯 Rust 单文件零代码人类上线台（`infal studio`）、支持签名保险箱热重载与 Cranelift JIT 的 `infal_embed` SDK，以及 MIT 开源的 943 行最小可审计准入核（[`verifier/`](verifier/README.md)，`15/15` 红队用例与 `10,000/10,000` 对抗模糊测试 `0.57s` 全拦截）**。
+底层 `.infal` 采用**多语言受控自然语言**（原生支持**中 / 英 / 日 / 西四语**），便于人类抽查且针对大模型一次过率深度优化；`v0.57`–`v0.58` 在全栈运行时之上补齐 **静态 L0/L1/L2 风险定级与协同消歧（27 工具 MCP，[`mcp/server.json`](mcp/server.json)）、`infal serve --record-traffic` 脱敏真实流量录制 + `infal shadow` 影子对比、Ed25519 签名保险箱与自动熔断回滚（`infal vault` / `infal serve --vault`）、纯 Rust 单文件零代码人类上线台（`infal studio`）、支持签名保险箱热重载与 Cranelift JIT 的 `infal_embed` SDK，以及 MIT 开源的最小可审计准入核（[`verifier/`](verifier/README.md)，核心 `proof.rs` 约 950 行 / 独立 TCB crate 共约 4,000 行，`15/15` 红队用例与 `10,000/10,000` 对抗模糊测试 `0.57s` 全拦截）**。
 
 ---
 
@@ -43,7 +43,7 @@
 | **2. AI 写错代码又写弱测试，自己骗自己** | AI 把运费公式写错成 `5 + (n-1)*3`（需求是 `*2`），却只测 `0` 和 `1` 件，看到 `100% passed` 就宣布完工。 | `infal progress` / `infal review` 内置**多核并发 AST 变异充分性门禁**（默认 96 变异体，提速 **3.31×**）与退化输入检测，直接识破弱测试并拦截交付（`BLOCKED`、`WEAK`、`80%`），精确指出逃逸变异体。 |
 | **3. 改 A 坏 B，或偷偷改弱旧测试来凑绿灯** | AI 修改公共库后破坏了 5 层目录之外的下游工程，或者为了通过验证直接削弱已有断言。 | `infal verify-patch` 支持**多文件原子事务补丁**（`{ "patches": [...] }`），自动发现最深 **32 层** 上游调用方并在隔离沙箱内做前后对照与 Ed25519 签名冻结锁重放，发现任何回归立即原子回滚、磁盘零污染。 |
 | **4. 接入外部工具 / MCP 缺少安全防线或拖慢离线 CI** | AI 把外部 MCP 返回的不可信内容直接拼进 SQL，远程端点越权外发，或 CI 环境反复拉起子进程。 | 原生 **本地 `stdio` + 远程 Streamable HTTP/SSE（`mcp-http-v1`，纯 Rust TLS 1.3）** MCP 客户端桥（`infal.mcp.json`）强制受 `#底线：允许域名`、`${ENV_VAR}` 零落盘鉴权头、硬超时与 `TAINT_UNTRUSTED` 污点下限约束（**编译期 `TAINT_LEAK` + 运行期 `PLUGIN_TAINT_BLOCK`**）；配合 `infal caps lock` 生成无密钥 SHA-256 `infal.mcp.lock.json` 实现零子进程离线验证。 |
-| **5. 多轮推进需求漂移、人类看不清进度、模棱两可不知何时停手** | 几轮迭代后 AI 悄悄改掉原始目标、擅自加戏写无关导出函数、改坏已达标功能，却只报“大概 90% 完成了”，人类看不到真实可运行结果。 | **`infal goal`** 将人类原始需求冻结为签名总账（`infal.goals.json` + Ed25519/SHA-256 `infal.goals.lock.json`），逐条输出离散状态（`NOT_STARTED` / `IN_PROGRESS` / `SELF_TEST_ONLY` / `REGRESSED` / `VERIFIED`）、精确 `X / N` 进度与 `remainingWork[]`；自动审计 **6 类 AI 漂移**（篡改删除、弱化绑定、擅自加戏、乱改已达标函数、触犯禁区、功能回归）；并通过 PonsVM 实时执行每条需求的 `showcaseCalls` 输出**人类 1 分钟可读成果确认单**与硬停机总闸（`COMPLETE_READY_TO_STOP` / `INCOMPLETE` / `DRIFT_BLOCKED`）。 |
+| **5. 多轮推进需求漂移、人类看不清进度、模棱两可不知何时停手** | 几轮迭代后 AI 悄悄改掉原始目标、擅自加戏写无关导出函数、改坏已达标功能，却只报“大概 90% 完成了”，人类看不到真实可运行结果。 | **`infal goal`** 将人类原始需求冻结为签名总账（`infal.goals.json` + Ed25519/SHA-256 `infal.goals.lock.json`），逐条输出离散状态（`NOT_STARTED` / `IN_PROGRESS` / `SELF_TEST_ONLY` / `REGRESSED` / `VERIFIED`）、精确 `X / N` 进度与 `remainingWork[]`；自动审计 **6 类 AI 漂移**（篡改删除、弱化绑定、擅自加戏、乱改已达标函数、触犯禁区、功能回归）；并通过 InfalVM 实时执行每条需求的 `showcaseCalls` 输出**人类 1 分钟可读成果确认单**与硬停机总闸（`COMPLETE_READY_TO_STOP` / `INCOMPLETE` / `DRIFT_BLOCKED`）。 |
 
 ---
 
@@ -110,23 +110,23 @@
    - **macOS Apple Silicon (`arm64`)**：`infal-v0.59.0-macos-arm64` + `libinfal_embed-v0.59.0-macos-arm64.dylib`
    - **Linux `x86_64`**：`infal-v0.59.0-linux-x86_64` + `libinfal_embed-v0.59.0-linux-x86_64.so`
    - **Linux `ARM64` (`aarch64`)**：`infal-v0.59.0-linux-arm64` + `libinfal_embed-v0.59.0-linux-arm64.so`
-   - 校验文件：`SHA256SUMS.txt` *（无需下载闭源二进制也可直接从源码跑 `cd verifier && cargo test --locked --release` 审计 943 行 MIT 开源守门人）*
-2. 一键运行全部 **9 个可复现演示**：
+   - 校验文件：`SHA256SUMS.txt` *（无需下载闭源二进制也可直接从源码跑 `cd verifier && cargo test --locked --release` 审计 MIT 开源准入核）*
+2. 一键运行全部 **10 个可复现演示** *（注：预编译 `v0.59.0` 二进制跑通 Demo 1–9，`main` / 下版 `v0.60.0` 跑通全部 10/10 含全句式 CNL 与 6 大套件）*：
 
 ```bash
 infal --version
-infal primer --lang py          # 查看 Python 3 严格子集 Golden Primer
-infal new my-app --lang py      # 一键脚手架创建可验证 Python 3 严格子集胶囊
+infal primer --core --lang zh   # 主语言：四语受控自然语言 Golden Primer（zh|en|ja|es）
+infal new my-app                # 一键创建可验证 .infal 工程（可选 --lang py）
 python scripts/run-demos.py --infal /path/to/infal
 ```
 
-脚本会在你本机现场跑通 9 组对照实验（跨模块自然语言需求+DB/HTTP 校验、反弱测试变异门禁、5 层深目录跨文件补丁回滚、零参数 `infal.mcp.json` 与编译期 `TAINT_LEAK` 污点防火墙、项目级需求宪法冻结与 6 类漂移拦截、`infal caps wrap-py` 一键包装现有 Python 库防 SQL 注入、V2.1 实时 MCP 协同消歧双态门禁、`v0.58.0` 生产签名保险箱 + `infal shadow` 影子流量拦截回归 + 原子秒级回滚，以及 **`09-python-strict-subset` Python 3 严格子集 `PROVED` + L0/L1/L2 消歧 + AST 变异 + 3 档 Cranelift JIT + 影子回放 + `eval` Fail-Closed 拦截**；并可直接运行 `infal studio examples/08-production-vault-and-studio/pricing_v1.infal --port 4330 --traffic examples/08-production-vault-and-studio/traffic.json` 或 `infal studio examples/09-python-strict-subset/pricing_v1.py --port 4330` 体验零代码交付验收台）。
+脚本会在你本机现场跑通 10 组对照实验（跨模块自然语言需求+DB/HTTP 校验、反弱测试变异门禁、5 层深目录跨文件补丁回滚、零参数 `infal.mcp.json` 与编译期 `TAINT_LEAK` 污点防火墙、项目级需求宪法冻结与 6 类漂移拦截、`infal caps wrap-py` 一键包装现有 Python 库防 SQL 注入、V2.1 实时 MCP 协同消歧双态门禁、`v0.58.0` 生产签名保险箱 + `infal shadow` 影子流量拦截回归 + 原子秒级回滚、`09-python-strict-subset` Python 3 严格子集全链路，以及 **`10-full-sentence-cnl` 全句式无 `#` 自然语言与 6 大统一官方套件验真**；并可直接运行 `infal studio examples/08-production-vault-and-studio/pricing_v1.infal --port 4330 --traffic examples/08-production-vault-and-studio/traffic.json` 体验零代码交付验收台）。
 
 ---
 
 ## 公开可复现跨语言对照与跨模型盲测
 
-### 新增：`v0.57.1` 五语言三大支柱综合对照评测
+### 新增：`v0.57.1` 五语言四大支柱综合对照评测
 完整复现脚本与机读原始 JSON 已全部公开在 **[`benchmarks/v057_comparative/REPORT.zh-CN.md`](benchmarks/v057_comparative/REPORT.zh-CN.md)**（[English Report](benchmarks/v057_comparative/README.md)），同机硬碰硬对比 **Infal `0.57.1`** 与 **Python `3.14.7`（`mypy --strict` + `pytest`）**、**TypeScript / Node.js `24.19.0`（V8）**、**Go `1.27.4`**、**Rust `1.100.1`（`rustc -O`）**：
 
 | 对照维度 | Infal `0.57.1`（`~13–15 MB`） | Python `3.14` | TypeScript (`Node 24`) | Go `1.27` | Rust `1.100` |

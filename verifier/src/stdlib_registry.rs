@@ -1,4 +1,4 @@
-// Valid pure deterministic stdlib function registry (153 built-ins) shared by `proof.rs`,
+// Valid pure deterministic stdlib function registry (174 built-ins) shared by `proof.rs`,
 // `infal-vm`, `infal-compiler`, and `spec_catalog.rs`.
 
 pub const PURE_STDLIB_FNS: &[&str] = &[

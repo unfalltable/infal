@@ -1,8 +1,8 @@
-# Infal `.infal` 安全舱受控自然语言参考手册（v0.58.0）
+# Infal 受控自然语言编程语言教程与参考手册（`.infal`）
 
-欢迎查阅 **Infal `.infal` 安全舱受控自然语言参考手册**。
+欢迎查阅 **Infal 受控自然语言编程语言教程与参考手册**。
 
-> **人类用户提示**：如果你是非程序员或业务方，日常使用 **无需学习或编写 `.infal` 语法**——直接让 AI 通过 `infal mcp` 生成逻辑，在零代码控制台 `infal studio` 中试算结果、拍板高危 L2 商业规则并一键签名上线即可。本手册主要供 **AI Agent、高级审计人员或嵌入式集成工程师** 查阅底层 `.infal` 受控自然语言安全舱格式（类似 Terraform HCL / OPA Rego / AWS Cedar），全部 21 段示例均可一键自动验证运行。
+> **人机协作说明**：Infal 是一门面向 AI 时代的四语受控自然语言编程语言——非程序员业务方可直接用中文读懂业务规则与 `#底线` 红线，也可通过零代码控制台 `infal studio` 试算结果、拍板高危 L2 决策并一键签名上线；本手册系统介绍 `.infal` 语言特性、标准库、安全宪法与工程工具链（`main` 分支亦支持首行声明 `程序：...`/`套件：...` 的零 `#` 全句式 CNL，见 [`packages/`](../../packages/README.md) 与 [`examples/10-full-sentence-cnl/`](../../examples/10-full-sentence-cnl/README.md)），全部 21 段示例均可一键自动验证运行。
 
 ---
 
@@ -11,7 +11,7 @@
 ### 第一篇：基础入门（01–05）
 | 章节 | 主题 | 核心知识点 |
 |---|---|---|
-| [第 01 章](01-install-and-hello.md) | 安装与第一个程序 | 单文件零依赖安装、`infal check / run / test`、受控自然语言与正交语法 对照 |
+| [第 01 章](01-install-and-hello.md) | 安装与第一个程序 | 单文件零依赖安装、`infal check / run / test`、中英文受控自然语言与全句式 CNL |
 | [第 02 章](02-variables-and-types.md) | 变量、不可变性与类型 | `#令`、`#可变`、`#修改`、`#递增`、基本类型、`std.decimal` 精确十进制 |
 | [第 03 章](03-control-flow.md) | 条件、循环与模式匹配 | `#如果`/`#否则`、`#当`、`#遍历`、`#匹配`/`#情况`/`#默认`、范围与守卫 |
 | [第 04 章](04-functions-and-closures.md) | 方法、纯函数与集合管道 | `#方法`、`纯函数`/`只读`、默认参数、`#筛选`/`#映射`/`#汇总` |
@@ -36,7 +36,7 @@
 | 章节 | 主题 | 核心知识点 |
 |---|---|---|
 | [第 13 章](13-http-service-and-middleware.md) | HTTP 微服务、TLS 与中间件 | `infal serve`、CORS/Bearer/限流、结构化访问日志、`请求前拦截` |
-| [第 14 章](14-scaffolding-and-kits.md) | 脚手架与官方组合套件 | `infal new --template skill\|api\|cli\|worker`、`web_kit`/`data_kit`/`agent_kit` |
+| [第 14 章](14-scaffolding-and-kits.md) | 脚手架与官方组合套件 | `infal new --template skill\|api\|cli\|worker`、`web_kit`/`data_kit`/`auth_kit`/`ledger_kit`/`agent_kit`/`control_kit` |
 | [第 15 章](15-ai-native-workflow.md) | AI 自主编程与防退化闭环 | `primer`/`describe`/`spec --nl`、`charter lock`、`context`/`impact`/`verify-patch`、MCP/LSP |
 | [第 16 章](16-jit-profiling-and-pack.md) | JIT 性能剖析、回放与打包 | Cranelift JIT、`bench`/`profile` 火焰图、`--record`/`replay`、`infal pack` 单文件交付 |
 

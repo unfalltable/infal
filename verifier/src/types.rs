@@ -845,7 +845,7 @@ impl PbcPackage {
                     let required_params = item
                         .get("requiredParams")
                         .and_then(|x| x.as_u64())
-                        .map(|n| (n as usize).min(params.len()))
+                        .map(|n| n as usize)
                         .unwrap_or(params.len());
                     let default_values: Vec<Option<JsonValue>> = item
                         .get("defaultValues")

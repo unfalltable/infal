@@ -667,6 +667,32 @@ pub fn run_static_bytecode_checks(pkg: &PbcPackage) -> Vec<String> {
         }
     }
 
+    for (&entry_pc, rules) in &pkg.fn_cap_budgets {
+        if entry_pc >= len {
+            errors.push(format!(
+                "INVALID_FN_CAP_BUDGET_PC: fnCapBudgets entryPc={} out of range.",
+                entry_pc
+            ));
+        }
+        for r in rules {
+            if r.min > r.max {
+                errors.push(format!(
+                    "INVALID_FN_CAP_BUDGET_BOUNDS: fn entryPc={} cap '{}' has min={} > max={}.",
+                    entry_pc, r.cap, r.min, r.max
+                ));
+            }
+        }
+    }
+
+    for (&entry_pc, _) in &pkg.fn_timeouts {
+        if entry_pc >= len {
+            errors.push(format!(
+                "INVALID_FN_TIMEOUT_PC: fnTimeouts entryPc={} out of range.",
+                entry_pc
+            ));
+        }
+    }
+
     verify_readonly_export_reachability(pkg, &mut errors);
 
     errors

@@ -13,13 +13,14 @@ use infal_ir::types::{PbcPackage, PolicyCap};
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.is_empty() || args.iter().any(|a| a == "-h" || a == "--help") {
-        eprintln!("Usage: infal-verify <artifact.ibc.json> [--policy <policy.json>] [--pubkey <hex|file>] [--json]");
+        eprintln!("Usage: infal-verify <artifact.ibc.json> [--policy <policy.json> | --allow-declared-caps] [--pubkey <hex|file>] [--json]");
         process::exit(0);
     }
 
     let pbc_path = &args[0];
     let policy_path = args.windows(2).find(|w| w[0] == "--policy").map(|w| w[1].clone());
     let pubkey_arg = args.windows(2).find(|w| w[0] == "--pubkey").map(|w| w[1].clone());
+    let allow_declared_caps = args.iter().any(|a| a == "--allow-declared-caps");
     let as_json = args.iter().any(|a| a == "--json");
 
     let raw_pbc = match fs::read_to_string(pbc_path) {
@@ -47,8 +48,12 @@ fn main() {
                 process::exit(2);
             }
         }
-    } else {
+    } else if allow_declared_caps {
         PolicyCap::default_autonomous(pkg.manifest.required_caps.clone())
+    } else {
+        // Fail-closed by default: deny all external capabilities unless explicitly granted via --policy
+        // (or opted into via --allow-declared-caps for structural inspection).
+        PolicyCap::default_autonomous(Vec::new())
     };
     if let Some(ref pk_raw) = pubkey_arg {
         let base = Path::new(pbc_path).parent().unwrap_or_else(|| Path::new("."));

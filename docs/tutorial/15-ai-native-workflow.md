@@ -5,13 +5,13 @@
 ## 本节学什么
 - **低 Token 按需自省**：让 AI 无需背诵全部文档，用 `primer --core`、`describe`、`spec --nl --json`、`suggest` 按需查询。
 - **双语法原生防跑偏宪章与未完成占位**：在受控自然语言中直接写 `#需求` / `#禁止` / `#决策` 与 `#待实现`（在正交语法中用 `req` / `forbid` / `decision` 与 `todo("...")`），让编译器实时计算客观完成度（`infal progress`）并阻断未实现代码上线。
-- **人类 1 分钟交付审阅卡（`infal review`）**、**语义节点级安全修改（`verify-patch` + `--diff-last`）**、**真实录屏转离线模拟夹具（`trace-to-mock`）** 与 **17 工具 MCP / LSP 接入**。
+- **人类 1 分钟交付审阅卡（`infal review`）**、**语义节点级安全修改（`verify-patch` + `--diff-last`）**、**真实录屏转离线模拟夹具（`trace-to-mock`）** 与 **27 工具 MCP / LSP 接入**。
 
 ---
 
 ## 用中文实现一个能从反馈中学习的 Agent
 
-[巡检 Agent 示例](../../examples/learning-patrol/README.md) 将策略、经验和仿真器分别放在三个中文模块中。先用 `建议` 看未训练的决策，再通过 `派单` 和 `反馈` 记录实际耗时。将历史任务重新投递、撤回错误样本、切换环境并重启进程，核对策略是否恢复。验收时不要将评估任务写回训练集。
+公开演示 [协同消歧与自主巡检机器人示例](../../examples/07-v21-collaborative-clarification/README.md) 展示了协作态（`SUPERVISED`）与自主态（`AUTONOMOUS`）双模式闭环；核心仓另附多模块状态学习巡检示例（`pons-core/examples/learning-patrol`）。
 
 编写外部能力时，给 `check`、`test`、`progress`、`review` 和 `run` 传入相同的 `--plugin` 清单。验证会启动清单指定的进程来发现工具，测试中应提供 `#模拟能力` 和 `#严格模拟 真`。多个参数使用单个具名映射，避免远端返回的字段顺序改变调用语义。工具超时后先核对实际结果，不要自动重试有副作用的动作。
 

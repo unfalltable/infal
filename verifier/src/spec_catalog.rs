@@ -234,7 +234,7 @@ pub const ALL_SYMBOL_SPECS: &[SymbolSpec] = &[
     pure_sym!("bytes.write_u16_be", "std.bytes", "(b: Bytes, off: i64, val: i64) | (val: i64)", "Bytes", "", "Writes big-endian u16 into Bytes buffer or returns standalone 2-byte big-endian u16."),
     pure_sym!("bytes.write_u16_le", "std.bytes", "(b: Bytes, off: i64, val: i64) | (val: i64)", "Bytes", "", "Writes little-endian u16 into Bytes buffer or returns standalone 2-byte little-endian u16."),
     pure_sym!("bytes.write_u32_be", "std.bytes", "(b: Bytes, off: i64, val: i64) | (val: i64)", "Bytes", "", "Writes big-endian u32 into Bytes buffer or returns standalone 4-byte big-endian u32."),
-    pure_sym!("bytes.write_u32_le", "std.bytes", "(b: Bytes, off: i64, val: i64)", "Bytes", "STDLIB_ERROR", "Returns new Bytes with little-endian u32 written at offset."),
+    pure_sym!("bytes.write_u32_le", "std.bytes", "(b: Bytes, off: i64, val: i64) | (val: i64)", "Bytes", "STDLIB_ERROR", "Writes little-endian u32 into Bytes buffer or returns standalone 4-byte little-endian u32."),
     pure_sym!("bytes.read_i32_le", "std.bytes", "(b: Bytes, off: i64)", "i64", "STDLIB_ERROR", "Reads little-endian i32."),
     pure_sym!("bytes.read_i64_le", "std.bytes", "(b: Bytes, off: i64)", "i64", "STDLIB_ERROR", "Reads little-endian i64."),
     pure_sym!("bytes.read_f32_le", "std.bytes", "(b: Bytes, off: i64)", "f64", "STDLIB_ERROR", "Reads little-endian f32 as f64."),
@@ -431,11 +431,11 @@ pub const ALL_SYMBOL_SPECS: &[SymbolSpec] = &[
     cap_sym!("proc.os", "std.proc", "()", "str", "readonly", "none", "CLEAN", "recorded_hal", "", "Returns OS name (`windows`|`linux`|`macos`)."),
     // --- Wall Clock & Sleep (`std.time`) ---
     cap_sym!("time.now_ms", "std.time", "()", "i64", "readonly", "none", "CLEAN", "recorded_hal", "", "Current Unix epoch milliseconds (recorded verbatim for offline replay)."),
-    cap_sym!("time.sleep_ms", "std.time", "(ms: i64)", "bool", "write", "none", "CLEAN", "recorded_hal", "", "Sleeps `ms` milliseconds (cancellable in 25ms slices; zero-sleep in offline replay)."),
+    cap_sym!("time.sleep_ms", "std.time", "(ms: i64)", "f64", "readonly", "none", "CLEAN", "recorded_hal", "", "Sleeps `ms` milliseconds and returns elapsed ms (cancellable in 25ms slices; zero-sleep in offline replay)."),
     // --- FFI (`std.ffi`) ---
     cap_sym!("ffi.call", "std.ffi", "(lib: str, sym: str, sig: str, args: List<any>)", "any", "write", "allow_ffi", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,CAP_CALL_FAILED", "Calls allowlisted SHA-256-verified cached C-ABI symbol (32 signatures including mut_bytes)."),
     // --- WebAssembly Sandbox (`std.wasm`) ---
-    cap_sym!("wasm.call", "std.wasm", "(component: str, function: str, args?: List<any>)", "any", "readonly", "allow_wasm", "UNTRUSTED", "recorded_hal", "WASM_POLICY_DENIED,WASM_FUEL_EXCEEDED,WASM_MEMORY_LIMIT_EXCEEDED,WASM_SHA256_MISMATCH", "Executes an exported function from a whitelisted WebAssembly (.wasm) component in an isolated fuel+memory sandbox (returns TAINT_UNTRUSTED)."),
+    cap_sym!("wasm.call", "std.wasm", "(component: str, function: str, args?: List<any>)", "any", "write", "allow_wasm", "UNTRUSTED", "recorded_hal", "WASM_POLICY_DENIED,WASM_FUEL_EXCEEDED,WASM_MEMORY_LIMIT_EXCEEDED,WASM_SHA256_MISMATCH", "Executes an exported function from a whitelisted WebAssembly (.wasm) component in an isolated fuel+memory sandbox (returns TAINT_UNTRUSTED)."),
     cap_sym!("wasm.list", "std.wasm", "()", "List<str>", "readonly", "none", "CLEAN", "recorded_hal", "", "Lists WebAssembly components declared in workspace infal.wasm.json."),
     // --- MySQL / MariaDB (`std.mysql`) ---
     cap_sym!("mysql.connect", "std.mysql", "(cfg: str | Map<str, any>)", "Map<str, any>", "write", "allow_domain", "CLEAN", "recorded_hal", "MYSQL_DOMAIN_DENIED,HANDLE_QUOTA_EXCEEDED", "Connects to a whitelisted MySQL/MariaDB server via pure-Rust v10 protocol with bounded connection pooling."),
@@ -1155,6 +1155,7 @@ pub const SYMBOL_ALIAS_TABLE: &[(&str, &str)] = &[
     ("写入原子整数", "sync.atomic_store"),
     ("原子增加", "sync.atomic_add"),
     ("调用组件", "wasm.call"),
+    ("调组件", "wasm.call"),
     ("列组件", "wasm.list"),
 ];
 
@@ -2296,10 +2297,10 @@ pub const PRIMER_CORE_MD: &str = r#"# Infal Quality-First Language Primer (`infa
 - **Multi-Module**: `#import "./risk.infal" as risk`, then call `risk.check(...)` (callee must have `public`).
 
 ## Built-In Stdlib Quick Reference
-- **General**: `len(x)`, `typeof(x)`, `to_string(x)`, `to_int(s)`, `to_float(s)`, `idiv(a, b)`, `math.abs(x)`, `math.min(a, b)`, `math.max(a, b)`, `math.floor(x)`, `math.ceil(x)`.
+- **General**: `len(x)`, `typeof(x)`, `to_string(x)`, `to_int(s)`, `to_number(s)`, `idiv(a, b)`, `math.abs(x)`, `math.min(a, b)`, `math.max(a, b)`, `math.floor(x)`, `math.ceil(x)`.
 - **String (`str.*`)**: `str.split(s, sep)`, `str.join(xs, sep)`, `str.trim(s)`, `str.lower(s)`, `str.upper(s)`, `str.contains(s, sub)`, `str.starts_with(s, pre)`, `str.ends_with(s, suf)`, `str.replace(s, from, to)`, `str.slice(s, start, end)`, `str.index_of(s, sub)`.
 - **List (`list.*`)**: `list.new()`, `list.sort(xs)`, `list.reverse(xs)`, `list.contains(xs, v)`, `list.concat(a, b)`, `list.slice(xs, start, end)`, `list.sum(xs)`, `list.join(xs, sep)`.
-- **Map (`map.*`) & Option/Result (`adt.*`)**: `map.new()`, `map.has(m, k)`, `map.get(m, k)` (`Option<V>`), `map.keys(m)`, `map.values(m)`, `map.remove(m, k)`, `map.merge(a, b)`; `adt.is_some(opt)`, `adt.unwrap(opt)`, `adt.unwrap_or(opt, def)`.
+- **Map (`map.*`) & Option/Result (`adt.*`)**: `map.new()`, `map.has(m, k)`, `map.get(m, k)` (`Option<V>`), `map.keys(m)`, `map.values(m)`, `map.delete(m, k)`, `map.merge(a, b)`; `adt.is_some(opt)`, `adt.unwrap(opt)`, `adt.unwrap_or(opt, def)`.
 - **JSON & Time**: `json.parse(s)`, `json.stringify(v)`, `time.now_ms()`, `rt.now_us()`.
 - **Taint, Validation & PII**:
   - Validate untrusted external inputs BEFORE branching: `validate.chars(s, allowed_chars)` (returns `s` or traps `VALIDATION_ERROR` — wrap in `#try`/`#catch` if returning structured errors!), `validate.regex(s, pattern)` (full-match or traps), `sanitize.whitelist(s, allowed, repl)`.
@@ -2384,10 +2385,10 @@ pub const PRIMER_CORE_ZH_MD: &str = r#"# Infal 高质量编程速查（`infal pr
 - **跨模块**：`#引入 "./risk.infal" 作为 风控`，调用 `风控.校验(...)`（被调方法须标 `公开`）。
 
 ## 常用内置标准库速查
-- **通用**：`len(x)`、`typeof(x)`、`to_string(x)`/`转文本(x)`、`to_int(s)`、`to_float(s)`、`idiv(a, b)`、`math.abs`、`math.min`、`math.max`。
+- **通用**：`len(x)`、`typeof(x)`、`to_string(x)`/`转文本(x)`、`to_int(s)`、`to_number(s)`/`转小数(s)`、`idiv(a, b)`、`math.abs`、`math.min`、`math.max`。
 - **文本 (`str.*`)**：`str.split(s, sep)`、`str.join(xs, sep)`、`str.trim(s)`、`str.lower(s)`、`str.upper(s)`、`str.contains(s, sub)`、`str.starts_with(s, pre)`、`str.ends_with(s, suf)`、`str.replace(s, a, b)`、`str.slice(s, l, r)`、`str.index_of(s, sub)`。
 - **列表 (`list.*`)**：`list.new()`、`list.sort(xs)`、`list.reverse(xs)`、`list.contains(xs, v)`、`list.concat(a, b)`、`list.slice(xs, l, r)`、`list.sum(xs)`。
-- **字典 (`map.*`) 与可选值 (`adt.*`)**：`map.new()`、`map.has(m, k)`、`map.get(m, k)`（返回 `可选<V>`）、`map.keys(m)`、`map.values(m)`、`map.remove(m, k)`、`map.merge(a, b)`；`adt.is_some(opt)`、`adt.unwrap(opt)`、`adt.unwrap_or(opt, 默认)`。
+- **字典 (`map.*`) 与可选值 (`adt.*`)**：`map.new()`、`map.has(m, k)`、`map.get(m, k)`（返回 `可选<V>`）、`map.keys(m)`、`map.values(m)`、`map.delete(m, k)`/`删键(m, k)`、`map.merge(a, b)`；`adt.is_some(opt)`、`adt.unwrap(opt)`、`adt.unwrap_or(opt, 默认)`。
 - **JSON 与时间**：`json.parse(s)`、`json.stringify(v)`、`time.now_ms()`、`rt.now_us()`。
 - **污点防御与隐私脱敏**：
   - 外部输入先校验再分支：`校验字符集(s, 允许字符)` / `validate.chars(s, ok)`（不合法会抛 `VALIDATION_ERROR`，如需返回结构化错误请用 `#尝试`/`#捕获`）、`校验格式(s, 正则)` / `validate.regex(s, pat)`、`白名单净化(s, 允许字符, 替换符)`。
@@ -2687,6 +2688,8 @@ pub fn build_permission_audit_json(
                         "allow_proc" => { required_classes.insert("allow_proc"); }
                         "allow_env" => { required_classes.insert("allow_env"); }
                         "allow_ffi" => { required_classes.insert("allow_ffi"); }
+                        "allow_wasm" => { required_classes.insert("allow_wasm"); }
+                        "allow_redis_prefix" => { required_classes.insert("allow_redis_prefix"); }
                         _ => {}
                     }
                 }
@@ -2804,12 +2807,16 @@ pub fn build_permission_audit_json(
 pub fn is_external_boundary_cap(cap: &str) -> bool {
     cap.starts_with("http.")
         || cap.starts_with("net.")
+        || cap.starts_with("ws.")
         || cap.starts_with("fs.")
         || cap.starts_with("db.")
         || cap.starts_with("pg.")
+        || cap.starts_with("mysql.")
         || cap.starts_with("redis.")
         || cap.starts_with("proc.")
         || cap.starts_with("ffi.")
+        || cap.starts_with("wasm.")
+        || cap.starts_with("mcp.")
         || cap.starts_with("gpio.")
         || cap.starts_with("serial.")
         || cap.starts_with("robot.")
@@ -2818,7 +2825,7 @@ pub fn is_external_boundary_cap(cap: &str) -> bool {
 }
 
 /// Unified 9-dimension verification input shared across `infal check`, `infal test`,
-/// `infal verify-patch`, and MCP `infal_verify_source` / `pons_run_specs`.
+/// `infal verify-patch`, and MCP `infal_verify_source` / `infal_run_specs`.
 #[derive(Debug, Clone)]
 pub struct VerificationMatrixInput {
     /// "passed" | "failed"

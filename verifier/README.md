@@ -4,7 +4,7 @@
 
 This standalone, MIT-licensed Rust crate is the **exact compiler-independent Proof-Carrying Bytecode (`.ibc.json`) Admission Verifier** used inside Infal (`infal verify --tcb-audit`, `infal vault`, `infal serve --vault`, `infal studio`, and `infal_embed`).
 
-- **Core verifier**: [`src/proof.rs`](src/proof.rs) (~940 LOC)
+- **Core verifier**: [`src/proof.rs`](src/proof.rs) (~950 LOC; total standalone `verifier/` admission TCB crate including `types.rs`, `json.rs`, `sha256.rs`, and `stdlib_registry.rs` is ~4,000 LOC)
 - **External crate dependencies**: **Only 2** (`ed25519-dalek = "2"`, `getrandom = "0.2"`) — zero compiler, parser, VM, JIT, Tokio, HTTP, SQLite, or LLM crates.
 - **Invariants enforced**: **`12`** compiler-independent checks (`TCB-01` through `TCB-12`), including:
   - Lossless typed JSON parsing (`src/json.rs`) rejecting RFC 8259 control bytes `< 0x20` and strict top-level / `proof` schema whitelists (`src/types.rs`).
@@ -30,8 +30,10 @@ Expected output:
 
 ### Audit Any `.ibc.json` Capsule from Source
 
+> **Fail-Closed Policy Default**: `infal-verify` defaults to an empty zero-capability policy unless you pass `--policy <policy.json>` (or explicitly opt into `--allow-declared-caps` for standalone inspection).
+
 ```bash
-cargo run --release --bin infal-verify -- ../examples/08-production-vault-and-studio/.infal-vault/revisions/rev_0001.ibc.json --pubkey <64-char-ed25519-hex>
+cargo run --release --bin infal-verify -- ../challenges/break-the-gatekeeper/target_refund.ibc.json --policy ../challenges/break-the-gatekeeper/target_policy.json --pubkey ../challenges/break-the-gatekeeper/publisher.pub
 ```
 
 ---

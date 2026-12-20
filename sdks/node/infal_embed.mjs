@@ -1,8 +1,8 @@
 /**
- * Zero-dependency Node.js host SDK for invoking verified Infal safety capsules & Production Vaults.
- * Supports:
- *   1. Zero-dependency `infal mcp` JSON-RPC bridge (`checkSource`, `runSource`, `shadowDiff`, `vaultStatus`, `auditTcb`), AND
- *   2. Native in-process C ABI (`infal_embed.dll` / `libinfal_embed.so` / `libinfal_embed.dylib`) with `infal_embed_load_vault` / `reload_vault` / `audit_tcb`.
+ * Zero-dependency Node.js host SDK for invoking verified Infal programs & Production Vaults
+ * via the built-in `infal mcp` JSON-RPC bridge (`checkSource`, `runSource`, `shadowDiff`,
+ * `vaultStatus`, `auditTcb`). For native in-process C ABI embedding, use `infal_embed.dll` /
+ * `libinfal_embed.so` / `libinfal_embed.dylib` (see `sdks/c/` and `sdks/python/`).
  */
 
 import { spawn } from "node:child_process";
@@ -26,8 +26,8 @@ export class InfalHostClient {
     return this._callMcp("infal_goal_showcase", { entryPath, goalsPath });
   }
 
-  async shadowDiff(baseline, candidate, traffic) {
-    return this._callMcp("infal_shadow_diff", { baseline, candidate, traffic });
+  async shadowDiff(baselinePath, candidatePath, trafficPath) {
+    return this._callMcp("infal_shadow_diff", { baselinePath, candidatePath, trafficPath });
   }
 
   async vaultStatus(vaultDir) {

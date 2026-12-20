@@ -45,4 +45,4 @@ The script automatically runs:
 
 | Reviewer | Model / Agent | Task | Python Result | Infal Result | What Infal Caught | What Infal Missed / Friction / Token Cost | Link |
 |---|---|---|---|---|---|---|---|
-| *(Open — submit the first independent run!)* | — | — | — | — | — | — | [Submit Issue](../../issues/new?template=showdown_result.md) |
+| *(Open — submit the first independent run!)* | — | — | — | — | — | — | [Submit Issue](https://github.com/unfalltable/infal/issues/new?template=showdown_result.md) |

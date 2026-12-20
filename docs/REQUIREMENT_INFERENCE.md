@@ -1,6 +1,6 @@
 # 编译时理解中文需求
 
-[可运行示例](../examples/需求推导.infal) 在源码中只增加一行需求。编译器把这句话转成后置条件和测试输入，不改写源文件。
+在源码中只增加一行 `#需求`，编译器把这句话确定性转成可执行后置条件与测试输入，不改写源文件（公开可运行跨模块示例见 [`examples/01-nl-requirement-guard/main.infal`](../examples/01-nl-requirement-guard/main.infal)）：
 
 ```infal
 #需求 会员订单满100元减10元
@@ -43,7 +43,7 @@ infal check 价格.infal --answer "$id=满100元减10元" --json
 
 ## 多参数、跨函数和模块
 
-[可运行的组合示例](../examples/跨模块验证/main.infal) 把计算、存储和通知交给[读数模块](../examples/跨模块验证/读数.infal)。入口只有一条描述数值关系的需求，无需再手写后置条件或列出输入组合。
+[可运行的公开跨模块组合示例](../examples/01-nl-requirement-guard/main.infal) 把计算、存储和通知交给[读数模块](../examples/01-nl-requirement-guard/meter.infal)。入口只有一条描述数值关系的需求，无需再手写后置条件或列出输入组合。
 
 ```infal
 #引入 "./读数.infal" 作为 仪表
@@ -109,4 +109,4 @@ infal test examples/跨模块验证/main.infal --no-ai --json
 
 ## 专项模型实验
 
-[用 Infal 训练需求分类器](../examples/model-training/README.md) 使用冻结的本地模型特征或字符特征，训练一个独立分类头，并比较普通留出集和否定改写挑战集。该实验不会改动内置模型权重或自动采纳编译决策。
+核心开发仓（`pons-core/examples/model-training`）另附一项离线对照实验：使用冻结的本地模型特征或字符特征训练独立分类头，比较普通留出集与否定改写挑战集；该实验不会改动任何内置模型权重或自动采纳编译决策。

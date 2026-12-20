@@ -4,7 +4,7 @@
 
 ## 本节学什么
 - 用 `infal new <项目名> --template <skill|api|cli|worker>` 一键生成开箱即用的 `.infal` 工程。
-- 理解为什么 Infal 选择**薄组合套件（`packages/web_kit`、`data_kit`、`agent_kit`）**而不是反射重型框架。
+- 理解为什么 Infal 选择**6 大薄组合套件（`packages/web_kit`、`data_kit`、`auth_kit`、`ledger_kit`、`agent_kit`、`control_kit`）**而不是反射重型框架。
 - 在业务代码中直接 `#引入` 并组合多个官方套件。
 
 ---
@@ -73,6 +73,6 @@ infal new my_worker --template worker   # 并发任务：通道 + 启动任务 +
 | 上下文成本 | AI 必须背诵庞大框架约定，易产生版本幻觉 | 按需 `#引入` 单个模块，`infal context` 仅提取最小切片 |
 
 ## 课后练习
-1. 运行 `infal test packages/web_kit/mod.infal`、`packages/data_kit/mod.infal` 和 `packages/agent_kit/mod.infal`，阅读每个模块源码并挑一个导出函数引入你自己的 `.infal` 文件。
+1. 运行 `infal test packages/web_kit/mod.infal --no-ai`、`data_kit`、`auth_kit`、`ledger_kit`、`agent_kit` 与 `control_kit`，阅读源码并挑选导出函数引入你自己的 `.infal` 文件。
 
 [← 上一章：HTTP 微服务、TLS 与中间件](13-http-service-and-middleware.md) | [返回目录](README.md) | [下一章：AI 自主编程与防退化闭环 →](15-ai-native-workflow.md)
