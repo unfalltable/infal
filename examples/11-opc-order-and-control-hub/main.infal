@@ -1,0 +1,265 @@
+// Flagship #1 Production Service: OPC Order Billing, Idempotent Refund & Cyber-Physical Safety Control Hub
+// 一号标杆应用（全句式受控自然语言）：SQLite WAL 持久化 + 栅栏幂等账本防重 + PII 自动脱敏 + 实时设备安全门禁 + M:N 虚拟线程并发对账
+程序：OPC订单计费与设备安全门禁中枢
+底线：最大步数 800000
+底线：最大内存 67108864
+底线：允许表 orders
+底线：允许表 refunds
+底线：允许表 device_audit
+
+引入 "./billing_domain.infal" 作为 账务域
+引入 "./control_gate.infal" 作为 控机域
+引入 "../../packages/data_kit/mod.infal" 作为 数据套件
+
+定义方法 确保数据表就绪，接收（），返回 布尔
+  设 _建订单表 为 建表("CREATE TABLE IF NOT EXISTS orders (order_id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL, phone_masked TEXT NOT NULL, email_masked TEXT NOT NULL, subtotal_cents INTEGER NOT NULL, discount_cents INTEGER NOT NULL, shipping_cents INTEGER NOT NULL, payable_cents INTEGER NOT NULL, refunded_cents INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL, created_ms INTEGER NOT NULL)", [])
+  设 _建退款表 为 建表("CREATE TABLE IF NOT EXISTS refunds (refund_key TEXT PRIMARY KEY, order_id TEXT NOT NULL, refund_cents INTEGER NOT NULL, created_ms INTEGER NOT NULL)", [])
+  设 _建审计表 为 建表("CREATE TABLE IF NOT EXISTS device_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, device_id TEXT NOT NULL, action TEXT NOT NULL, reason TEXT NOT NULL, command_output INTEGER NOT NULL, crc32 INTEGER NOT NULL, created_ms INTEGER NOT NULL)", [])
+  返回 真
+
+// 1. 幂等创建订单（Webhook/客户端重试安全：同幂等键严格返回已落盘回执，严禁重复入库；手机号与邮箱入库前自动脱敏）
+定义方法 创建幂等订单，公开，接收（幂等键 为 文本，订单号 为 文本，客户手机 为 文本，客户邮箱 为 文本，单价分 为 整数，数量 为 整数，是否会员 为 布尔），返回 字典<文本, 任意>
+  设 净幂等键 为 净化(去空格(幂等键))
+  设 净订单号 为 净化(去空格(订单号))
+  设 净单价分 为 净化(单价分)
+  设 净数量 为 净化(数量)
+  设 净是否会员 为 净化(是否会员)
+  如果 长度(净幂等键) 等于 0 或 长度(净订单号) 等于 0 则
+    返回 {"ok": 假, "errorCode": "INVALID_PARAMS", "error": "幂等键与订单号不可为空"}
+  如果 净单价分 低于 1 或 净单价分 超过 10000000 或 净数量 低于 1 或 净数量 超过 10000 则
+    返回 {"ok": 假, "errorCode": "OUT_OF_RANGE", "error": "单价分须在 1..=10000000 且数量须在 1..=10000"}
+
+  设 报价 为 账务域.计算订单报价(净单价分, 净数量, 净是否会员, 0)
+  设 脱敏联络 为 账务域.脱敏客户联络(净化(客户手机), 净化(客户邮箱))
+  设 摘要 为 净订单号 拼上 ":" 拼上 转文本(报价["payableCents"])
+  设 认领 为 幂等认领("order:" 拼上 净幂等键, {"ledger": "opc_hub_orders", "payloadHash": 摘要})
+
+  如果 认领["completed"] 等于 真 则
+    设 缓存 为 认领["result"]
+    如果 类型(缓存) 等于 "map" 且 包含键(缓存, "payableCents") 等于 真 且 缓存["payableCents"] 等于 报价["payableCents"] 则
+      返回 {
+        "ok": 真,
+        "deduplicated": 真,
+        "status": "completed",
+        "receipt": 缓存
+      }
+    返回 {
+      "ok": 假,
+      "deduplicated": 真,
+      "needsReconcile": 真,
+      "errorCode": "IDEMPOTENCY_PAYLOAD_CONFLICT",
+      "error": "同幂等键的请求金额与历史成交回执不一致，已拦截并要求对账"
+    }
+
+  如果 认领["claimed"] 等于 假 则
+    返回 {
+      "ok": 假,
+      "deduplicated": 真,
+      "status": 认领["status"],
+      "needsReconcile": 认领["needsReconcile"],
+      "errorCode": "IN_FLIGHT_OR_LOCKED"
+    }
+
+  设 栅栏 为 转整数(认领["fenceToken"])
+  设 _初始化 为 确保数据表就绪()
+  设 现在 为 当前毫秒()
+  尝试
+    设 _写入 为 改数据("INSERT OR IGNORE INTO orders (order_id, idempotency_key, phone_masked, email_masked, subtotal_cents, discount_cents, shipping_cents, payable_cents, refunded_cents, status, created_ms) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'PAID', ?)", [净订单号, 净幂等键, 脱敏联络["phone"], 脱敏联络["email"], 报价["subtotalCents"], 报价["discountCents"], 报价["shippingCents"], 报价["payableCents"], 现在])
+    设 真相行 为 查数据("SELECT order_id, payable_cents, phone_masked, email_masked, status FROM orders WHERE order_id = ?", [净订单号])
+    设 真相行数 为 净化(长度(真相行))
+    如果 真相行数 等于 0 则
+      设 _记错空 为 幂等失败("order:" 拼上 净幂等键, "ORDER_RECONCILE_MISMATCH", "opc_hub_orders", 栅栏)
+      返回 {"ok": 假, "errorCode": "ORDER_RECONCILE_MISMATCH", "needsReconcile": 真}
+    设 落盘金额 为 净化(转整数(真相行[0]["payable_cents"]))
+    如果 落盘金额 不是 报价["payableCents"] 则
+      设 _记错 为 幂等失败("order:" 拼上 净幂等键, "ORDER_RECONCILE_MISMATCH", "opc_hub_orders", 栅栏)
+      返回 {"ok": 假, "errorCode": "ORDER_RECONCILE_MISMATCH", "needsReconcile": 真}
+    设 回执 为 {
+      "orderId": 净订单号,
+      "payableCents": 报价["payableCents"],
+      "subtotalCents": 报价["subtotalCents"],
+      "discountCents": 报价["discountCents"],
+      "shippingCents": 报价["shippingCents"],
+      "display": 报价["display"],
+      "merchantShareCents": 报价["merchantShareCents"],
+      "platformShareCents": 报价["platformShareCents"],
+      "reserveShareCents": 报价["reserveShareCents"],
+      "maskedPhone": 脱敏联络["phone"],
+      "maskedEmail": 脱敏联络["email"],
+      "status": "PAID"
+    }
+    设 _完成 为 幂等完成("order:" 拼上 净幂等键, 回执, "opc_hub_orders", 栅栏)
+    返回 {
+      "ok": 真,
+      "deduplicated": 假,
+      "fenceToken": 栅栏,
+      "status": "completed",
+      "receipt": 回执
+    }
+  捕获 异常
+    设 _放锁 为 幂等失败("order:" 拼上 净幂等键, 转文本(异常), "opc_hub_orders", 栅栏)
+    返回 {"ok": 假, "errorCode": "STORAGE_ERROR", "error": 转文本(异常)}
+
+// 2. 幂等退款（栅栏账本防重复退款 + 数学守恒防超额退款）
+定义方法 执行幂等退款，公开，接收（退款键 为 文本，订单号 为 文本，退款分 为 整数），返回 字典<文本, 任意>
+  设 净退款键 为 净化(去空格(退款键))
+  设 净订单号 为 净化(去空格(订单号))
+  设 净退款分 为 净化(退款分)
+  如果 长度(净退款键) 等于 0 或 长度(净订单号) 等于 0 或 净退款分 至多 0 则
+    返回 {"ok": 假, "errorCode": "INVALID_REFUND_PARAMS"}
+
+  设 认领 为 幂等认领("refund:" 拼上 净退款键, {"ledger": "opc_hub_refunds", "payloadHash": 净订单号 拼上 ":" 拼上 转文本(净退款分)})
+  如果 认领["completed"] 等于 真 则
+    返回 {
+      "ok": 真,
+      "deduplicated": 真,
+      "status": "completed",
+      "receipt": 认领["result"]
+    }
+  如果 认领["claimed"] 等于 假 则
+    返回 {"ok": 假, "deduplicated": 真, "errorCode": "REFUND_IN_FLIGHT"}
+
+  设 栅栏 为 转整数(认领["fenceToken"])
+  设 _初始化 为 确保数据表就绪()
+  设 订单行 为 查数据("SELECT order_id, payable_cents, refunded_cents FROM orders WHERE order_id = ?", [净订单号])
+  设 订单行数 为 净化(长度(订单行))
+  如果 订单行数 等于 0 则
+    设 _记无单 为 幂等失败("refund:" 拼上 净退款键, "ORDER_NOT_FOUND", "opc_hub_refunds", 栅栏)
+    返回 {"ok": 假, "errorCode": "ORDER_NOT_FOUND"}
+
+  设 实付分 为 净化(转整数(订单行[0]["payable_cents"]))
+  设 已退分 为 净化(转整数(订单行[0]["refunded_cents"]))
+  设 校验果 为 账务域.校验退款额度(实付分, 已退分, 净退款分)
+  匹配 校验果
+    情况 失败(错因)
+      设 _记超额 为 幂等失败("refund:" 拼上 净退款键, 错因, "opc_hub_refunds", 栅栏)
+      返回 {"ok": 假, "errorCode": 错因, "payableCents": 实付分, "refundedCents": 已退分}
+    情况 成功(新已退分)
+      设 新状态 为 "PARTIAL_REFUNDED"
+      可变 终态(文本) 为 新状态
+      如果 新已退分 等于 实付分 则
+        把 终态 改为 "REFUNDED"
+      设 _记退单 为 改数据("INSERT OR IGNORE INTO refunds (refund_key, order_id, refund_cents, created_ms) VALUES (?, ?, ?, ?)", [净退款键, 净订单号, 净退款分, 当前毫秒()])
+      设 _更订单 为 改数据("UPDATE orders SET refunded_cents = ?, status = ? WHERE order_id = ?", [新已退分, 终态, 净订单号])
+      设 回执 为 {
+        "refundKey": 净退款键,
+        "orderId": 净订单号,
+        "refundCents": 净退款分,
+        "totalRefundedCents": 新已退分,
+        "remainingCents": 实付分 减去 新已退分,
+        "orderStatus": 终态
+      }
+      设 _完结 为 幂等完成("refund:" 拼上 净退款键, 回执, "opc_hub_refunds", 栅栏)
+      返回 {
+        "ok": 真,
+        "deduplicated": 假,
+        "fenceToken": 栅栏,
+        "receipt": 回执
+      }
+
+// 3. 分页查询脱敏订单列表（严格只读端点，零写效应，支持 GET / POST）
+定义方法 分页查询订单，公开，只读，接收（页码 为 整数 默认 1，每页条数 为 整数 默认 20），返回 字典<文本, 任意>
+  设 安全页码 为 净化(页码)
+  可变 安全页长(整数) 为 净化(每页条数)
+  如果 安全页长 低于 1 则
+    把 安全页长 改为 20
+  如果 安全页长 超过 100 则
+    把 安全页长 改为 100
+  尝试
+    设 计数行 为 查数据("SELECT COUNT(*) AS cnt FROM orders", [])
+    设 总数 为 净化(转整数(计数行[0]["cnt"]))
+    设 分页 为 数据套件.分页计算(总数, 安全页码, 安全页长)
+    设 记录们 为 查数据("SELECT order_id, phone_masked, email_masked, payable_cents, refunded_cents, status, created_ms FROM orders ORDER BY created_ms DESC LIMIT ? OFFSET ?", [安全页长, 分页["offset"]])
+    返回 {
+      "ok": 真,
+      "pagination": 分页,
+      "items": 记录们
+    }
+  捕获 _
+    设 空分页 为 数据套件.分页计算(0, 安全页码, 安全页长)
+    返回 {
+      "ok": 真,
+      "pagination": 空分页,
+      "items": []
+    }
+
+// 4. 设备/机器人实时安全遥测门禁（校验心跳 + 物理包络 + PID + CRC-32 并写入安全审计日志）
+定义方法 提交设备遥测门禁，公开，接收（设备号 为 文本，温度毫度 为 整数，电流毫安 为 整数，转速每分 为 整数，当前输出 为 整数，目标值 为 整数，测量值 为 整数，前次毫秒 为 整数，采集毫秒 为 整数，上次序号 为 整数，本次序号 为 整数），返回 字典<文本, 任意>
+  设 净设备号 为 净化(去空格(设备号))
+  如果 长度(净设备号) 等于 0 则
+    返回 {"ok": 假, "errorCode": "EMPTY_DEVICE_ID"}
+  设 决策 为 控机域.评估设备安全帧(净设备号, 净化(温度毫度), 净化(电流毫安), 净化(转速每分), 净化(当前输出), 净化(目标值), 净化(测量值), 净化(前次毫秒), 净化(采集毫秒), 净化(上次序号), 净化(本次序号))
+  设 _初始化 为 确保数据表就绪()
+  设 _记审计 为 改数据("INSERT INTO device_audit (device_id, action, reason, command_output, crc32, created_ms) VALUES (?, ?, ?, ?, ?, ?)", [净设备号, 决策["action"], 决策["reason"], 决策["commandOutput"], 决策["crc32"], 当前毫秒()])
+  返回 {
+    "ok": 真,
+    "decision": 决策
+  }
+
+// 5. M:N 虚拟线程并发对账子工作与批处理端点（在单次 HTTP 请求内派生多条轻量纤程并发核验账务与控制帧）
+定义方法 并发核验切片，接收（通道号，批次号 为 整数），返回 整数
+  设 单价 为 1000 加上 (批次号 取余 50) 乘以 100
+  设 报 为 账务域.计算订单报价(单价, 2, (批次号 取余 2) 等于 0, 0)
+  设 帧 为 控机域.评估设备安全帧("node-" 拼上 转文本(批次号), 45000, 2000, 900, 100, 300, 120, 1000, 1010, 1, 2)
+  设 贡献 为 报["payableCents"]
+  如果 帧["safe"] 等于 真 则
+    设 _发 为 发送通道(通道号, 贡献, 5000)
+  否则
+    设 _发错 为 发送通道(通道号, 0, 5000)
+  返回 贡献
+
+定义方法 并发批量对账，公开，接收（任务数 为 整数 默认 16），返回 字典<文本, 任意>
+  可变 数量(整数) 为 净化(任务数)
+  如果 数量 低于 1 则
+    把 数量 改为 1
+  如果 数量 超过 128 则
+    把 数量 改为 128
+  设 通道 为 创建通道(数量)
+  可变 句柄们(列表<任意>) 为 []
+  遍历 序号 在 范围(0, 数量) 中
+    启动任务 句柄 = 并发核验切片(通道, 序号)
+    向 句柄们 追加 句柄
+  可变 总实付分(整数) 为 0
+  遍历 _读次 在 范围(0, 数量) 中
+    设 收到 为 接收通道(通道, 5000)
+    把 总实付分 增加 转整数(收到["value"])
+  遍历 句柄 在 句柄们 中
+    设 _完 为 等待任务(句柄, 5000)
+  设 _关 为 关闭通道(通道)
+  返回 {
+    "ok": 真,
+    "virtualThreads": 数量,
+    "totalReconciledCents": 总实付分
+  }
+
+导出 创建幂等订单, 执行幂等退款, 分页查询订单, 提交设备遥测门禁, 并发批量对账
+
+测试 一号标杆应用端到端业务与并发闭环
+  设 前缀 为 "t_" 拼上 转文本(当前毫秒())
+  设 订单号 为 "ORD-" 拼上 前缀
+  设 幂等键 为 "IK-" 拼上 前缀
+  // 1. 首次下单 + 重复 Webhook 重放
+  设 首单 为 创建幂等订单(幂等键, 订单号, "13900139000", "ops@opc.example.com", 4000, 2, 真)
+  断言 首单["ok"] 等于 真 且 首单["deduplicated"] 等于 假，说明 "首次下单应成功落盘"
+  断言 首单["receipt"]["payableCents"] 等于 7600，说明 "会员2件95折且免运费=7600分"
+  断言 包含(首单["receipt"]["maskedPhone"], "****")，说明 "返回回执中的手机号必须已脱敏"
+  设 重放单 为 创建幂等订单(幂等键, 订单号, "13900139000", "ops@opc.example.com", 4000, 2, 真)
+  断言 重放单["ok"] 等于 真 且 重放单["deduplicated"] 等于 真，说明 "相同幂等键重放必须命中幂等账本"
+  // 2. 幂等部分退款 + 重复退款防重 + 超额退款拦截
+  设 退1 为 执行幂等退款("RF1-" 拼上 前缀, 订单号, 3000)
+  断言 退1["ok"] 等于 真 且 退1["deduplicated"] 等于 假 且 退1["receipt"]["remainingCents"] 等于 4600，说明 "首次部分退款成功"
+  设 退1重放 为 执行幂等退款("RF1-" 拼上 前缀, 订单号, 3000)
+  断言 退1重放["ok"] 等于 真 且 退1重放["deduplicated"] 等于 真，说明 "同退款键重放必须防重"
+  设 超额退 为 执行幂等退款("RF2-" 拼上 前缀, 订单号, 5000)
+  断言 超额退["ok"] 等于 假 且 超额退["errorCode"] 等于 "REFUND_EXCEEDS_PAYABLE"，说明 "超额退款必须被数学守恒门禁拦截"
+  // 3. 分页查询脱敏订单
+  设 查询果 为 分页查询订单(1, 10)
+  断言 查询果["ok"] 等于 真 且 查询果["pagination"]["total"] 至少 1，说明 "SQLite WAL 应能分页查出已落盘订单"
+  // 4. 正常遥测与超温急停审计
+  设 遥测正常 为 提交设备遥测门禁("robot-A", 40000, 3000, 1000, 150, 500, 200, 1000, 1020, 1, 2)
+  断言 遥测正常["ok"] 等于 真 且 遥测正常["decision"]["action"] 等于 "NOMINAL"，说明 "正常设备遥测通过门禁"
+  设 遥测超温 为 提交设备遥测门禁("robot-A", 95000, 3000, 1000, 600, 500, 200, 1020, 1040, 2, 3)
+  断言 遥测超温["ok"] 等于 真 且 遥测超温["decision"]["action"] 等于 "ESTOP_ENVELOPE_VIOLATION"，说明 "超温遥测触发安全急停并入库审计"
+  // 5. M:N 虚拟线程并发批量对账
+  设 并发果 为 并发批量对账(24)
+  断言 并发果["ok"] 等于 真 且 并发果["virtualThreads"] 等于 24 且 并发果["totalReconciledCents"] 超过 0，说明 "24 条 M:N 虚拟线程并发对账应零丢失汇合"

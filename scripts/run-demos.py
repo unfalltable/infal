@@ -1,5 +1,5 @@
 ﻿#!/usr/bin/env python3
-"""Run all 10 Infal public showcase demos end-to-end in isolated temp directories.
+"""Run all 11 Infal public showcase demos end-to-end in isolated temp directories.
 
 Usage:
     python scripts/run-demos.py --infal /path/to/infal
@@ -624,7 +624,33 @@ def main() -> int:
             "  2) All 6 official Full-Sentence CNL kits (`web_kit`, `data_kit`, `agent_kit`, `auth_kit`, `ledger_kit`, `control_kit`) PASSED 6/6!\n"
         )
 
-    print("ALL 10/10 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
+    # ------------------------------------------------------------------
+    # Demo 11: Flagship #1 — OPC Order Billing, Idempotent Refund & Cyber-Physical Safety Control Hub
+    # ------------------------------------------------------------------
+    print("=== [Demo 11/11] Flagship #1 Multi-Module Production Service (11-opc-order-and-control-hub) ===")
+    with tempfile.TemporaryDirectory() as td:
+        w = Path(td)
+        shutil.copytree(repo_root / "packages", w / "packages")
+        shutil.copytree(
+            examples_dir / "11-opc-order-and-control-hub",
+            w / "examples" / "11-opc-order-and-control-hub",
+        )
+        d11 = w / "examples" / "11-opc-order-and-control-hub"
+
+        chk11 = run_cmd([str(exe), "check", "main.infal", "--no-ai", "--json"], d11)
+        c11j = parse_json_stdout(chk11, "demo11 check")
+        assert chk11.returncode == 0 and c11j.get("proved") is True, c11j
+
+        t11 = run_cmd([str(exe), "test", "main.infal", "--no-ai", "--json"], d11)
+        t11j = parse_json_stdout(t11, "demo11 test")
+        assert t11.returncode == 0 and t11j.get("allPassed") is True, t11j
+
+        print(
+            f"  1) `examples/11-opc-order-and-control-hub/main.infal` PROVED + {t11j['passed']}/{t11j['total']} tests PASSED "
+            "(SQLite WAL + fenced idempotency + PII masking + device E-stop gate + 24 M:N virtual threads)!\n"
+        )
+
+    print("ALL 11/11 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
     return 0
 
 

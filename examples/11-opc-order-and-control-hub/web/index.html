@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Infal 一号标杆应用 · OPC 订单计费与设备安全门禁中枢</title>
+  <style>
+    :root { --bg:#0b1020; --card:#131b31; --line:#253252; --text:#e8eefc; --muted:#93a4c8; --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; --acc:#3b82f6; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+    header { padding:18px 24px; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
+    h1 { margin:0; font-size:18px; letter-spacing:.2px; }
+    .badges { display:flex; gap:8px; flex-wrap:wrap; font-size:12px; }
+    .badge { padding:4px 10px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--muted); }
+    .badge.ok { border-color:#166534; color:#86efac; }
+    .badge.err { border-color:#991b1b; color:#fca5a5; }
+    main { max-width:1200px; margin:20px auto; padding:0 16px 40px; display:grid; grid-template-columns:repeat(auto-fit,minmax(350px,1fr)); gap:16px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:10px; }
+    .card h2 { margin:0; font-size:15px; color:#bfdbfe; }
+    .row { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
+    input, select { background:#0b1224; border:1px solid var(--line); color:var(--text); border-radius:8px; padding:7px 9px; font-size:13px; }
+    button { background:var(--acc); color:#fff; border:0; border-radius:8px; padding:8px 12px; font-weight:600; cursor:pointer; font-size:13px; }
+    button.sec { background:#1e293b; border:1px solid var(--line); }
+    button.danger { background:#dc2626; }
+    pre { margin:0; background:#070b16; border:1px solid var(--line); border-radius:8px; padding:10px; font-size:12px; overflow:auto; max-height:220px; color:#cbd5e1; }
+    a { color:#60a5fa; text-decoration:none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Infal Flagship #1 · OPC 订单计费、幂等退款与设备安全门禁中枢</h1>
+      <div style="font-size:12px;color:var(--muted);margin-top:4px;">全句式受控自然语言（.infal）· SQLite WAL · 栅栏幂等账本 · PII 自动脱敏 · M:N 虚拟线程 · Prometheus 监控</div>
+    </div>
+    <div class="badges">
+      <span id="b-ready" class="badge">Ready: 检查中...</span>
+      <span id="b-reqs" class="badge">Requests: -</span>
+      <span id="b-jit" class="badge">JIT: -</span>
+      <a class="badge" href="/metrics" target="_blank">Prometheus /metrics ↗</a>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>1. 幂等下单 & Webhook 重放验证</h2>
+      <div class="row">
+        <label>幂等键<input id="o-ik" value="IK-DEMO-001" /></label>
+        <label>订单号<input id="o-id" value="ORD-DEMO-001" /></label>
+        <label>客户手机（入库自动脱敏）<input id="o-phone" value="13800138000" /></label>
+        <label>客户邮箱<input id="o-email" value="vip@opc.example.com" /></label>
+        <label>单价（分）<input id="o-price" type="number" value="4000" /></label>
+        <label>数量<input id="o-qty" type="number" value="2" /></label>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button onclick="createOrder()">提交订单（或重复点击测防重）</button>
+        <button class="sec" onclick="listOrders()">刷新分页订单</button>
+      </div>
+      <pre id="out-order">等待操作...</pre>
+    </section>
+
+    <section class="card">
+      <h2>2. 幂等退款 & 超额退款守恒拦截</h2>
+      <div class="row">
+        <label>退款键<input id="r-ik" value="RF-DEMO-001" /></label>
+        <label>目标订单号<input id="r-id" value="ORD-DEMO-001" /></label>
+        <label>退款金额（分）<input id="r-amt" type="number" value="3000" /></label>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button onclick="applyRefund(false)">执行部分退款</button>
+        <button class="danger" onclick="applyRefund(true)">测试超额退款拦截（99999 分）</button>
+      </div>
+      <pre id="out-refund">等待操作...</pre>
+    </section>
+
+    <section class="card">
+      <h2>3. 实时设备遥测安全门禁（PID + CRC-32 + 急停）</h2>
+      <div class="row">
+        <label>设备号<input id="d-id" value="arm-cell-01" /></label>
+        <label>温度（毫度，上限 85000）<input id="d-temp" type="number" value="42000" /></label>
+        <label>电流（毫安，上限 ±12000）<input id="d-curr" type="number" value="3500" /></label>
+        <label>当前输出<input id="d-cur" type="number" value="500" /></label>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button onclick="sendTelemetry(42000, 1020)">正常控制帧</button>
+        <button class="danger" onclick="sendTelemetry(96000, 1020)">模拟 96°C 超温急停</button>
+        <button class="danger" onclick="sendTelemetry(42000, 2500)">模拟心跳超时急停</button>
+      </div>
+      <pre id="out-ctrl">等待操作...</pre>
+    </section>
+
+    <section class="card">
+      <h2>4. M:N 虚拟线程并发批量对账</h2>
+      <div class="row">
+        <label>派生虚拟线程数（1..=128）<input id="m-n" type="number" value="64" /></label>
+      </div>
+      <button onclick="runBatch()">运行并发批量对账</button>
+      <pre id="out-batch">等待操作...</pre>
+    </section>
+  </main>
+
+  <script>
+    let seq = 10;
+    async function postApi(name, body) {
+      const r = await fetch('/api/' + encodeURIComponent(name), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      return await r.json();
+    }
+    async function refreshHealth() {
+      try {
+        const [rd, mt] = await Promise.all([
+          fetch('/readyz').then(r => r.json()),
+          fetch('/_infal/metrics').then(r => r.json())
+        ]);
+        const br = document.getElementById('b-ready');
+        br.textContent = rd.ready ? 'Ready: OK (' + rd.revision + ')' : 'Draining (503)';
+        br.className = 'badge ' + (rd.ready ? 'ok' : 'err');
+        document.getElementById('b-reqs').textContent = 'Requests: ' + mt.totalRequests + ' | InFlight: ' + mt.inFlightRequests;
+        document.getElementById('b-jit').textContent = 'JIT: ' + (mt.jitEnabled ? ('ON (' + mt.jitCompiledFunctions + ' fns)') : 'OFF');
+      } catch (e) {}
+    }
+    async function createOrder() {
+      const res = await postApi('创建幂等订单', {
+        幂等键: document.getElementById('o-ik').value,
+        订单号: document.getElementById('o-id').value,
+        客户手机: document.getElementById('o-phone').value,
+        客户邮箱: document.getElementById('o-email').value,
+        单价分: Number(document.getElementById('o-price').value),
+        数量: Number(document.getElementById('o-qty').value),
+        是否会员: true
+      });
+      document.getElementById('out-order').textContent = JSON.stringify(res, null, 2);
+      refreshHealth();
+    }
+    async function listOrders() {
+      const res = await postApi('分页查询订单', { 页码: 1, 每页条数: 10 });
+      document.getElementById('out-order').textContent = JSON.stringify(res, null, 2);
+    }
+    async function applyRefund(over) {
+      const res = await postApi('执行幂等退款', {
+        退款键: over ? ('RF-OVER-' + Date.now()) : document.getElementById('r-ik').value,
+        订单号: document.getElementById('r-id').value,
+        退款分: over ? 99999 : Number(document.getElementById('r-amt').value)
+      });
+      document.getElementById('out-refund').textContent = JSON.stringify(res, null, 2);
+      refreshHealth();
+    }
+    async function sendTelemetry(temp, nowMs) {
+      seq += 1;
+      const res = await postApi('提交设备遥测门禁', {
+        设备号: document.getElementById('d-id').value,
+        温度毫度: temp,
+        电流毫安: Number(document.getElementById('d-curr').value),
+        转速每分: 1200,
+        当前输出: Number(document.getElementById('d-cur').value),
+        目标值: 650,
+        测量值: 280,
+        前次毫秒: 1000,
+        采集毫秒: nowMs,
+        上次序号: seq - 1,
+        本次序号: seq
+      });
+      document.getElementById('out-ctrl').textContent = JSON.stringify(res, null, 2);
+      refreshHealth();
+    }
+    async function runBatch() {
+      const res = await postApi('并发批量对账', { 任务数: Number(document.getElementById('m-n').value) });
+      document.getElementById('out-batch').textContent = JSON.stringify(res, null, 2);
+      refreshHealth();
+    }
+    refreshHealth();
+    setInterval(refreshHealth, 3000);
+  </script>
+</body>
+</html>

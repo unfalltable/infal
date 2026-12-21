@@ -1,0 +1,27 @@
+[Unit]
+Description=Infal Flagship #1 — OPC Order Billing & Cyber-Physical Safety Control Hub
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=infal
+Group=infal
+WorkingDirectory=/opt/infal-hub
+ExecStart=/usr/local/bin/infal serve /opt/infal-hub/examples/11-opc-order-and-control-hub/main.infal \
+  --host 0.0.0.0 --port 4320 --workers 4 \
+  --sandbox /var/lib/infal-hub/data \
+  --web /opt/infal-hub/examples/11-opc-order-and-control-hub/web \
+  --drain-timeout 15 --access-log \
+  --record-traffic /var/lib/infal-hub/data/recorded_traffic.jsonl
+KillSignal=SIGTERM
+TimeoutStopSec=20
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/infal-hub/data
+
+[Install]
+WantedBy=multi-user.target
