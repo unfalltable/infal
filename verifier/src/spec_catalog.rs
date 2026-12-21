@@ -495,7 +495,7 @@ pub const ALL_SYMBOL_SPECS: &[SymbolSpec] = &[
     cap_sym!("sync.rwlock_write", "std.sync", "(id: i64, val: any)", "bool", "write", "none", "CLEAN", "live_worker_scheduling", "MEMORY_QUOTA_EXCEEDED,CAP_CALL_FAILED", "Replaces shared RwLock value."),
     cap_sym!("sync.close", "std.sync", "(id: i64)", "bool", "write", "none", "CLEAN", "live_worker_scheduling", "", "Destroys atomic/RwLock handle and frees quota slot."),
     // --- Structured Concurrency (`std.task`) ---
-    cap_sym!("task.spawn", "std.task", "(fn_or_closure, args?: List<any>)", "i64", "write", "max_handles", "CLEAN", "live_worker_scheduling", "HANDLE_QUOTA_EXCEEDED,EFFECT_VIOLATION", "Spawns structured OS worker thread (auto-cancelled & joined on parent exit; inherits JIT & EffectGuard)."),
+    cap_sym!("task.spawn", "std.task", "(fn_or_closure, args?: List<any>)", "i64", "write", "max_handles", "CLEAN", "live_worker_scheduling", "HANDLE_QUOTA_EXCEEDED,EFFECT_VIOLATION", "Spawns structured M:N virtual thread on execution-scoped carrier pool (auto-cancelled & drained on parent exit; zero-OS-blocking chan/sleep/join; inherits JIT & EffectGuard)."),
     cap_sym!("task.join", "std.task", "(id: i64, timeout_ms?: i64)", "Map<str, any>", "write", "none", "PRESERVED", "live_worker_scheduling", "TAINT_VIOLATION,CONSTITUTION_ENVELOPE_BREACH,CONTRACT_VIOLATION", "Joins task -> {ok, value, error, cancelled, timeout}; fatal child traps re-throw fatally."),
     cap_sym!("task.join_all", "std.task", "(ids: List<i64>, timeout_ms?: i64)", "List<Map<str, any>>", "write", "none", "PRESERVED", "live_worker_scheduling", "TAINT_VIOLATION,CONSTITUTION_ENVELOPE_BREACH", "Joins all tasks in order."),
     cap_sym!("task.is_done", "std.task", "(id: i64)", "bool", "readonly", "none", "CLEAN", "live_worker_scheduling", "", "Checks whether task has finished."),
@@ -656,18 +656,18 @@ pub const CONCURRENCY_LIFECYCLE_SPEC_MD: &str = concat!(
     ")\n",
     r#"
 ## 1. Execution & Concurrency Model
-- **Structured OS Threads**: `parallel { ... }` uses scoped threads (`std::thread::scope`) joined before exiting the block; `std.task` spawns managed OS worker threads inside a VM-scoped `TaskScope`.
-- **Zero Orphan Guarantee**: On normal exit, uncaught throw, or fatal trap of the parent VM, parent teardown (`TaskScope::drop` and scope-exit reap) automatically signals cancellation to every active child task, joins all worker threads, and settles their steps before returning.
+- **Colorless M:N Virtual Threads (`std.task`) & Scoped Parallel (`parallel`)**: `std.task` (`task.spawn`) multiplexes tens of thousands of lightweight user-space virtual threads (`VmFiber`, ~2–5 KB each, 512-step preemptive quantum, zero `async`/`await` coloring) onto an execution-scoped pool of `M = CPU cores (2..=16)` OS carrier threads inside a VM-scoped `TaskScope`. `chan.*`, `time.sleep_ms`, `task.join`/`task.join_all`, and scope-exit child draining park/unpark non-blockingly via an integrated timer wheel and wait queues (zero OS carrier blocking), while blocking external HAL syscalls (`db.*`, `net.*`, `fs.*`, `proc.*`, `ffi.*`) offload automatically to a bounded on-demand `BlockingPool`. `parallel { ... }` uses scoped OS threads (`std::thread::scope`) joined before exiting the block.
+- **Zero Orphan Guarantee**: On normal exit, uncaught throw, or fatal trap of the parent VM, parent teardown (`TaskScope::drop` and non-blocking scope-exit reap) automatically signals cancellation to every active child task, wakes parked/sleeping virtual threads immediately, drains all children, and settles their steps before returning.
 - **Unified Resource Settlement & Separate Local Budget**:
   - Every completed child task settles its `cpu_steps` **exactly once** into the parent VM (whether via explicit `task.join`/`task.join_all`, retry after timeout, or automatic scope-exit teardown). Timeout returns `{ ok: false, error: "TASK_JOIN_TIMEOUT", timeout: true }` without settling or double-charging.
   - Local in-process concurrency/runtime operations (`task.*`, `chan.*`, `sync.*`, `rt.*`) charge the dedicated `local_ops` budget (`policy max_local_ops`, default `100,000`), completely separate from the external I/O/network/DB `api_calls` budget (`policy max_api_calls`, default `100`).
   - Spawned tasks share `max_memory_bytes` live heap tracker, per-pool `max_handles` handle caps (`std.chan`, `std.sync` [atomics+RwLocks], `std.task`, and OS handle pools; closing a handle immediately reclaims its slot), `Arc<CraneliftJitEngine>`, and monotonic `EffectGuard`.
 
 ## 2. Cancellation Semantics (`task.cancel`)
-- Calling `task.cancel(id)` sets the child's atomic cancel flag immediately.
-- Polling points:
-  1. Every 32 bytecode ticks in the VM dispatch loop (`TASK_CANCELLED`).
-  2. Blocking waits in `time.sleep_ms`, `chan.send`/`chan.recv`/`chan.select`, `net.accept`/`net.read`/`net.poll`/`net.ws_recv`/`net.udp_recv`, `proc.stdout_*`/`proc.wait` slice waits in **<= 25ms** increments and abort promptly on cancellation.
+- Calling `task.cancel(id)` sets the child's atomic cancel flag AND wakes any parked/sleeping virtual thread immediately via its `FiberWakeHandle`.
+- Polling & wakeup points:
+  1. Every 32 bytecode ticks in the VM dispatch loop (`TASK_CANCELLED`) and immediately upon resume from park/sleep/channel wait.
+  2. Virtual-thread waits in `time.sleep_ms`, `chan.send`/`chan.recv`/`chan.select`, and `task.join`/`task.join_all` wake immediately on cancellation; offloaded blocking external HAL waits (`net.accept`/`net.read`/`net.poll`/`net.ws_recv`/`net.udp_recv`, `proc.stdout_*`/`proc.wait`) slice waits in **<= 25ms** increments and abort promptly on cancellation.
 - **Failsafe on Cancellation**: `TASK_CANCELLED` is fatal (uncatchable by `try/catch`). If the task registered a `failsafe { ... }` block, `failsafe` executes once (bounded to 2,000 steps / 500ms wall clock) before the task terminates in `Trapped` state.
 
 ## 3. Resource Cleanup Order (`defer` vs `failsafe` vs VM `Drop`)
@@ -688,7 +688,7 @@ pub const CONCURRENCY_LIFECYCLE_SPEC_MD: &str = concat!(
 
 ## 6. Offline Deterministic Replay Boundary
 - **Bit-Identical Offline Replay**: Coordinator external HAL calls, `rt.now_us`, `rt.wait_period` (zero sleep in replay), `WATCHDOG_TIMEOUT`, `policy envelope`, `watch`, and `failsafe` replay offline with bit-identical `state_hash`.
-- **Multi-Threaded Concurrency Boundary**: `std.task` and `parallel` worker threads execute on live OS threads (scheduling order across independent workers is OS-determined). Deterministic final state and `state_hash` are guaranteed when workers communicate through associative/order-independent reductions (or sorted coordinator collection) and sample external I/O/clocks on the coordinator; arbitrary unsynchronized inter-thread print ordering is NOT bit-deterministically replayed.
+- **Multi-Threaded Concurrency Boundary**: `std.task` virtual threads (multiplexed across `M` OS carrier threads) and `parallel` worker threads execute concurrently across live OS threads (scheduling order across independent workers is non-deterministic). Deterministic final state and `state_hash` are guaranteed when workers communicate through associative/order-independent reductions (or sorted coordinator collection) and sample external I/O/clocks on the coordinator; arbitrary unsynchronized inter-thread print ordering is NOT bit-deterministically replayed.
 "#);
 
 pub const NUMERIC_SEMANTICS_SPEC_MD: &str = r#"# Infal Numeric Semantics (FastVM & Cranelift JIT Parity)
@@ -1639,7 +1639,7 @@ pub const ALL_NL_ACTION_SPECS: &[NlActionSpec] = &[
         primary: "#启动任务",
         keywords: &["启动任务", "派生任务", "后台任务", "spawn_task", "spawn", "タスク起動", "lanzar_tarea"],
         kind: "spawn_task",
-        summary: "Spawn OS thread task without closure boilerplate (`#启动任务 句柄 = 函数(参数)` / `#spawn h = worker(arg)`)",
+        summary: "Spawn M:N virtual thread task without closure boilerplate (`#启动任务 句柄 = 函数(参数)` / `#spawn h = worker(arg)`)",
         example: "#方法 子工作，纯函数，参数（x: 整数），返回 整数\n  #返回 x + 1\n#启动任务 句柄 = 子工作(41)\n#令 回执 = 等待任务(句柄, 5000)\n#打印 回执[\"value\"]\n",
     },
     NlActionSpec {
@@ -2647,7 +2647,7 @@ pub fn primer_list_markdown() -> String {
     md.push_str("- `nl`: Controlled Natural-Language (`.infal`) syntax, qualifiers, concurrency aliases & fail-closed rules (`infal spec --nl`)\n");
     md.push_str("- `traits`: Traits, supertraits, impls, UFCS & vtable dispatch\n");
     md.push_str("- `charter`: `req`/`forbid`/`decision`, Anti-Trivial-Test & Ed25519 Anti-Ratchet locks\n");
-    md.push_str("- `concurrency`: Structured OS threads, cancellation, `defer` vs `failsafe`, handle quotas & replay bounds\n");
+    md.push_str("- `concurrency`: Colorless M:N virtual threads, structured tasks, cancellation, `defer` vs `failsafe`, handle quotas & replay bounds\n");
     md.push_str("- `taint`: Capability policies, taint labels, control-flow non-interference & SQL safety\n");
     md.push_str("- `rt`: `policy envelope`, `watch`, `failsafe`, watchdog & deterministic replay\n");
     md.push_str("- `serve`: Async Tokio + TLS 1.3 HTTP microservice routing, validation & wire JSON\n");
