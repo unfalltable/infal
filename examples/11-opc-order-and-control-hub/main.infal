@@ -121,41 +121,57 @@
 
   设 栅栏 为 转整数(认领["fenceToken"])
   设 _初始化 为 确保数据表就绪()
-  设 订单行 为 查数据("SELECT order_id, payable_cents, refunded_cents FROM orders WHERE order_id = ?", [净订单号])
-  设 订单行数 为 净化(长度(订单行))
-  如果 订单行数 等于 0 则
-    设 _记无单 为 幂等失败("refund:" 拼上 净退款键, "ORDER_NOT_FOUND", "opc_hub_refunds", 栅栏)
-    返回 {"ok": 假, "errorCode": "ORDER_NOT_FOUND"}
+  尝试
+    设 _开事务 为 开启事务()
+    设 订单行 为 查数据("SELECT order_id, payable_cents, refunded_cents FROM orders WHERE order_id = ?", [净订单号])
+    设 订单行数 为 净化(长度(订单行))
+    如果 订单行数 等于 0 则
+      设 _滚无单 为 回滚事务()
+      设 _记无单 为 幂等失败("refund:" 拼上 净退款键, "ORDER_NOT_FOUND", "opc_hub_refunds", 栅栏)
+      返回 {"ok": 假, "errorCode": "ORDER_NOT_FOUND"}
 
-  设 实付分 为 净化(转整数(订单行[0]["payable_cents"]))
-  设 已退分 为 净化(转整数(订单行[0]["refunded_cents"]))
-  设 校验果 为 账务域.校验退款额度(实付分, 已退分, 净退款分)
-  匹配 校验果
-    情况 失败(错因)
-      设 _记超额 为 幂等失败("refund:" 拼上 净退款键, 错因, "opc_hub_refunds", 栅栏)
-      返回 {"ok": 假, "errorCode": 错因, "payableCents": 实付分, "refundedCents": 已退分}
-    情况 成功(新已退分)
-      设 新状态 为 "PARTIAL_REFUNDED"
-      可变 终态(文本) 为 新状态
-      如果 新已退分 等于 实付分 则
-        把 终态 改为 "REFUNDED"
-      设 _记退单 为 改数据("INSERT OR IGNORE INTO refunds (refund_key, order_id, refund_cents, created_ms) VALUES (?, ?, ?, ?)", [净退款键, 净订单号, 净退款分, 当前毫秒()])
-      设 _更订单 为 改数据("UPDATE orders SET refunded_cents = ?, status = ? WHERE order_id = ?", [新已退分, 终态, 净订单号])
-      设 回执 为 {
-        "refundKey": 净退款键,
-        "orderId": 净订单号,
-        "refundCents": 净退款分,
-        "totalRefundedCents": 新已退分,
-        "remainingCents": 实付分 减去 新已退分,
-        "orderStatus": 终态
-      }
-      设 _完结 为 幂等完成("refund:" 拼上 净退款键, 回执, "opc_hub_refunds", 栅栏)
-      返回 {
-        "ok": 真,
-        "deduplicated": 假,
-        "fenceToken": 栅栏,
-        "receipt": 回执
-      }
+    设 实付分 为 净化(转整数(订单行[0]["payable_cents"]))
+    设 已退分 为 净化(转整数(订单行[0]["refunded_cents"]))
+    设 校验果 为 账务域.校验退款额度(实付分, 已退分, 净退款分)
+    匹配 校验果
+      情况 失败(错因)
+        设 _滚超额 为 回滚事务()
+        设 _记超额 为 幂等失败("refund:" 拼上 净退款键, 错因, "opc_hub_refunds", 栅栏)
+        返回 {"ok": 假, "errorCode": 错因, "payableCents": 实付分, "refundedCents": 已退分}
+      情况 成功(新已退分)
+        设 新状态 为 "PARTIAL_REFUNDED"
+        可变 终态(文本) 为 新状态
+        如果 新已退分 等于 实付分 则
+          把 终态 改为 "REFUNDED"
+        设 更果 为 改数据("UPDATE orders SET refunded_cents = refunded_cents + ?, status = ? WHERE order_id = ? AND refunded_cents + ? <= payable_cents", [净退款分, 终态, 净订单号, 净退款分])
+        如果 转整数(净化(更果["affected"])) 不是 1 则
+          设 _滚竞态 为 回滚事务()
+          设 _记竞态 为 幂等失败("refund:" 拼上 净退款键, "REFUND_EXCEEDS_PAYABLE", "opc_hub_refunds", 栅栏)
+          返回 {"ok": 假, "errorCode": "REFUND_EXCEEDS_PAYABLE", "payableCents": 实付分, "refundedCents": 已退分}
+        设 _记退单 为 改数据("INSERT OR IGNORE INTO refunds (refund_key, order_id, refund_cents, created_ms) VALUES (?, ?, ?, ?)", [净退款键, 净订单号, 净退款分, 当前毫秒()])
+        设 _提交 为 提交事务()
+        设 回执 为 {
+          "refundKey": 净退款键,
+          "orderId": 净订单号,
+          "refundCents": 净退款分,
+          "totalRefundedCents": 新已退分,
+          "remainingCents": 实付分 减去 新已退分,
+          "orderStatus": 终态
+        }
+        设 _完结 为 幂等完成("refund:" 拼上 净退款键, 回执, "opc_hub_refunds", 栅栏)
+        返回 {
+          "ok": 真,
+          "deduplicated": 假,
+          "fenceToken": 栅栏,
+          "receipt": 回执
+        }
+  捕获 异常
+    尝试
+      设 _滚异常 为 回滚事务()
+    捕获 _忽略滚错
+      设 _略 为 0
+    设 _放锁 为 幂等失败("refund:" 拼上 净退款键, 转文本(异常), "opc_hub_refunds", 栅栏)
+    返回 {"ok": 假, "errorCode": "STORAGE_ERROR", "error": 转文本(异常)}
 
 // 3. 分页查询脱敏订单列表（严格只读端点，零写效应，支持 GET / POST）
 定义方法 分页查询订单，公开，只读，接收（页码 为 整数 默认 1，每页条数 为 整数 默认 20），返回 字典<文本, 任意>
