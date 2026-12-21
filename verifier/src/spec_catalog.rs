@@ -504,7 +504,9 @@ pub const ALL_SYMBOL_SPECS: &[SymbolSpec] = &[
     // --- Real-Time Clock, Pacing, Watchdog & Reflex Bus (`std.rt`) ---
     cap_sym!("rt.sense", "std.rt", "(metrics: Map<str, f64> | key: str, val: f64)", "bool", "write", "none", "CLEAN", "virtual_clock", "CONSTITUTION_ENVELOPE_BREACH", "Publishes sensor readings to hard `policy envelope` and soft `watch` guards."),
     cap_sym!("rt.now_us", "std.rt", "()", "i64", "readonly", "none", "CLEAN", "virtual_clock", "", "Monotonic microsecond timestamp (replayed verbatim from blackBox in offline replay)."),
-    cap_sym!("rt.wait_period", "std.rt", "(period_us: i64, last_us: i64)", "Map<str, any>", "readonly", "none", "CLEAN", "virtual_clock", "", "Fixed-period pacing -> {now_us, jitter_us, overrun}; zero wall-clock sleep in offline replay."),
+    cap_sym!("rt.wait_period", "std.rt", "(period_us: i64, last_us: i64)", "Map<str, any>", "readonly", "none", "CLEAN", "virtual_clock", "RT_DEADLINE_OVERRUN", "Fixed-period pacing -> {now_us, jitter_us, overrun}; non-blocking coarse sleep + precision spin in virtual threads; zero sleep in offline replay."),
+    cap_sym!("rt.stats", "std.rt", "()", "Map<str, any>", "readonly", "none", "CLEAN", "virtual_clock", "", "Returns real-time loop jitter & overrun telemetry {periods, overruns, consecutive_overruns, max_consecutive_overruns, max_jitter_us, avg_jitter_us}."),
+    cap_sym!("rt.max_overruns", "std.rt", "(limit: i64)", "bool", "write", "none", "CLEAN", "virtual_clock", "RT_DEADLINE_OVERRUN", "Arms fatal consecutive deadline-overrun guard (limit >= 1 trips uncatchable RT_DEADLINE_OVERRUN + failsafe; 0 disarms)."),
     cap_sym!("rt.watchdog_arm", "std.rt", "(timeout_ms: i64)", "bool", "write", "none", "CLEAN", "virtual_clock", "", "Arms cooperative liveness watchdog (5ms..60000ms); fires fatal WATCHDOG_TIMEOUT if not kicked."),
     cap_sym!("rt.watchdog_kick", "std.rt", "()", "bool", "write", "none", "CLEAN", "virtual_clock", "", "Resets armed watchdog deadline."),
     cap_sym!("rt.watchdog_disarm", "std.rt", "()", "bool", "write", "none", "CLEAN", "virtual_clock", "", "Disarms active watchdog."),
@@ -526,6 +528,7 @@ pub const FATAL_CHILD_TRAP_CODES: &[&str] = &[
     "HARD_ENVELOPE_EXCEEDED",
     "CONSTITUTION_ENVELOPE_BREACH",
     "WATCHDOG_TIMEOUT",
+    "RT_DEADLINE_OVERRUN",
     "MEMORY_QUOTA_EXCEEDED",
     "HANDLE_QUOTA_EXCEEDED",
     "MONEY_FLOAT_FORBIDDEN",
@@ -656,7 +659,7 @@ pub const CONCURRENCY_LIFECYCLE_SPEC_MD: &str = concat!(
     ")\n",
     r#"
 ## 1. Execution & Concurrency Model
-- **Colorless M:N Virtual Threads (`std.task`) & Scoped Parallel (`parallel`)**: `std.task` (`task.spawn`) multiplexes tens of thousands of lightweight user-space virtual threads (`VmFiber`, ~2–5 KB each, 512-step preemptive quantum, zero `async`/`await` coloring) onto an execution-scoped pool of `M = CPU cores (2..=16)` OS carrier threads inside a VM-scoped `TaskScope`. `chan.*`, `time.sleep_ms`, `task.join`/`task.join_all`, and scope-exit child draining park/unpark non-blockingly via an integrated timer wheel and wait queues (zero OS carrier blocking), while blocking external HAL syscalls (`db.*`, `net.*`, `fs.*`, `proc.*`, `ffi.*`) offload automatically to a bounded on-demand `BlockingPool`. `parallel { ... }` uses scoped OS threads (`std::thread::scope`) joined before exiting the block.
+- **Colorless M:N Virtual Threads (`std.task`), Event-Driven Netpoller & Scoped Parallel (`parallel`)**: `std.task` (`task.spawn`) multiplexes tens of thousands of lightweight user-space virtual threads (`VmFiber`, ~2–5 KB each, 512-step preemptive quantum, zero `async`/`await` coloring) onto an execution-scoped pool of `M = CPU cores (2..=16)` OS carrier threads inside a VM-scoped `TaskScope`. `chan.*`, `time.sleep_ms`, `rt.wait_period`, `task.join`/`task.join_all`, and scope-exit child draining park/unpark non-blockingly via an integrated timer wheel and wait queues; socket I/O (`net.accept`/`net.read`/`net.write`/`net.poll`/`net.udp_recv`/`net.ws_recv`/`net.http_read_request`) parks non-blockingly on a dedicated OS Netpoller (`epoll` on Linux, `kqueue` on macOS, `WSAPoll` on Windows — 0 carrier & 0 `BlockingPool` threads consumed while waiting); remaining blocking external HAL syscalls (`db.*`, `fs.*`, `proc.*`, `ffi.*`, DNS/HTTP client) offload automatically to a bounded on-demand `BlockingPool`. `parallel { ... }` uses scoped OS threads (`std::thread::scope`) joined before exiting the block.
 - **Zero Orphan Guarantee**: On normal exit, uncaught throw, or fatal trap of the parent VM, parent teardown (`TaskScope::drop` and non-blocking scope-exit reap) automatically signals cancellation to every active child task, wakes parked/sleeping virtual threads immediately, drains all children, and settles their steps before returning.
 - **Unified Resource Settlement & Separate Local Budget**:
   - Every completed child task settles its `cpu_steps` **exactly once** into the parent VM (whether via explicit `task.join`/`task.join_all`, retry after timeout, or automatic scope-exit teardown). Timeout returns `{ ok: false, error: "TASK_JOIN_TIMEOUT", timeout: true }` without settling or double-charging.
@@ -679,7 +682,7 @@ pub const CONCURRENCY_LIFECYCLE_SPEC_MD: &str = concat!(
 
 ## 4. Trap Propagation Across Tasks
 - Catchable errors inside a child task return `{ ok: false, error: "...", cancelled: false, timeout: false }` from `task.join(id)`; `TASK_CANCELLED` returns `{ ok: false, error: "...", cancelled: true, timeout: false }`.
-- **Canonical Fatal Security/Safety Traps** (`TAINT_VIOLATION`, `TAINT_LEAK`, `TAINT_CONTROL_FLOW`, `CONTRACT_VIOLATION`, `EFFECT_VIOLATION`, `BUDGET_EXCEEDED`, `PROC_EXIT`, `HARD_ENVELOPE_EXCEEDED`, `CONSTITUTION_ENVELOPE_BREACH`, `WATCHDOG_TIMEOUT`, `MEMORY_QUOTA_EXCEEDED`, `HANDLE_QUOTA_EXCEEDED`, `MONEY_FLOAT_FORBIDDEN` — shared via `FATAL_CHILD_TRAP_CODES`) **bubble up fatally** on both explicit `task.join` AND implicit scope-exit teardown and cannot be swallowed by `try/catch`.
+- **Canonical Fatal Security/Safety Traps** (`TAINT_VIOLATION`, `TAINT_LEAK`, `TAINT_CONTROL_FLOW`, `CONTRACT_VIOLATION`, `EFFECT_VIOLATION`, `BUDGET_EXCEEDED`, `PROC_EXIT`, `HARD_ENVELOPE_EXCEEDED`, `CONSTITUTION_ENVELOPE_BREACH`, `WATCHDOG_TIMEOUT`, `RT_DEADLINE_OVERRUN`, `MEMORY_QUOTA_EXCEEDED`, `HANDLE_QUOTA_EXCEEDED`, `MONEY_FLOAT_FORBIDDEN` — shared via `FATAL_CHILD_TRAP_CODES`) **bubble up fatally** on both explicit `task.join` AND implicit scope-exit teardown and cannot be swallowed by `try/catch`.
 
 ## 5. Channel, Atomic & Shared-State Semantics
 - **Isolation**: `ChanScope`, `SyncScope`, and `CellScope` are strictly VM-instance scoped (zero process-global leakage across concurrent requests in `infal serve`).
@@ -733,6 +736,7 @@ pub fn diagnostic_catalog_json() -> JsonValue {
         ("CONTRACT_VIOLATION", "runtime", false, "Satisfy function `requires(...)` preconditions and `ensures(...)` postconditions (uncatchable)."),
         ("CONSTITUTION_ENVELOPE_BREACH", "runtime", false, "Keep sensed telemetry within `policy envelope` limits; handle emergency shutdown inside `failsafe`."),
         ("WATCHDOG_TIMEOUT", "runtime", false, "Call `rt.watchdog_kick()` within the armed window and keep blocking I/O timeouts shorter than the watchdog."),
+    ("RT_DEADLINE_OVERRUN", "runtime", false, "Reduce per-cycle compute/I/O below the configured `rt.wait_period` deadline or handle safe stop inside `failsafe`."),
         ("POLICY_DENIED", "runtime", false, "Declare the required `policy allow_*` rule explicitly in the module."),
         ("HANDLE_QUOTA_EXCEEDED", "runtime", false, "Close handles via `defer *.close(id)` or raise `policy max_handles`."),
         ("MEMORY_QUOTA_EXCEEDED", "runtime", false, "Bound collection/buffer sizes or raise `policy max_memory_bytes`."),
@@ -1133,6 +1137,8 @@ pub const SYMBOL_ALIAS_TABLE: &[(&str, &str)] = &[
     // Real-time Control, Net, FS, Cache, Sync & Wasm
     ("当前微秒", "rt.now_us"),
     ("等待周期", "rt.wait_period"),
+    ("实时统计", "rt.stats"),
+    ("实时最大超期次数", "rt.max_overruns"),
     ("启动看门狗", "rt.watchdog_arm"),
     ("重置看门狗", "rt.watchdog_kick"),
     ("关闭看门狗", "rt.watchdog_disarm"),

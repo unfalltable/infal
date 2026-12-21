@@ -175,7 +175,7 @@ mod tests {
         let j_ns = describe_symbol_json("std.rt");
         assert_eq!(j_ns.get("ok").and_then(|v| v.as_bool()), Some(true));
         assert_eq!(j_ns.get("matchKind").and_then(|v| v.as_str()), Some("namespace"));
-        assert_eq!(j_ns.get("count").and_then(|v| v.as_i64()), Some(7));
+        assert_eq!(j_ns.get("count").and_then(|v| v.as_i64()), Some(9));
 
         let j_bad = describe_symbol_json("map.gett");
         assert_eq!(j_bad.get("ok").and_then(|v| v.as_bool()), Some(false));

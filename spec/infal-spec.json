@@ -73,11 +73,12 @@
       "HARD_ENVELOPE_EXCEEDED",
       "CONSTITUTION_ENVELOPE_BREACH",
       "WATCHDOG_TIMEOUT",
+      "RT_DEADLINE_OVERRUN",
       "MEMORY_QUOTA_EXCEEDED",
       "HANDLE_QUOTA_EXCEEDED",
       "MONEY_FLOAT_FORBIDDEN"
     ],
-    "specificationMarkdown": "# Infal Concurrency & Resource Lifecycle Specification (v0.59.0)\n\n## 1. Execution & Concurrency Model\n- **Colorless M:N Virtual Threads (`std.task`) & Scoped Parallel (`parallel`)**: `std.task` (`task.spawn`) multiplexes tens of thousands of lightweight user-space virtual threads (`VmFiber`, ~2–5 KB each, 512-step preemptive quantum, zero `async`/`await` coloring) onto an execution-scoped pool of `M = CPU cores (2..=16)` OS carrier threads inside a VM-scoped `TaskScope`. `chan.*`, `time.sleep_ms`, `task.join`/`task.join_all`, and scope-exit child draining park/unpark non-blockingly via an integrated timer wheel and wait queues (zero OS carrier blocking), while blocking external HAL syscalls (`db.*`, `net.*`, `fs.*`, `proc.*`, `ffi.*`) offload automatically to a bounded on-demand `BlockingPool`. `parallel { ... }` uses scoped OS threads (`std::thread::scope`) joined before exiting the block.\n- **Zero Orphan Guarantee**: On normal exit, uncaught throw, or fatal trap of the parent VM, parent teardown (`TaskScope::drop` and non-blocking scope-exit reap) automatically signals cancellation to every active child task, wakes parked/sleeping virtual threads immediately, drains all children, and settles their steps before returning.\n- **Unified Resource Settlement & Separate Local Budget**:\n  - Every completed child task settles its `cpu_steps` **exactly once** into the parent VM (whether via explicit `task.join`/`task.join_all`, retry after timeout, or automatic scope-exit teardown). Timeout returns `{ ok: false, error: \"TASK_JOIN_TIMEOUT\", timeout: true }` without settling or double-charging.\n  - Local in-process concurrency/runtime operations (`task.*`, `chan.*`, `sync.*`, `rt.*`) charge the dedicated `local_ops` budget (`policy max_local_ops`, default `100,000`), completely separate from the external I/O/network/DB `api_calls` budget (`policy max_api_calls`, default `100`).\n  - Spawned tasks share `max_memory_bytes` live heap tracker, per-pool `max_handles` handle caps (`std.chan`, `std.sync` [atomics+RwLocks], `std.task`, and OS handle pools; closing a handle immediately reclaims its slot), `Arc<CraneliftJitEngine>`, and monotonic `EffectGuard`.\n\n## 2. Cancellation Semantics (`task.cancel`)\n- Calling `task.cancel(id)` sets the child's atomic cancel flag AND wakes any parked/sleeping virtual thread immediately via its `FiberWakeHandle`.\n- Polling & wakeup points:\n  1. Every 32 bytecode ticks in the VM dispatch loop (`TASK_CANCELLED`) and immediately upon resume from park/sleep/channel wait.\n  2. Virtual-thread waits in `time.sleep_ms`, `chan.send`/`chan.recv`/`chan.select`, and `task.join`/`task.join_all` wake immediately on cancellation; offloaded blocking external HAL waits (`net.accept`/`net.read`/`net.poll`/`net.ws_recv`/`net.udp_recv`, `proc.stdout_*`/`proc.wait`) slice waits in **<= 25ms** increments and abort promptly on cancellation.\n- **Failsafe on Cancellation**: `TASK_CANCELLED` is fatal (uncatchable by `try/catch`). If the task registered a `failsafe { ... }` block, `failsafe` executes once (bounded to 2,000 steps / 500ms wall clock) before the task terminates in `Trapped` state.\n\n## 3. Resource Cleanup Order (`defer` vs `failsafe` vs VM `Drop`)\n| Termination Path | `defer` (LIFO) | `failsafe` (single-shot) | Unclosed Handles (`fs`/`net`/`pg`/`redis`/`proc`/`chan`/`sync`) |\n|---|---|---|---|\n| Normal `return` / block exit | **Runs (LIFO)**; return value snapshot captured *before* `defer` runs | Does not run | Auto-closed & reaped on VM `Drop` |\n| Catchable `throw` / `CAP_CALL_FAILED` / `KEY_NOT_FOUND` | **Runs (LIFO)** during stack unwind to enclosing `catch` (or top-level) | Runs only if uncaught | Auto-closed on VM `Drop` |\n| Fatal Trap (`CONTRACT_VIOLATION`, `TAINT_VIOLATION`, `CONSTITUTION_ENVELOPE_BREACH`, `WATCHDOG_TIMEOUT`, `BUDGET_EXCEEDED`, `MEMORY_QUOTA_EXCEEDED`, `HANDLE_QUOTA_EXCEEDED`, `EFFECT_VIOLATION`, `TASK_CANCELLED`) | **Does NOT run before `failsafe`** so open emergency handles (e.g. UDP E-stop socket) remain usable inside `failsafe` | **Runs once** (max 2,000 steps, 500ms wall-clock bound); cannot swallow the fatal trap | Auto-closed & child processes force-killed/reaped on VM `Drop` |\n\n## 4. Trap Propagation Across Tasks\n- Catchable errors inside a child task return `{ ok: false, error: \"...\", cancelled: false, timeout: false }` from `task.join(id)`; `TASK_CANCELLED` returns `{ ok: false, error: \"...\", cancelled: true, timeout: false }`.\n- **Canonical Fatal Security/Safety Traps** (`TAINT_VIOLATION`, `TAINT_LEAK`, `TAINT_CONTROL_FLOW`, `CONTRACT_VIOLATION`, `EFFECT_VIOLATION`, `BUDGET_EXCEEDED`, `PROC_EXIT`, `HARD_ENVELOPE_EXCEEDED`, `CONSTITUTION_ENVELOPE_BREACH`, `WATCHDOG_TIMEOUT`, `MEMORY_QUOTA_EXCEEDED`, `HANDLE_QUOTA_EXCEEDED`, `MONEY_FLOAT_FORBIDDEN` — shared via `FATAL_CHILD_TRAP_CODES`) **bubble up fatally** on both explicit `task.join` AND implicit scope-exit teardown and cannot be swallowed by `try/catch`.\n\n## 5. Channel, Atomic & Shared-State Semantics\n- **Isolation**: `ChanScope`, `SyncScope`, and `CellScope` are strictly VM-instance scoped (zero process-global leakage across concurrent requests in `infal serve`).\n- **Taint Fidelity**: `chan.send`/`chan.recv`/`chan.select`, `sync.rwlock_*`, `sync.atomic_*`, and mutable closure cells preserve `TAINT_UNTRUSTED`, `TAINT_PII`, `TAINT_SECRET`, and per-field taints across threads.\n- **Deterministic Priority**: `chan.select(handles, timeout_ms)` wakes with zero CPU spin and polls ready channels in deterministic index order `0..N`.\n\n## 6. Offline Deterministic Replay Boundary\n- **Bit-Identical Offline Replay**: Coordinator external HAL calls, `rt.now_us`, `rt.wait_period` (zero sleep in replay), `WATCHDOG_TIMEOUT`, `policy envelope`, `watch`, and `failsafe` replay offline with bit-identical `state_hash`.\n- **Multi-Threaded Concurrency Boundary**: `std.task` virtual threads (multiplexed across `M` OS carrier threads) and `parallel` worker threads execute concurrently across live OS threads (scheduling order across independent workers is non-deterministic). Deterministic final state and `state_hash` are guaranteed when workers communicate through associative/order-independent reductions (or sorted coordinator collection) and sample external I/O/clocks on the coordinator; arbitrary unsynchronized inter-thread print ordering is NOT bit-deterministically replayed.\n"
+    "specificationMarkdown": "# Infal Concurrency & Resource Lifecycle Specification (v0.59.0)\n\n## 1. Execution & Concurrency Model\n- **Colorless M:N Virtual Threads (`std.task`), Event-Driven Netpoller & Scoped Parallel (`parallel`)**: `std.task` (`task.spawn`) multiplexes tens of thousands of lightweight user-space virtual threads (`VmFiber`, ~2–5 KB each, 512-step preemptive quantum, zero `async`/`await` coloring) onto an execution-scoped pool of `M = CPU cores (2..=16)` OS carrier threads inside a VM-scoped `TaskScope`. `chan.*`, `time.sleep_ms`, `rt.wait_period`, `task.join`/`task.join_all`, and scope-exit child draining park/unpark non-blockingly via an integrated timer wheel and wait queues; socket I/O (`net.accept`/`net.read`/`net.write`/`net.poll`/`net.udp_recv`/`net.ws_recv`/`net.http_read_request`) parks non-blockingly on a dedicated OS Netpoller (`epoll` on Linux, `kqueue` on macOS, `WSAPoll` on Windows — 0 carrier & 0 `BlockingPool` threads consumed while waiting); remaining blocking external HAL syscalls (`db.*`, `fs.*`, `proc.*`, `ffi.*`, DNS/HTTP client) offload automatically to a bounded on-demand `BlockingPool`. `parallel { ... }` uses scoped OS threads (`std::thread::scope`) joined before exiting the block.\n- **Zero Orphan Guarantee**: On normal exit, uncaught throw, or fatal trap of the parent VM, parent teardown (`TaskScope::drop` and non-blocking scope-exit reap) automatically signals cancellation to every active child task, wakes parked/sleeping virtual threads immediately, drains all children, and settles their steps before returning.\n- **Unified Resource Settlement & Separate Local Budget**:\n  - Every completed child task settles its `cpu_steps` **exactly once** into the parent VM (whether via explicit `task.join`/`task.join_all`, retry after timeout, or automatic scope-exit teardown). Timeout returns `{ ok: false, error: \"TASK_JOIN_TIMEOUT\", timeout: true }` without settling or double-charging.\n  - Local in-process concurrency/runtime operations (`task.*`, `chan.*`, `sync.*`, `rt.*`) charge the dedicated `local_ops` budget (`policy max_local_ops`, default `100,000`), completely separate from the external I/O/network/DB `api_calls` budget (`policy max_api_calls`, default `100`).\n  - Spawned tasks share `max_memory_bytes` live heap tracker, per-pool `max_handles` handle caps (`std.chan`, `std.sync` [atomics+RwLocks], `std.task`, and OS handle pools; closing a handle immediately reclaims its slot), `Arc<CraneliftJitEngine>`, and monotonic `EffectGuard`.\n\n## 2. Cancellation Semantics (`task.cancel`)\n- Calling `task.cancel(id)` sets the child's atomic cancel flag AND wakes any parked/sleeping virtual thread immediately via its `FiberWakeHandle`.\n- Polling & wakeup points:\n  1. Every 32 bytecode ticks in the VM dispatch loop (`TASK_CANCELLED`) and immediately upon resume from park/sleep/channel wait.\n  2. Virtual-thread waits in `time.sleep_ms`, `chan.send`/`chan.recv`/`chan.select`, and `task.join`/`task.join_all` wake immediately on cancellation; offloaded blocking external HAL waits (`net.accept`/`net.read`/`net.poll`/`net.ws_recv`/`net.udp_recv`, `proc.stdout_*`/`proc.wait`) slice waits in **<= 25ms** increments and abort promptly on cancellation.\n- **Failsafe on Cancellation**: `TASK_CANCELLED` is fatal (uncatchable by `try/catch`). If the task registered a `failsafe { ... }` block, `failsafe` executes once (bounded to 2,000 steps / 500ms wall clock) before the task terminates in `Trapped` state.\n\n## 3. Resource Cleanup Order (`defer` vs `failsafe` vs VM `Drop`)\n| Termination Path | `defer` (LIFO) | `failsafe` (single-shot) | Unclosed Handles (`fs`/`net`/`pg`/`redis`/`proc`/`chan`/`sync`) |\n|---|---|---|---|\n| Normal `return` / block exit | **Runs (LIFO)**; return value snapshot captured *before* `defer` runs | Does not run | Auto-closed & reaped on VM `Drop` |\n| Catchable `throw` / `CAP_CALL_FAILED` / `KEY_NOT_FOUND` | **Runs (LIFO)** during stack unwind to enclosing `catch` (or top-level) | Runs only if uncaught | Auto-closed on VM `Drop` |\n| Fatal Trap (`CONTRACT_VIOLATION`, `TAINT_VIOLATION`, `CONSTITUTION_ENVELOPE_BREACH`, `WATCHDOG_TIMEOUT`, `BUDGET_EXCEEDED`, `MEMORY_QUOTA_EXCEEDED`, `HANDLE_QUOTA_EXCEEDED`, `EFFECT_VIOLATION`, `TASK_CANCELLED`) | **Does NOT run before `failsafe`** so open emergency handles (e.g. UDP E-stop socket) remain usable inside `failsafe` | **Runs once** (max 2,000 steps, 500ms wall-clock bound); cannot swallow the fatal trap | Auto-closed & child processes force-killed/reaped on VM `Drop` |\n\n## 4. Trap Propagation Across Tasks\n- Catchable errors inside a child task return `{ ok: false, error: \"...\", cancelled: false, timeout: false }` from `task.join(id)`; `TASK_CANCELLED` returns `{ ok: false, error: \"...\", cancelled: true, timeout: false }`.\n- **Canonical Fatal Security/Safety Traps** (`TAINT_VIOLATION`, `TAINT_LEAK`, `TAINT_CONTROL_FLOW`, `CONTRACT_VIOLATION`, `EFFECT_VIOLATION`, `BUDGET_EXCEEDED`, `PROC_EXIT`, `HARD_ENVELOPE_EXCEEDED`, `CONSTITUTION_ENVELOPE_BREACH`, `WATCHDOG_TIMEOUT`, `RT_DEADLINE_OVERRUN`, `MEMORY_QUOTA_EXCEEDED`, `HANDLE_QUOTA_EXCEEDED`, `MONEY_FLOAT_FORBIDDEN` — shared via `FATAL_CHILD_TRAP_CODES`) **bubble up fatally** on both explicit `task.join` AND implicit scope-exit teardown and cannot be swallowed by `try/catch`.\n\n## 5. Channel, Atomic & Shared-State Semantics\n- **Isolation**: `ChanScope`, `SyncScope`, and `CellScope` are strictly VM-instance scoped (zero process-global leakage across concurrent requests in `infal serve`).\n- **Taint Fidelity**: `chan.send`/`chan.recv`/`chan.select`, `sync.rwlock_*`, `sync.atomic_*`, and mutable closure cells preserve `TAINT_UNTRUSTED`, `TAINT_PII`, `TAINT_SECRET`, and per-field taints across threads.\n- **Deterministic Priority**: `chan.select(handles, timeout_ms)` wakes with zero CPU spin and polls ready channels in deterministic index order `0..N`.\n\n## 6. Offline Deterministic Replay Boundary\n- **Bit-Identical Offline Replay**: Coordinator external HAL calls, `rt.now_us`, `rt.wait_period` (zero sleep in replay), `WATCHDOG_TIMEOUT`, `policy envelope`, `watch`, and `failsafe` replay offline with bit-identical `state_hash`.\n- **Multi-Threaded Concurrency Boundary**: `std.task` virtual threads (multiplexed across `M` OS carrier threads) and `parallel` worker threads execute concurrently across live OS threads (scheduling order across independent workers is non-deterministic). Deterministic final state and `state_hash` are guaranteed when workers communicate through associative/order-independent reductions (or sorted coordinator collection) and sample external I/O/clocks on the coordinator; arbitrary unsynchronized inter-thread print ordering is NOT bit-deterministically replayed.\n"
   },
   "namespaces": [
     {
@@ -210,10 +211,10 @@
     },
     {
       "namespace": "std.rt",
-      "symbolCount": 7
+      "symbolCount": 9
     }
   ],
-  "symbolCount": 356,
+  "symbolCount": 358,
   "stdlib": [
     {
       "symbol": "str.len",
@@ -5609,8 +5610,40 @@
       "requiredPolicy": "none",
       "resultTaint": "CLEAN",
       "replayMode": "virtual_clock",
+      "traps": [
+        "RT_DEADLINE_OVERRUN"
+      ],
+      "summary": "Fixed-period pacing -> {now_us, jitter_us, overrun}; non-blocking coarse sleep + precision spin in virtual threads; zero sleep in offline replay."
+    },
+    {
+      "symbol": "rt.stats",
+      "namespace": "std.rt",
+      "kind": "capability",
+      "signature": "rt.stats() -> Map<str, any>",
+      "params": "()",
+      "returns": "Map<str, any>",
+      "effect": "readonly",
+      "requiredPolicy": "none",
+      "resultTaint": "CLEAN",
+      "replayMode": "virtual_clock",
       "traps": [],
-      "summary": "Fixed-period pacing -> {now_us, jitter_us, overrun}; zero wall-clock sleep in offline replay."
+      "summary": "Returns real-time loop jitter & overrun telemetry {periods, overruns, consecutive_overruns, max_consecutive_overruns, max_jitter_us, avg_jitter_us}."
+    },
+    {
+      "symbol": "rt.max_overruns",
+      "namespace": "std.rt",
+      "kind": "capability",
+      "signature": "rt.max_overruns(limit: i64) -> bool",
+      "params": "(limit: i64)",
+      "returns": "bool",
+      "effect": "write",
+      "requiredPolicy": "none",
+      "resultTaint": "CLEAN",
+      "replayMode": "virtual_clock",
+      "traps": [
+        "RT_DEADLINE_OVERRUN"
+      ],
+      "summary": "Arms fatal consecutive deadline-overrun guard (limit >= 1 trips uncatchable RT_DEADLINE_OVERRUN + failsafe; 0 disarms)."
     },
     {
       "symbol": "rt.watchdog_arm",
@@ -5837,6 +5870,12 @@
       "phase": "runtime",
       "catchable": false,
       "repairRule": "Call `rt.watchdog_kick()` within the armed window and keep blocking I/O timeouts shorter than the watchdog."
+    },
+    {
+      "code": "RT_DEADLINE_OVERRUN",
+      "phase": "runtime",
+      "catchable": false,
+      "repairRule": "Reduce per-cycle compute/I/O below the configured `rt.wait_period` deadline or handle safe stop inside `failsafe`."
     },
     {
       "code": "POLICY_DENIED",
