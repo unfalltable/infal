@@ -339,6 +339,8 @@ def main() -> int:
                                 record_err(f"PII leak in receipt: {res}")
                             elif expect_dedup and not res.get("deduplicated"):
                                 record_err(f"expected deduplicated=true for {ik}: {res}")
+                            elif not expect_dedup and res.get("deduplicated"):
+                                record_err(f"unexpected deduplicated=true for fresh {ik} (sandbox collision?): {res}")
                             else:
                                 if not expect_dedup:
                                     created_orders.append((ik, oid))
