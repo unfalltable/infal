@@ -1,5 +1,5 @@
 ﻿#!/usr/bin/env python3
-"""Run all 11 Infal public showcase demos end-to-end in isolated temp directories.
+"""Run all 12 Infal public showcase demos end-to-end in isolated temp directories.
 
 Usage:
     python scripts/run-demos.py --infal /path/to/infal
@@ -627,7 +627,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 11: Flagship #1 — OPC Order Billing, Idempotent Refund & Cyber-Physical Safety Control Hub
     # ------------------------------------------------------------------
-    print("=== [Demo 11/11] Flagship #1 Multi-Module Production Service (11-opc-order-and-control-hub) ===")
+    print("=== [Demo 11/12] Flagship #1 Multi-Module Production Service (11-opc-order-and-control-hub) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(repo_root / "packages", w / "packages")
@@ -650,7 +650,38 @@ def main() -> int:
             "(SQLite WAL + fenced idempotency + PII masking + device E-stop gate + 24 M:N virtual threads)!\n"
         )
 
-    print("ALL 11/11 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
+    # ------------------------------------------------------------------
+    # Demo 12: Flagship #2 — 50 Hz Live UDP Closed-Loop Robotics Physics Simulator
+    # ------------------------------------------------------------------
+    print("=== [Demo 12/12] Flagship #2 50 Hz Closed-Loop Robotics Simulator (12-robotics-closed-loop-sim) ===")
+    with tempfile.TemporaryDirectory() as td:
+        w = Path(td)
+        shutil.copytree(repo_root / "packages", w / "packages")
+        shutil.copytree(
+            examples_dir / "12-robotics-closed-loop-sim",
+            w / "examples" / "12-robotics-closed-loop-sim",
+        )
+        d12 = w / "examples" / "12-robotics-closed-loop-sim"
+
+        chk12 = run_cmd([str(exe), "check", "controller.infal", "--no-ai", "--json"], d12)
+        c12j = parse_json_stdout(chk12, "demo12 check")
+        assert chk12.returncode == 0 and c12j.get("proved") is True, c12j
+
+        t12 = run_cmd([str(exe), "test", "controller.infal", "--no-ai", "--json"], d12)
+        t12j = parse_json_stdout(t12, "demo12 test")
+        assert t12.returncode == 0 and t12j.get("allPassed") is True, t12j
+
+        sim12 = run_cmd([sys.executable, "sim_plant.py", "--infal", str(exe), "--verify"], d12)
+        assert sim12.returncode == 0 and "[PASS]" in sim12.stdout, (
+            f"demo12 live 50Hz simulator failed rc={sim12.returncode}\nSTDOUT:\n{sim12.stdout}\nSTDERR:\n{sim12.stderr}"
+        )
+
+        print(
+            f"  1) `examples/12-robotics-closed-loop-sim/controller.infal` PROVED + {t12j['passed']}/{t12j['total']} tests PASSED\n"
+            "  2) Live 50 Hz UDP rigid-body/thermal simulator PASSED (step tracking + 95°C thermal runaway E-stop + heartbeat freeze E-stop + 0 CRC-32 errors)!\n"
+        )
+
+    print("ALL 12/12 INFAL PUBLIC SHOWCASE DEMOS PASSED!")
     return 0
 
 
