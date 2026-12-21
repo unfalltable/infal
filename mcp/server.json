@@ -3,7 +3,7 @@
   "name": "io.github.unfalltable/infal",
   "title": "Infal — AI-Native Natural-Language Language & Verifiable Runtime",
   "description": "27-tool MCP server for Infal — an AI-native full-sentence natural-language programming language & verifiable pure-Rust production runtime.",
-  "version": "0.59.0",
+  "version": "0.60.0",
   "repository": {
     "url": "https://github.com/unfalltable/infal",
     "source": "github"
@@ -13,7 +13,7 @@
     {
       "registryType": "npm",
       "identifier": "infal-mcp",
-      "version": "0.59.0",
+      "version": "0.60.0",
       "transport": {
         "type": "stdio"
       }

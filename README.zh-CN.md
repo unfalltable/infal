@@ -47,12 +47,12 @@
 
 ---
 
-## `main` 最新进展（下版 `v0.60.0`）：全句式自然语言、M:N 虚拟线程、事件驱动 Netpoller 与机器人实时控制深化
+## `v0.60.0` 核心发布：全句式自然语言、M:N 虚拟线程、事件驱动 Netpoller、机器人实时控制与生产运维加固
 
 - **零 `#` 全句式受控自然语言、6 大官方套件与一号标杆应用**：首行声明 `程序：...` / `套件：...` / `program: ...` 即可使用零 `#`、零英文点号标准库动词的全句式自然语言，100% 纯 Rust 确定性解析、零内置大模型，自由散文仍 Fail-Closed 拦截——全部 **6 大官方套件**（`web_kit`、`data_kit`、`agent_kit`、`auth_kit`、`ledger_kit`、`control_kit`）、**Demo 10（`examples/10-full-sentence-cnl/`）** 与可真实部署的 **一号标杆应用 Demo 11（[`examples/11-opc-order-and-control-hub/`](examples/11-opc-order-and-control-hub/README.md)，`PROVED`、`27/27` 全通）** 均已实测通过（含 SQLite WAL、栅栏幂等防重、PII 脱敏、设备遥测安全急停门禁、Web 控制台、Ed25519 保险箱脚本、Docker/Prometheus/systemd 模板与跨平台泄漏检测浸泡工具 [`scripts/soak_test.py`](scripts/soak_test.py)）。
 - **生产运维必备件与四端 CI 门禁补齐（`infal-serve` + `infal-std`）**：
   - **优雅停机与就绪探针**：`SIGTERM`/`SIGINT` 立即唤醒关闭空闲 Keep-Alive 连接并排空在途请求（支持 `--drain-timeout`、`--host`、`--workers`、`--web`），新增 Kubernetes 标准 `GET /readyz` / `/_infal/ready`（排空期返回 `503`）、Prometheus 指标 `infal_http_in_flight_requests` / `infal_http_draining` / `infal_process_uptime_seconds` 与结构化 JSON 访问日志（`--access-log`）。
-  - **PG / MySQL / Redis 连接池加固**：健康探测（`SELECT 1`/`COM_PING`/`PING`）全部移出全局互斥锁（消除慢连接/半开连接阻塞全局池），新增 60s 空闲 TTL、600s 最大生命周期、全局 64 闲置连接上限与死连接自动驱逐重连；四端 CI 纳入 M:N 虚拟线程、`epoll`/`kqueue`/`WSAPoll` 500 并发 Netpoller、机器人超时急停与 20s 浸泡泄漏门禁，并预埋环境变量触发的 Windows Authenticode / macOS Developer ID / Ed25519 签名钩子。
+  - **PG / MySQL / Redis 连接池与 SQLite WAL 幂等账本加固**：健康探测（`SELECT 1`/`COM_PING`/`PING`）全部移出全局互斥锁（消除慢连接/半开连接阻塞全局池），新增 60s 空闲 TTL、600s 最大生命周期、全局 64 闲置连接上限与死连接自动驱逐重连；`std.tx` 幂等账本默认升级为 **O(1) 主键索引 SQLite WAL 后端**（Schema v3，实测 `2,000 键 / 4,000 次原子写入` 仅 `443 ms`、重放 `0 ms`，并保持历史 `.json` 账本及 `infal tx audit/migrate` 兼容）；四端 CI 纳入 M:N 虚拟线程、`epoll`/`kqueue`/`WSAPoll` 500 并发 Netpoller、SQLite WAL `std.tx`、机器人超时急停与 20s 浸泡泄漏门禁，并预埋环境变量触发的 Windows Authenticode / macOS Developer ID / Ed25519 签名钩子。
 - **无染色 M:N 虚拟线程（`VmFiber`）+ 跨平台事件驱动 Netpoller（`epoll` / `kqueue` / `WSAPoll`）**：
   - `task.spawn` 将轻量用户态虚拟线程（每纤程 ~2–5 KB、512 步抢占式时间片、零 `async`/`await` 函数染色）复用到 `M = CPU 核数 (2..=16)` 个 OS 载体线程，通道/休眠/`task.join`/嵌套任务回收全非阻塞挂起唤醒——实测 **10,000 并发虚拟线程 `143 ms`**、**2,000 并发 40ms 休眠 `82 ms`**、**300 嵌套通道/select 纤程 `8 ms`**。
   - 独立 OS Netpoller（Linux `epoll` / macOS `kqueue` 基于 `mio 1.0.3`，Windows 原生 `WSAPoll`）让 `net.accept` / `net.read` / `net.write` / `net.poll` / `net.udp_recv` / `net.ws_recv` / `net.http_read_request` 在等待期占用 **0 载体线程与 0 `BlockingPool` 线程**——实测 **1,001 个同时保持在线的长连接 TCP 纤程（500 服务端 + 500 客户端 + 1 监听）`1,718 ms` 零死锁全通**（突破 64 线程阻塞池 15.6×）；`infal serve` Keep-Alive 实测 **`25,190 req/s`**，高并发秒杀 SQLite+内核锁 **`354.4 ms` 零超卖**。
@@ -219,7 +219,7 @@ infal mcp                                      # 启动内置 27 工具 MCP Serv
 
 ## 诚实说明：定位边界、技术事实与当前局限
 
-| 维度 | 当前状态（`v0.59.0` — 公开预览版） |
+| 维度 | 当前状态（`v0.60.0` — 受控生产预览版） |
 |---|---|
 | **精准定位（是什么 / 不是什么）** | **是什么**：一门面向 AI 时代的**全句式受控自然语言编程语言（`.infal`，中/英/日/西四语）与可验证运行时**，以应用层项目开发（HTTP/WS 服务、商业与数据系统、AI Agent、自动化工具）为主并向下延伸至设备与机器人安全控制（`std.bytes`、`std.rt`、硬安全包络、`infal_embed`），内置 M:N 虚拟线程、OS Netpoller、形式化验证、污点防火墙、协同消歧、签名回滚保险箱与零代码交付台。<br>**不是什么**：不是无 OS 操作系统内核或硬实时 RTOS 底层中断语言，也不直接运行未受控的任意第三方 CPython/npm 动态包（外部生态通过 MCP、`infal caps wrap-py`/`wrap-node`、Wasm 与 `infal_embed` 桥接）。 |
 | **核心类型与运行时事实** | 纯 Rust 编译器、FastVM（含无染色 M:N 虚拟线程 + OS `epoll`/`kqueue`/`WSAPoll` Netpoller）与 Cranelift JIT；采用标准 **64 位有符号整数 `i64` / IEEE-754 `f64` / 128 位十进制 `std.decimal`**、常规惰性 `if`/`else` 分支求值、原生 Rust UTF-8 字符串（`str`）、确定性步数与内存配额，**零内置本地大模型**。*（注：Infal 为独立纯 Rust 工具链，与 HVM2/Bend 等交互组合子语言完全无关。）* |
@@ -228,7 +228,7 @@ infal mcp                                      # 启动内置 27 工具 MCP Serv
 | **验证、协同消歧与生产保险箱** | 中英双语 `#需求`/`#req` + **项目级需求宪法（`infal goal`）** + **V2.1 静态 L0/L1/L2 风险底线与协同消歧（`infal clarify`）** + **脱敏 `--record-traffic` + `infal shadow` 影子回放、Ed25519 签名自动回滚保险箱（`infal vault` / `infal serve --vault`）、零代码交付台（`infal studio`）与 MIT 开源 943 行最小 TCB 验证核（[`verifier/`](verifier/README.md)）**。 |
 | **并发、性能与实时控制实况** | **M:N 虚拟线程与 Netpoller（`main`）**：10,000 并发虚拟线程 **`143 ms`**、2,000 并发 40ms 休眠 **`82 ms`**、1,001 并发长连接 TCP 纤程 **`1,718 ms`**（0 载体/阻塞池占用）；`infal serve` Keep-Alive **`25,190 req/s`**；高并发秒杀 **`354.4 ms`（0 超卖）**；200 Hz 实时控制环 **`1 µs` 均抖动 / `38 µs` 最大抖动（0 超期）** + 致命 `RT_DEADLINE_OVERRUN` 急停。Cranelift JIT **4/4 计算负载全线快于 Python 3.14（`4.83×`–`13.0×`）**；Linux 5 分钟压测 `141,032` 次零错误。 |
 | **生态策略** | 原生 **本地 `stdio` + 远程 Streamable HTTP/SSE** MCP 桥 + 一键 **`infal caps wrap-py`/`wrap-node`** + 纯 Rust **`wasmi` WebAssembly 沙箱（`47.8 µs/次`）** + 反向嵌入 **`infal_embed`**（支持签名 PBC/Vault 12 不变量验签、热重载与 Cranelift JIT，附 C/Python/Node SDK）+ 池化 **PostgreSQL/MySQL/Redis** + **27 工具内置 MCP Server**（[`mcp/server.json`](mcp/server.json)）。 |
-| **生产可用阶段与当前明确局限** | • **当前阶段（受控生产预览版）**：已可用于受控场景灰度/小规模上线（如 `infal serve --vault` 承载高风险计费/风控/规则服务、OPC/个人在线服务参考 [`examples/11-opc-order-and-control-hub/`](examples/11-opc-order-and-control-hub/README.md)、硬件急停之上的机器人上层技能监督）；**尚未达到全领域通用 GA**（不适用于大型多人分布式系统或无硬件急停兜底的高危底层伺服环）。<br>• **最小内核开源 vs 编译器私有**：**943 行最小 TCB 验证核与 10,000 次 Fuzzer（[`verifier/`](verifier/README.md)）** 及全部基准、11 个演示、6 大套件、`scripts/soak_test.py` 与 SDK 均已 **MIT 开源**；核心编译器/VM/Studio 源码在预览期暂留私有仓库，尚未完成付费第三方安全审计、目标主机 7×24 多日连续浸泡，以及商业代码签名证书配置（CI 签名钩子已就绪，发版前请核对 `SHA256SUMS.txt`）。<br>• **技术边界**：阻塞式 DB/Redis/HTTP 客户端/FS/FFI 调用共享 64 线程 `BlockingPool`；`Map` 键当前仅支持 `文本`；`std.tx` 幂等账本当前以 JSON 文件落盘（适合 OPC 及中小流量，单日超 10 万键的高频场景后续需升级 SQLite 索引后端）；自动熔断回滚保护无状态代码版本切换，无法自动逆转已提交的外部写入/打款；纯 CPU 微内核仍慢于 Go/Rust AOT。 |
+| **生产可用阶段与当前明确局限** | • **当前阶段（受控生产预览版）**：已可用于受控场景灰度/小规模上线（如 `infal serve --vault` 承载高风险计费/风控/规则服务、OPC/个人在线服务参考 [`examples/11-opc-order-and-control-hub/`](examples/11-opc-order-and-control-hub/README.md)、硬件急停之上的机器人上层技能监督）；**尚未达到全领域通用 GA**（不适用于大型多人分布式系统或无硬件急停兜底的高危底层伺服环）。<br>• **最小内核开源 vs 编译器私有**：**943 行最小 TCB 验证核与 10,000 次 Fuzzer（[`verifier/`](verifier/README.md)）** 及全部基准、11 个演示、6 大套件、`scripts/soak_test.py` 与 SDK 均已 **MIT 开源**；核心编译器/VM/Studio 源码在预览期暂留私有仓库，尚未完成付费第三方安全审计、目标主机 7×24 多日连续浸泡，以及商业代码签名证书配置（CI 签名钩子已就绪，发版前请核对 `SHA256SUMS.txt`）。<br>• **技术边界**：阻塞式 DB/Redis/HTTP 客户端/FS/FFI 调用共享 64 线程 `BlockingPool`；`Map` 键当前仅支持 `文本`；`std.tx` 幂等账本已默认升级为 O(1) SQLite WAL 索引后端（历史 `.json` 账本仍保持 Fail-Closed 兼容）；自动熔断回滚保护无状态代码版本切换，无法自动逆转已提交的外部写入/打款；纯 CPU 微内核仍慢于 Go/Rust AOT。 |
 
 ---
 

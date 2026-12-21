@@ -2,7 +2,7 @@
   "name": "infal-vscode",
   "displayName": "Infal (AI-Native Controlled Natural-Language Language & Runtime)",
   "description": "Syntax highlighting (EN/ZH/JA/ES Full-Sentence Controlled Natural Language) and zero-dependency LSP client for Infal (.infal, .infal.md).",
-  "version": "0.59.0",
+  "version": "0.60.0",
   "publisher": "infal",
   "license": "MIT",
   "engines": {

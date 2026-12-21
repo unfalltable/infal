@@ -1,6 +1,6 @@
 [package]
 name = "infal-ir"
-version = "0.59.0"
+version = "0.60.0"
 edition = "2021"
 license = "MIT"
 description = "Infal Minimal Auditable TCB Verifier — compiler-independent Proof-Carrying Bytecode (.ibc.json), SHA-256, strict Ed25519 signature, and 12-invariant PolicyCap admission verifier."

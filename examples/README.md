@@ -1,4 +1,4 @@
-# Infal 30-Second Runnable Showcase Demos (`v0.59.0` / `main`)
+# Infal 30-Second Runnable Showcase Demos (`v0.60.0`)
 
 Run all **11** live language, verification & production runtime demos in isolated temporary directories (without modifying this repository):
 
@@ -8,8 +8,8 @@ python scripts/run-demos.py --infal /path/to/infal
 
 | Demo | What It Proves Live |
 |---|---|
-| [`11-opc-order-and-control-hub`](11-opc-order-and-control-hub/) | **Flagship #1 Deployable Multi-Module Service (`main` / upcoming `v0.60.0`)**: Full-Sentence CNL production hub combining commercial exact-cent billing, SQLite WAL + `std.tx` fenced idempotent orders/refunds, PII masking, cyber-physical device telemetry safety gate (heartbeat/envelope/PID/CRC-32/E-stop), M:N virtual-thread batch reconciliation, Web UI, Ed25519 Vault deploy scripts, Docker/Prometheus/systemd templates, and cross-platform `scripts/soak_test.py` (`PROVED`, `27/27` tests). |
-| [`10-full-sentence-cnl`](10-full-sentence-cnl/) | **Primary Language Showcase (`main` / upcoming `v0.60.0`)**: Runs **zero-`#`, zero-dotted-API Full-Sentence Controlled Natural Language** (`demo.infal`) together with all **6 unified official kits** (`web_kit`, `data_kit`, `agent_kit`, `auth_kit`, `ledger_kit`, `control_kit`) 100% deterministically in pure Rust with zero bundled LLM while rejecting unmarked free prose fail-closed. |
+| [`11-opc-order-and-control-hub`](11-opc-order-and-control-hub/) | **Flagship #1 Deployable Multi-Module Service (`v0.60.0`)**: Full-Sentence CNL production hub combining commercial exact-cent billing, SQLite WAL + SQLite-indexed `std.tx` fenced idempotent orders/refunds, PII masking, cyber-physical device telemetry safety gate (heartbeat/envelope/PID/CRC-32/E-stop), M:N virtual-thread batch reconciliation, Web UI, Ed25519 Vault deploy scripts, Docker/Prometheus/systemd templates, and cross-platform `scripts/soak_test.py` (`PROVED`, `27/27` tests). |
+| [`10-full-sentence-cnl`](10-full-sentence-cnl/) | **Primary Language Showcase (`v0.60.0`)**: Runs **zero-`#`, zero-dotted-API Full-Sentence Controlled Natural Language** (`demo.infal`) together with all **6 unified official kits** (`web_kit`, `data_kit`, `agent_kit`, `auth_kit`, `ledger_kit`, `control_kit`) 100% deterministically in pure Rust with zero bundled LLM while rejecting unmarked free prose fail-closed. |
 | [`01-nl-requirement-guard`](01-nl-requirement-guard/) | One-line `#req` / `#需求` declarations (runnable English `main_en.infal` and Chinese `main.infal`) automatically verify a 3-parameter cross-module formula AND cross-module DB/HTTP call count, order, and prohibition rules — catching BOTH a formula bug AND an unintended duplicate HTTP call in a single check even with `--no-ai`. |
 | [`02-anti-weak-test`](02-anti-weak-test/) | Buggy billing logic (`* 3` instead of `* 2`) passes weak unit tests `100%`, yet `infal progress` & `infal review` (powered by parallel AST mutation testing) catch escaping mutants and block delivery (`BLOCKED`, `80%`, `WEAK`). |
 | [`03-deep-patch-guard`](03-deep-patch-guard/) | Semantic AST patch on a shared library passes shallow `mobile/app.infal`, yet `infal verify-patch --apply` auto-discovers 5-level deep `web/src/views/time/form/app.infal`, rejects the patch, and leaves disk untouched. |
