@@ -1,6 +1,7 @@
 // Flagship #2: 50 Hz Real-Time Closed-Loop Robotics Joint Controller (Full-Sentence CNL)
 // 机器人关节 50 Hz 实时闭环安全控制器：低通滤波 + 抗饱和定点 PID + 斜率限幅 + 物理安全包络 + 心跳监控 + IEEE CRC-32 二进制帧 + 故障兜底急停
 程序：机器人关节五十赫兹实时闭环控制器
+底线：禁止整数溢出
 底线：允许监听 "127.0.0.1:*"
 底线：允许域名 "127.0.0.1"
 底线：最大步数 8000000

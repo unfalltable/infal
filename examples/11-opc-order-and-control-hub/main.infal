@@ -1,6 +1,7 @@
 // Flagship #1 Production Service: OPC Order Billing, Idempotent Refund & Cyber-Physical Safety Control Hub
 // 一号标杆应用（全句式受控自然语言）：SQLite WAL 持久化 + 栅栏幂等账本防重 + PII 自动脱敏 + 实时设备安全门禁 + M:N 虚拟线程并发对账
 程序：OPC订单计费与设备安全门禁中枢
+底线：禁止整数溢出
 底线：最大步数 800000
 底线：最大内存 67108864
 底线：允许表 orders
