@@ -1,15 +1,21 @@
 # Infal Public Roadmap
 
-Infal is currently in **Public Preview (`v0.59.0`)**. It is a brand-new, **AI-native Controlled Natural-Language programming language (`.infal`, EN/ZH/JA/ES)** focused primarily on application-layer software while extending into safe device & robotics control — closing the trust gap between "AI wrote the code" and "safe to ship directly to production", while retaining a Python 3 strict subset (`.py`) as a secondary compatibility entry.
+Infal is currently in **Controlled Production Preview (`v0.59.0` / `main`)**. It is an **AI-native Full-Sentence Controlled Natural-Language programming language (`.infal`, ZH/EN/JA/ES) & verifiable production runtime** focused primarily on application-layer software while extending into safe device & robotics control — closing the trust gap between "AI wrote the code" and "safe to ship directly to production" *(with an optional legacy Python 3 strict-subset `.py` migration bridge for existing teams)*.
 
 ---
 
-## Shipped Milestones (`v0.43.0` – `v0.59.0`)
+## Shipped on `main` (Upcoming `v0.60.0`)
 
-- **`v0.59.0` — Python 3 Strict Subset (`.py -> SafeIR`), Dual-Frontend Capsule & Full Safety Gate Parity**:
-  - **Zero-Dependency Pure-Rust Python 3 Strict Subset Frontend**: Compiles standard type-annotated `.py` (`@dataclass` incl. cross-module constructors, `Enum`, `Protocol`, `policy(...)`, `@public`/`@pure`/`@critical`/`@effects`/`@requires`/`@ensures`, `Sensitive[str]`, `T | None`, chained comparisons, negative indexing/slicing, list/dict/set comprehensions, `enumerate`/`zip`/`reversed`/`sorted(..., reverse=True)`/`any`/`all`/`set`/`dict.items()`/`values()`, f-strings, `match/case`, `try/except`, `with defer():`, `def test_*`, `@property`) directly into canonical `SafeIR` & `.ibc` bytecode, cross-importable with `.infal`.
+- **Full-Sentence `#`-Free Controlled Natural Language & 6 Unified Official Kits**: Opt-in module headers (`程序：...` / `套件：...` / `program: ...`), fluent natural-language clauses, ~65 single-source-of-truth Chinese stdlib/capability verbs, 100% deterministic pure-Rust parsing with zero bundled LLM, fail-closed unmarked-prose rejection, and all 6 official kits (`web_kit`, `data_kit`, `agent_kit`, `auth_kit`, `ledger_kit`, `control_kit`) + Demo 10 (`10/10` passing).
+- **Colorless M:N Virtual Threads (`VmFiber`) & Event-Driven OS Netpoller (`epoll` / `kqueue` / `WSAPoll`)**: Execution-scoped M:N fiber scheduler (`10,000` virtual threads in `143 ms`, `2,000` concurrent sleeps in `82 ms`, `300` nested channel/select fibers in `8 ms`) + dedicated OS Netpoller (`1,001` simultaneous live TCP socket fibers in `1,718 ms`, 0 carrier & 0 `BlockingPool` pinning) + `infal serve` Keep-Alive `25,190 req/s` + OS file-lock/SQLite write-gate flash-sale (`354.4 ms`, `0` oversells).
+- **Deepened Robotics Real-Time Control**: Virtual-thread non-blocking coarse sleep + precision microsecond spin in `rt.wait_period` (`200 Hz` loop at `1 µs` avg / `38 µs` max jitter, `0` overruns), `rt.stats()` telemetry, fatal uncatchable `rt.max_overruns(n)` (`RT_DEADLINE_OVERRUN`) triggering `failsafe` E-stop, and formally verified `一阶低通滤波` / `安全急停衰减` / `校验心跳新鲜度` primitives in `control_kit`.
+
+## Earlier Shipped Milestones (`v0.43.0` – `v0.59.0`)
+
+- **`v0.59.0` — Optional Legacy Python 3 Strict-Subset Migration Bridge (`.py -> SafeIR`)**:
+  - **Zero-Dependency Pure-Rust Migration Bridge**: Compiles standard type-annotated `.py` (`@dataclass`, `Enum`, `Protocol`, `policy(...)`, `@requires`/`@ensures`, `Sensitive[str]`, comprehensions, `match/case`, `try/except`, `with defer():`, `def test_*`, `@property`) directly into canonical `SafeIR` & `.ibc` bytecode, cross-importable with `.infal`.
   - **Fail-Closed Rejection (`PY_SUBSET_REJECTED`)**: Statically rejects dynamic/unsafe Python (`eval`/`exec`/`getattr`/`open`/`import os`/`requests`/`subprocess`/`socket`/`sqlite3`/`ctypes`/`pickle`/`global`/`yield`/`async`/`*args`/`**kwargs`/`sorted(..., key=...)`).
-  - **Full Pipeline & Ergonomics Parity**: `infal primer --lang py`, `infal new/init --lang py [--template skill|api]`, indentation-safe `infal fmt` (CRLF-tolerant `--check`), Python `def test_regression_*` / `def test_failure_*` auto-scaffolds, native Cranelift JIT (`Float64Slice`/`Float64MultiSlice`/`Int64MultiSlice`), and Demo 9 (`examples/09-python-strict-subset/`, `run-demos.py` 9/9 PASS).
+  - **Migration Ergonomics**: `infal primer --lang py`, `infal new/init --lang py`, indentation-safe `infal fmt`, native Cranelift JIT, and Demo 9 (`examples/09-python-strict-subset/`).
 
 - **`v0.58.0` — Production Safety Vault, PII-Safe Traffic Recording, Zero-Code Studio & Open-Source Minimal TCB (`verifier/`)**:
   - **`infal shadow` + `infal serve --record-traffic`**: Captures real production `/api/*` requests as bounded JSONL shadow fixtures while strictly skipping any sensitive-param, PII/SECRET-tainted, or secret-pattern request — then replays them simultaneously through active signed bytecode (`baseline`) and AI's new candidate (`candidate`) to emit `SHADOW_SAFE_TO_PROMOTE` vs `SHADOW_DIFF_BLOCKED` and auto-export `#测试` regressions.
@@ -33,12 +39,9 @@ Infal is currently in **Public Preview (`v0.59.0`)**. It is a brand-new, **AI-na
 
 ---
 
-## Next Milestones (`v0.60+`)
+## Next Milestones (`v0.60+` — Path to Production GA)
 
-- **Full-Sentence `#`-Free Controlled Natural Language (`main`, releasing in `v0.60.0`)**: Opt-in module headers (`程序：...` / `套件：...` / `模块：...`), fluent natural-language clauses (`定义方法 ... 接收(...)`, `设 ... 为 ...`, `把 ... 改为/增加/减少 ...`, `向 ... 追加 ...`, `如果 ... 则`, `当 ... 时`, `遍历 ... 在 ... 中`), natural-language arithmetic/comparison operators (`加上`/`拼上`/`减去`/`乘以`/`除以`/`取余`/`超过`/`低于`/`至少`/`至多`/`不是`), and ~65 single-source-of-truth Chinese stdlib/capability aliases (`计算HMAC签名`, `恒定时间相等`, `编码大端32位整数`, `计算CRC32校验`, `按位异或`, `当前微秒`, `启动看门狗`, etc.) — parsed 100% deterministically in pure Rust with zero bundled local LLM and fail-closed unmarked-prose rejection.
-- **Richer Pure-`.infal` Application & Control Ecosystem (`packages/`)**: Expand composable official standard kits (auth/HMAC/RBAC, commercial ledgers & state machines, device/robotics PID/envelope/frame control, webhook/scheduler kits) so AI assembles complete production applications with minimal boilerplate.
-- **Profile-Guided Hot-Path Cranelift JIT Expansion**: Use real `infal profile` flamegraphs from full-scale `.infal` applications to widen Cranelift JIT coverage on verified real-world hot loops.
-
-- **Independent Third-Party Security Review**: Commission external review of the MIT open-source admission TCB (`verifier/`) plus the VM/JIT execution boundary (`infal-vm`, `infal-jit`) and publish commercial code-signed binaries.
-- **Real-World 30-Day Production Dogfooding Case Studies**: Document real live business rules and autonomous operational skills continuously evolved by AI through Infal's Production Vault & PII-safe live traffic replay loop.
-- **Embodied & Edge Skill Admission Kits**: Pre-built `#policy: envelope` and `infal_embed` Vault C/Rust/Python templates for deploying AI-evolved higher-level skills safely above real-time robotic controllers.
+- **Multi-OS 24–72h Endurance Soak & Zero-Leak Verification**: Extended soak testing across Linux (`epoll`), macOS (`kqueue`), and Windows (`WSAPoll`) covering `infal serve`, M:N virtual threads, Netpoller sockets, and SQLite/PG/Redis pools to certify flat RSS and zero FD/handle leaks.
+- **Production Operations Hardening**: Graceful in-flight request draining on shutdown, structured JSON access logging, Prometheus metrics & OpenTelemetry trace integration, commercial binary code-signing (Windows/macOS), and expanded non-string map keys (`Map<i64, V>`).
+- **Richer Pure-`.infal` Application & Control Ecosystem (`packages/`)**: Expand composable official standard kits (auth/HMAC/RBAC, commercial ledgers & state machines, device/robotics control, webhook/scheduler kits) and real-world 30-day production dogfooding case studies.
+- **Independent Third-Party Security Review**: Commission external review of the MIT open-source admission TCB (`verifier/`) plus the VM/JIT execution boundary (`infal-vm`, `infal-jit`).

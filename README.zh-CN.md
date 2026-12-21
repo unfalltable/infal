@@ -1,16 +1,16 @@
-# Infal — 一门全新的、面向 AI 的受控自然语言编程语言（`v0.59.0`）
+# Infal — 面向 AI 时代的全句式受控自然语言编程语言与可验证运行时（`v0.59.0` / `main`）
 
 [![Open-Core TCB Verifier CI](https://github.com/unfalltable/infal/actions/workflows/open-core-ci.yml/badge.svg)](https://github.com/unfalltable/infal/actions/workflows/open-core-ci.yml)
 [![最小内核与规范: MIT](https://img.shields.io/badge/%E6%9C%80%E5%B0%8F%E5%AE%88%E9%97%A8%E4%BA%BA%E4%B8%8E%E8%A7%84%E8%8C%83-MIT-green.svg)](OPEN_CORE.md)
 
 **[English](README.md)** | **简体中文** | **[最小内核开源边界 (`OPEN_CORE.md`)](OPEN_CORE.md)** | **[943 行守门人公开攻防挑战](challenges/break-the-gatekeeper/README.md)**
 
-**Infal** 是一门全新设计的、**面向 AI 时代的受控自然语言编程语言（`.infal`，原生支持中 / 英 / 日 / 西四语）**——以“人看懂意图与业务红线、AI 高效编写与迭代、编译器与最小内核确保可直接上生产”为核心理念。全套工具链以**单个约 13–17 MB、零外部依赖、零内置大模型的可执行文件**（及支持签名保险箱热重载与 Cranelift JIT 的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
+**Infal** 是一门面向 AI 时代的**全句式受控自然语言编程语言（`.infal`，原生支持中 / 英 / 日 / 西四语）**与**可验证纯 Rust 生产运行时**——让 AI 自主编写并演进业务与控制程序，让人类无需逐行审计底层代码即可读懂业务意图、核验真实结果并安全上线。全套工具链以**单个约 13–17 MB、零外部依赖、零内置大模型的可执行文件**（及支持签名保险箱热重载与 Cranelift JIT 的 C ABI 动态库 `infal_embed`）原生支持 **Windows `x86_64`、macOS Apple Silicon (`arm64`)、Linux `x86_64` 与 Linux `ARM64` (`aarch64`)** 四平台直接运行。
 
-> **核心定位（应用层为主，向下衔接设备与底层安全控制）**：Infal 将需求规约（`#需求`）、最小权限红线（`#底线`）、关键规则（`关键规则`）、测试与性质验证（`#测试`/`#性质`）全部作为编程语言一等公民，覆盖**应用层完整项目开发**（HTTP/TLS/WebSocket 微服务、SQLite/PG/MySQL/Redis 商业系统与数据工程、AI Agent 编排、自动化工具）并向下延伸至**设备与机器人安全控制**（`std.bytes` 字节协议与 CRC-32、`std.rt` 固定周期与看门狗、`#底线：安全包络`/`#监听`/`#故障兜底`、UDP/IPC 与 `infal_embed` 宿主嵌入）：
-> - **主语言 — 四语受控自然语言（`.infal`，中 / 英 / 日 / 西）**：普通人无需背诵晦涩符号即可读懂业务规则与安全承诺，AI 结合黄金 Primer（`infal primer --core --lang zh|en|ja|es`）与 **6 大官方纯 `.infal` 标准套件**（[`packages/`](packages/README.md)）即可直接组装完整项目。`main` 分支（下版 `v0.60.0`）已新增**零 `#` 前缀的全句式受控自然语言**（首行声明 `程序：...`/`套件：...`，中文完整支持自然运算符与零点号标准库动词，英/日/西支持去 `#` 指令；全链路纯 Rust 确定性解析、零内置大模型，自由散文仍 Fail-Closed 拦截，见 [`examples/10-full-sentence-cnl/`](examples/10-full-sentence-cnl/README.md)）。
-> - **次级可选兼容入口 — Python 3 严格子集（`.py -> SafeIR`）**：作为面向 Python 习惯 Agent 或存量核心规则迁移的可选兼容入口保留（`infal primer --lang py`、`infal new --lang py`），编译期 Fail-Closed 拦截动态逃逸语法（`PY_SUBSET_REJECTED`），并与 `.infal` 共享同一套形式化证明、污点防火墙、协同消歧、Cranelift JIT、保险箱与 Studio，且支持跨前端互导。
-> *（诚实边界：Infal 以应用层开发与设备/机器人安全控制为主，不替代无 OS 操作系统内核或微秒级裸机中断驱动，也不直接运行未受控的任意第三方 CPython/npm 动态包；外部既有生态通过 MCP、`infal caps wrap-py`/`wrap-node`、Wasm 插件与 `infal_embed` 衔接。）*
+> **唯一核心定位（应用层为主，向下衔接设备与机器人安全控制）**：Infal 将需求规约（`需求`）、最小权限红线（`底线`）、关键规则、测试与性质验证（`测试`/`性质`）作为编程语言一等公民，覆盖**应用层项目开发**（HTTP/TLS/WebSocket 微服务、SQLite/PG/MySQL/Redis 商业与数据系统、AI Agent 编排、自动化工具）并向下延伸至**设备与机器人安全控制**（`std.bytes` 字节协议与 CRC-32、`std.rt` 固定周期与 `实时统计`、致命连续超期 `实时最大超期次数` + 看门狗、硬安全包络、`监听`/`故障兜底`、UDP/IPC 与 `infal_embed` 宿主嵌入）：
+> - **主语言 — 四语全句式受控自然语言（`.infal`，中 / 英 / 日 / 西）**：普通人无需背诵晦涩符号即可读懂业务逻辑与安全承诺，AI 结合黄金 Primer（`infal primer --core --lang zh|en|ja|es`）与 **6 大纯 `.infal` 官方标准套件**（[`packages/`](packages/README.md)）直接组装完整项目。首行声明 `程序：...` / `套件：...` / `program: ...` 即可使用**零 `#` 前缀的全句式受控自然语言**（全链路纯 Rust 确定性解析、零内置大模型，自由散文仍 Fail-Closed 拦截，见 [`examples/10-full-sentence-cnl/`](examples/10-full-sentence-cnl/README.md)）。
+> - **可选存量迁移兼容桥 — Python 3 严格子集（`.py -> SafeIR`）**：仅作为存量 Python 团队平滑迁移核心规则的可选兼容桥（`infal new --lang py`，[`examples/09-python-strict-subset/`](examples/09-python-strict-subset/README.md)），编译到同一套 `SafeIR` 验证与运行时内核，支持与 `.infal` 跨模块互导。*（旧 v2 正交语法仅保留用于内部测试兼容，CLI 默认拒绝。）*
+> *（诚实边界：Infal 以应用层开发与设备/机器人安全控制为主，不替代无 OS 操作系统内核或硬实时 RTOS 底层中断驱动，也不直接运行未受控的任意第三方 CPython/npm 动态包；外部既有生态通过 MCP、`infal caps wrap-py`/`wrap-node`、Wasm 插件与 `infal_embed` 衔接。）*
 
 ```infal
 // 全句式受控自然语言示例（main / upcoming v0.60.0 — 零 #、零英文点号 API、零内置大模型）
@@ -33,7 +33,7 @@
 
 ---
 
-## 为什么需要 AI 生产安全舱？直击 AI 写代码上线后的 5 个真实翻车痛点
+## 为什么 AI 时代需要一门新编程语言？Infal 原生拦截的 5 类“测绿后线上事故”
 
 让大模型自主写代码、持续改代码时，语法报错从来不是最危险的；真正致命的事故往往发生在**“普通单测全部变绿之后”**：
 
@@ -47,14 +47,21 @@
 
 ---
 
-## `v0.59.0`（Python 3 严格子集 `.py -> SafeIR`、双前端安全舱与全链路对齐）核心升级
+## `main` 最新进展（下版 `v0.60.0`）：全句式自然语言、M:N 虚拟线程、事件驱动 Netpoller 与机器人实时控制深化
 
-- **零外部依赖的纯 Rust Python 3 严格子集前端（`.py -> SafeIR`）**：AI 直接编写带类型标注的标准 Python 3（含跨模块 `@dataclass` 构造、`Enum`、`Protocol`、`policy(...)`、`@public`/`@pure`/`@readonly`/`@critical`/`@effects`/`@requires`/`@ensures`、`Sensitive[str]`、`T | None`、`//`/`**`/位运算/链式比较、负下标与多态切片、列表/字典/集合推导式、`enumerate`/`zip`/`reversed`/`sorted(..., reverse=True)`/`any`/`all`/`set`/`dict.items()`/`values()`、f-string、`match/case`、`try/except`、`with defer():`、`def test_*`、`@property`），直接编译为标准 `SafeIR` 与 `.ibc` 字节码，并与 `.infal` 100% 跨前端互导。
+- **零 `#` 全句式受控自然语言与 6 大统一官方套件**：首行声明 `程序：...` / `套件：...` / `program: ...` 即可使用零 `#`、零英文点号标准库动词的全句式自然语言，100% 纯 Rust 确定性解析、零内置大模型，自由散文仍 Fail-Closed 拦截——全部 **6 大官方套件**（`web_kit`、`data_kit`、`agent_kit`、`auth_kit`、`ledger_kit`、`control_kit`）与 **Demo 10（`examples/10-full-sentence-cnl/`，`run-demos.py` 10/10 全通）** 实测通过。
+- **无染色 M:N 虚拟线程（`VmFiber`）+ 跨平台事件驱动 Netpoller（`epoll` / `kqueue` / `WSAPoll`）**：
+  - `task.spawn` 将轻量用户态虚拟线程（每纤程 ~2–5 KB、512 步抢占式时间片、零 `async`/`await` 函数染色）复用到 `M = CPU 核数 (2..=16)` 个 OS 载体线程，通道/休眠/`task.join`/嵌套任务回收全非阻塞挂起唤醒——实测 **10,000 并发虚拟线程 `143 ms`**、**2,000 并发 40ms 休眠 `82 ms`**、**300 嵌套通道/select 纤程 `8 ms`**。
+  - 独立 OS Netpoller（Linux `epoll` / macOS `kqueue` 基于 `mio 1.0.3`，Windows 原生 `WSAPoll`）让 `net.accept` / `net.read` / `net.write` / `net.poll` / `net.udp_recv` / `net.ws_recv` / `net.http_read_request` 在等待期占用 **0 载体线程与 0 `BlockingPool` 线程**——实测 **1,001 个同时保持在线的长连接 TCP 纤程（500 服务端 + 500 客户端 + 1 监听）`1,718 ms` 零死锁全通**（突破 64 线程阻塞池 15.6×）；`infal serve` Keep-Alive 实测 **`25,190 req/s`**，高并发秒杀 SQLite+内核锁 **`354.4 ms` 零超卖**。
+- **机器人实时控制链路深化**：
+  - 虚拟线程内 `等待周期`（`rt.wait_period`）升级为“非阻塞粗休眠 + 末段 2ms 微秒自旋”，200 Hz 实测 **`overruns = 0`、均抖动 `1 µs`、最大抖动 `38 µs`**，20 路并发 50ms 实时纤程 `72 ms` 并行完成。
+  - 新增 **`实时统计`（`rt.stats`）** 抖动遥测与不可捕获致命护栏 **`实时最大超期次数`（`rt.max_overruns` -> `RT_DEADLINE_OVERRUN` 自动触发 `故障兜底` 急停）**；`control_kit` 新增经形式化契约与性质测试验证的 **`一阶低通滤波`**、**`安全急停衰减`** 与 **`校验心跳新鲜度`**。
+
+## 历史里程碑：`v0.59.0`（可选存量 Python 3 严格子集迁移桥）
+
+- **可选存量 Python 3 迁移兼容桥（`.py -> SafeIR`）**：面向需要把既有 Python 核心规则平滑迁入 Infal 的团队，提供纯 Rust Python 3 严格子集（`@dataclass`、`Enum`、`Protocol`、`policy(...)`、`@requires`/`@ensures`、`Sensitive[str]`、推导式、`match/case`、`try/except`、`with defer():`、`def test_*`、`@property`），编译到同一套 `SafeIR` 与 `.ibc` 字节码并与 `.infal` 跨模块互导。
 - **动态逃逸语法编译期 Fail-Closed 拦截（`PY_SUBSET_REJECTED`）**：静态拒绝 `eval`/`exec`/`compile`/`getattr`/`open`/`import os`/`requests`/`subprocess`/`socket`/`sqlite3`/`ctypes`/`pickle`/`global`/`yield`/`async`/`*args`/`**kwargs`/`sorted(..., key=...)`。
-- **全安全门禁、Cranelift JIT、脚手架与 Python 工程体验对齐**：
-  - `infal primer --lang py` 与 MCP `infal_spec(section="primer_core", lang="py")` 输出精炼 Python 严格子集 Golden Primer；
-  - `infal new <dir> --lang py [--template skill|api]` / `infal init <dir> --lang py` 一键生成开箱即 `PROVED` 且单测全过的 `.py` 胶囊项目；
-  - 缩进安全 `infal fmt`（`--check` 兼容 Windows CRLF）、自动输出原生 Python `def test_regression_*` / `def test_failure_*` 脚手架、修正链式比较左常量消歧方向、3 档 Cranelift JIT（`Float64Slice`/`Float64MultiSlice`/`Int64MultiSlice`），以及 **Demo 9（`examples/09-python-strict-subset/`，`run-demos.py` 9/9 全通）**。
+- **迁移工具链与全门禁对齐**：提供 `infal primer --lang py`、`infal new <dir> --lang py`、缩进安全 `infal fmt`、Cranelift JIT 与 **Demo 9（`examples/09-python-strict-subset/`）**。
 
 ## 历史里程碑：`v0.58.0`（生产安全保险箱、线上脱敏录流、零代码交付台与开源守门人）
 
@@ -115,8 +122,8 @@
 
 ```bash
 infal --version
-infal primer --core --lang zh   # 主语言：四语受控自然语言 Golden Primer（zh|en|ja|es）
-infal new my-app                # 一键创建可验证 .infal 工程（可选 --lang py）
+infal primer --core --lang zh   # 主语言：四语全句式受控自然语言 Golden Primer（zh|en|ja|es）
+infal new my-app                # 一键创建可验证 .infal 工程
 python scripts/run-demos.py --infal /path/to/infal
 ```
 
@@ -167,20 +174,19 @@ python scripts/run-demos.py --infal /path/to/infal
 
 ---
 
-## `.infal` 多语言受控自然语言一览
+## `.infal` 全句式受控自然语言一览
 
 ```infal
-#引入 "./meter.infal" 作为 仪表
-#底线：允许表 readings
-#底线：允许域名 example.invalid
+程序：传感器换算与上报示例
+底线：允许表 readings
+底线：允许域名 example.invalid
 
-#需求 仪表.换算：返回（读数减去偏差）乘以倍率
-#需求 调用 db.exec 恰好 1 次
-#需求 在 新增 中先调用 db.exec 再调用 net.post
-#需求 在 重复 中禁止调用 net.post
+定义方法 换算读数，纯函数，接收（读数 为 整数，偏差 为 整数，倍率 为 整数），返回 整数
+  前置：倍率 至少 1 且 读数 至少 -10000 且 读数 至多 10000，说明 "倍率为正且读数在量程内"
+  返回 (读数 减去 偏差) 乘以 倍率
 
-#方法 上报，参数（编号: 文本，原始值: 整数），返回 整数
-  #返回 仪表.保存(编号, 仪表.换算(原始值, 2, 3))
+测试 换算公式正确
+  断言 换算读数(9, 2, 3) 等于 21，说明 "换算结果应为 (9-2)*3=21"
 ```
 
 常用 AI 工程闭环命令：
@@ -212,14 +218,14 @@ infal mcp                                      # 启动内置 27 工具 MCP Serv
 
 | 维度 | 当前状态（`v0.59.0` — 公开预览版） |
 |---|---|
-| **精准定位（是什么 / 不是什么）** | **是什么**：一门全新的、**面向 AI 的受控自然语言编程语言（`.infal`，中/英/日/西四语）**，以应用层项目开发（HTTP/WS 服务、商业与数据系统、AI Agent、自动化工具）为主并向下延伸至设备与机器人安全控制（`std.bytes`、`std.rt`、`#底线：安全包络`、`infal_embed`），内置形式化验证、污点防火墙、协同消歧、签名回滚保险箱与零代码交付台。<br>**不是什么**：不是无 OS 操作系统内核或微秒级硬实时 RTOS 中断语言，也不直接运行未受控的任意第三方 CPython/npm 动态包（外部生态通过 MCP、`infal caps wrap-py`/`wrap-node`、Wasm 与 `infal_embed` 桥接）。 |
-| **核心类型与运行时事实** | 纯 Rust 编译器、FastVM 与 Cranelift JIT；采用标准 **64 位有符号整数 `i64` / IEEE-754 `f64` / 128 位十进制 `std.decimal`**、常规惰性 `if`/`else` 分支求值、原生 Rust UTF-8 字符串（`str`）、确定性步数与内存配额，**零内置本地大模型**。*（注：Infal 为独立纯 Rust 工具链，与 HVM2/Bend 等交互组合子语言完全无关。）* |
-| **四平台发行形态** | **Windows `x86_64`**、**macOS Apple Silicon (`arm64`)**、**Linux `x86_64`** 与 **Linux `ARM64` (`aarch64`)** 四平台原生编译验证的单文件零依赖二进制（`~12–16 MB`）+ 可嵌入动态库 `infal_embed`。 |
-| **语言形态与兼容入口** | **主语言**：中 / 英 / 日 / 西 4 语受控自然语言（`.infal`），配套 6 大官方标准套件（`web_kit`、`data_kit`、`agent_kit`、`auth_kit`、`ledger_kit`、`control_kit`）。<br>**次级可选兼容入口**：Python 3 严格子集（`.py -> SafeIR`，编译期 Fail-Closed `PY_SUBSET_REJECTED`），共享同一纯 Rust `SafeIR` 内核并与 `.infal` 跨前端互导。 |
+| **精准定位（是什么 / 不是什么）** | **是什么**：一门面向 AI 时代的**全句式受控自然语言编程语言（`.infal`，中/英/日/西四语）与可验证运行时**，以应用层项目开发（HTTP/WS 服务、商业与数据系统、AI Agent、自动化工具）为主并向下延伸至设备与机器人安全控制（`std.bytes`、`std.rt`、硬安全包络、`infal_embed`），内置 M:N 虚拟线程、OS Netpoller、形式化验证、污点防火墙、协同消歧、签名回滚保险箱与零代码交付台。<br>**不是什么**：不是无 OS 操作系统内核或硬实时 RTOS 底层中断语言，也不直接运行未受控的任意第三方 CPython/npm 动态包（外部生态通过 MCP、`infal caps wrap-py`/`wrap-node`、Wasm 与 `infal_embed` 桥接）。 |
+| **核心类型与运行时事实** | 纯 Rust 编译器、FastVM（含无染色 M:N 虚拟线程 + OS `epoll`/`kqueue`/`WSAPoll` Netpoller）与 Cranelift JIT；采用标准 **64 位有符号整数 `i64` / IEEE-754 `f64` / 128 位十进制 `std.decimal`**、常规惰性 `if`/`else` 分支求值、原生 Rust UTF-8 字符串（`str`）、确定性步数与内存配额，**零内置本地大模型**。*（注：Infal 为独立纯 Rust 工具链，与 HVM2/Bend 等交互组合子语言完全无关。）* |
+| **四平台发行形态** | **Windows `x86_64`**、**macOS Apple Silicon (`arm64`)**、**Linux `x86_64`** 与 **Linux `ARM64` (`aarch64`)** 四平台原生编译验证的单文件零依赖二进制（`~13–17 MB`）+ 可嵌入动态库 `infal_embed`。 |
+| **语言形态与迁移桥** | **主语言**：中 / 英 / 日 / 西 4 语全句式受控自然语言（`.infal`），配套 **6 大统一官方标准套件**（`web_kit`、`data_kit`、`agent_kit`、`auth_kit`、`ledger_kit`、`control_kit`）。<br>**可选存量迁移桥**：Python 3 严格子集（`.py -> SafeIR`，编译期 Fail-Closed `PY_SUBSET_REJECTED`），用于存量 Python 团队平滑迁入同一套验证与运行时内核。*（旧 v2 正交语法仅保留用于内部测试兼容。）* |
 | **验证、协同消歧与生产保险箱** | 中英双语 `#需求`/`#req` + **项目级需求宪法（`infal goal`）** + **V2.1 静态 L0/L1/L2 风险底线与协同消歧（`infal clarify`）** + **脱敏 `--record-traffic` + `infal shadow` 影子回放、Ed25519 签名自动回滚保险箱（`infal vault` / `infal serve --vault`）、零代码交付台（`infal studio`）与 MIT 开源 943 行最小 TCB 验证核（[`verifier/`](verifier/README.md)）**。 |
-| **性能与耐压实况** | Cranelift JIT（`Int64Slice`、`Int64MultiSlice`、`Int64MultiSliceRecord` + `JitListArena` 本地可变数组）**4/4 计算负载全线快于 Python 3.14（`4.83×`–`13.0×`）**——含九目标子集 DP `0.744 ms`（较 `v0.57.0` 提速 `11.3×`）——且 `W2_JOBS_32K` 快过 Node 24 V8（`0.354 ms` vs `0.371 ms`）；Linux 裸机 5 分钟 HTTP + SQLite + WebSocket 并发耐压 `141,032` 次零错误且 `RssAnon` 收敛平稳（`4.66 → 5.24 MB`）。 |
+| **并发、性能与实时控制实况** | **M:N 虚拟线程与 Netpoller（`main`）**：10,000 并发虚拟线程 **`143 ms`**、2,000 并发 40ms 休眠 **`82 ms`**、1,001 并发长连接 TCP 纤程 **`1,718 ms`**（0 载体/阻塞池占用）；`infal serve` Keep-Alive **`25,190 req/s`**；高并发秒杀 **`354.4 ms`（0 超卖）**；200 Hz 实时控制环 **`1 µs` 均抖动 / `38 µs` 最大抖动（0 超期）** + 致命 `RT_DEADLINE_OVERRUN` 急停。Cranelift JIT **4/4 计算负载全线快于 Python 3.14（`4.83×`–`13.0×`）**；Linux 5 分钟压测 `141,032` 次零错误。 |
 | **生态策略** | 原生 **本地 `stdio` + 远程 Streamable HTTP/SSE** MCP 桥 + 一键 **`infal caps wrap-py`/`wrap-node`** + 纯 Rust **`wasmi` WebAssembly 沙箱（`47.8 µs/次`）** + 反向嵌入 **`infal_embed`**（支持签名 PBC/Vault 12 不变量验签、热重载与 Cranelift JIT，附 C/Python/Node SDK）+ 池化 **PostgreSQL/MySQL/Redis** + **27 工具内置 MCP Server**（[`mcp/server.json`](mcp/server.json)）。 |
-| **当前明确局限与可信度透明** | • **早期社区与真实跑单案例**：目前处于公开预览期（`v0.59.0`），尚未形成大规模外部生产社区与 30 天外部真实业务连续跑单案例。<br>• **最小内核开源 vs 编译器私有**：决定字节码准入的 **943 行最小 TCB 验证核与 10,000 次对抗模糊测试（[`verifier/`](verifier/README.md)）** 以及全部 4 大支柱评测、9 个示范、标准套件与 SDK 均已 **MIT 开源**并可本机亲手审计复现；核心编译器/VM/Studio 源码在预览期暂留私有仓库，尚未委托付费第三方安全机构对 VM/JIT 执行层做独立审计；预览期二进制暂未购买商业代码签名（请核对 `SHA256SUMS.txt`）。<br>• **自动回滚与契约边界**：线上异常自动熔断回滚保护无状态代码版本切换，无法自动逆转已提交的外部数据库写入或第三方打款（仍需业务侧幂等/补偿）；严格跨模块前置契约会增加模型前期修复轮次；纯 CPU 微内核仍慢于 Go/Rust AOT。 |
+| **生产可用阶段与当前明确局限** | • **当前阶段（受控生产预览版）**：已可用于受控场景灰度/小规模上线（如 `infal serve --vault` 承载高风险计费/风控/规则服务、个人/内部轻量后端工具、硬件急停之上的机器人上层技能监督）；**尚未达到全领域通用 GA**（不适用于大型多人分布式系统或无硬件急停兜底的高危底层伺服环）。<br>• **最小内核开源 vs 编译器私有**：**943 行最小 TCB 验证核与 10,000 次 Fuzzer（[`verifier/`](verifier/README.md)）** 及全部基准、10 个演示、6 大套件与 SDK 均已 **MIT 开源**；核心编译器/VM/Studio 源码在预览期暂留私有仓库，尚未完成付费第三方安全审计、24–72 小时三端浸泡压测与商业二进制代码签名（请核对 `SHA256SUMS.txt`）。<br>• **技术边界**：阻塞式 DB/Redis/HTTP 客户端/FS/FFI 调用共享 64 线程 `BlockingPool`；`Map` 键当前仅支持 `文本`；自动熔断回滚保护无状态代码版本切换，无法自动逆转已提交的外部写入/打款；纯 CPU 微内核仍慢于 Go/Rust AOT。 |
 
 ---
 
@@ -228,11 +234,11 @@ infal mcp                                      # 启动内置 27 工具 MCP Serv
 - **[`OPEN_CORE.md`](OPEN_CORE.md)** & **[`LICENSE-MIT`](LICENSE-MIT)** — 最小内核开源架构与清晰的双许可边界说明（MIT 开源范围 vs 闭源预览二进制边界）。
 - **[`verifier/`](verifier/README.md)** — **MIT 开源 943 行最小可审计 TCB 守门人（`infal-ir` + `infal-verify` CLI + `15/15` 红队 & `10,000` 次 Fuzzer）**——零编译器/VM 依赖，`cd verifier && cargo test --locked --release` 一秒复现。
 - **[`spec/`](spec/README.md)** — **MIT 开源正式协议规范**（`IBC_FORMAT.md` `.ibc.json` 字节码协议 + 机读 `infal-spec.json` 与 `infal-nl-spec.json`）。
-- **[`challenges/`](challenges/README.md)** — 两大 5 分钟公开靶场：**[挑战 A：打穿 943 行 MIT 守门人](challenges/break-the-gatekeeper/README.md)**（`./verify.sh` / `.\verify.ps1` 一键核验真实 Ed25519 签名安全舱）与 **[挑战 B：自带 AI 盲跑 3 道真实生产题](challenges/ai-production-showdown/README.md)**（用你自己的 Claude Code / Cursor / Codex 对照裸写 Python vs Infal MCP，含 `score_showdown.py` 客观计分器）。
+- **[`challenges/`](challenges/README.md)** — 两大 5 分钟公开靶场：**[挑战 A：打穿 943 行 MIT 守门人](challenges/break-the-gatekeeper/README.md)**（`./verify.sh` / `.\verify.ps1` 一键核验真实 Ed25519 签名字节码产物）与 **[挑战 B：自带 AI 盲跑 3 道真实生产题](challenges/ai-production-showdown/README.md)**（用你自己的 Claude Code / Cursor / Codex 对照裸写 Python vs Infal MCP，含 `score_showdown.py` 客观计分器）。
 - **[`mcp/`](mcp/README.md)** — 27 工具内置 MCP Server 的 Official MCP Registry 清单（`server.json`）与 Claude Code / Cursor / Codex 接入指南。
 - **[`benchmarks/v057_comparative/`](benchmarks/v057_comparative/REPORT.zh-CN.md)** — **四大支柱综合对照评测套件**（12 场景 AI 安全与治理、4 负载 × 5 语言逐位性能、三模型 V2.1 盲测、**支柱四硬核 5 模块架构与 4 层深目录老项目演进**及原始 JSON）。
 - **[`benchmarks/infalbench/`](benchmarks/infalbench/README.md)** — 公开可复现 **InfalBench v2.0** 评测套件（12 题、8 语言适配器、9 探针、3 性能负载及脱敏实测报告）。
-- **[`examples/`](examples/README.md)** — **9 个** 30 秒可复现的痛点演示（`python scripts/run-demos.py --infal <path>`），含 Demo 8 生产签名保险箱/影子流量拦截/零代码交付台与 Demo 9 Python 3 严格子集全链路。
+- **[`examples/`](examples/README.md)** — **10 个** 30 秒可复现的演示（`python scripts/run-demos.py --infal <path>`），以 Demo 10（全句式自然语言 + 6 大官方套件）与 Demo 8（生产签名保险箱/影子流量拦截/零代码交付台）为主线，并含 Demo 9（可选存量 Python 3 迁移桥）。
 - **[`docs/TCB_AUDIT_REPORT.md`](docs/TCB_AUDIT_REPORT.md)** — 943 行最小可审计 TCB 准入核架构、12 条不变式、12 项自审计漏洞修复与 10,000 次对抗模糊测试结果。
 - **[`docs/REQUIREMENT_INFERENCE.md`](docs/REQUIREMENT_INFERENCE.md)** — 中英双语自然语言需求推导、JIT 探测与 DB/HTTP 效应约束完整说明。
 - **[`docs/tutorial/`](docs/tutorial/README.md)** — 渐进式 16 章教程（**21/21** 纯受控自然语言代码块自动验真）。
@@ -246,5 +252,5 @@ infal mcp                                      # 启动内置 27 工具 MCP Serv
 
 - **最小可审计 TCB 验证核（`verifier/`）、示例代码（`examples/`）、标准套件（`packages/`）、宿主 SDK（`sdks/`）、MCP 清单（`mcp/`）与基准套件（`benchmarks/`）**：全部采用 **MIT 开源协议**，可自由审计守门人源码、复现 10,000 次对抗测试及所有基准实验。
 - **预编译二进制与官方文档**：Copyright © 2026 `unfalltable`，**保留所有权利（All Rights Reserved）**。免费授权个人与团队用于**学习、技术评估、研究、内部非商用原型与公平公开评测**；未经书面授权禁止二次分发二进制、反编译或封装为商业产品/托管服务。详情见 [LICENSE](LICENSE) 与 [TRADEMARKS.md](TRADEMARKS.md)。
-- **你编写的安全舱逻辑**：你使用 Infal 构建的所有 `.infal` 业务逻辑归你 100% 所有。
+- **你编写的程序代码**：你使用 Infal 构建的所有 `.infal` 程序与套件归你 100% 所有。
 - **核心编译器、虚拟机与 Studio 源码**：公开预览阶段保留在独立私有仓库中维护。

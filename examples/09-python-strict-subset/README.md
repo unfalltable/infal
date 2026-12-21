@@ -1,8 +1,8 @@
-# Infal Python 3 Strict Subset (`SafePy` -> `SafeIR`) Examples
+# Optional Legacy Python 3 Migration Bridge (`.py -> SafeIR`) Examples
 
-Write standard, type-annotated Python 3 (`.py`) — compile directly into Infal's zero-Node, formally verified Rust production safety capsule (`SafeIR` -> PBC bytecode -> FastVM / Cranelift JIT / Ed25519 Rollback Vault / Shadow Replay / Studio).
+> **Note on Positioning**: Infal's primary language is **4-Language Full-Sentence Controlled Natural Language (`.infal`)** — see [`../10-full-sentence-cnl/`](../10-full-sentence-cnl/README.md). This directory demonstrates Infal's **optional legacy Python 3 strict-subset migration bridge** for teams incrementally bringing existing type-annotated Python rules onto Infal's pure-Rust `SafeIR` formal verifier, taint firewall, Cranelift JIT, Ed25519 Auto-Rollback Vault, Shadow Replay, and Studio.
 
-> Run `infal primer --lang py` (or MCP `infal_spec(section="primer_core", lang="py")`) for the concise LLM Golden Primer.
+> Run `infal primer --lang py` (or MCP `infal_spec(section="primer_core", lang="py")`) for the concise Python migration primer.
 
 ## Supported Strict Subset
 

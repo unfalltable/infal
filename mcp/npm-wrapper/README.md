@@ -1,6 +1,6 @@
-# `infal-mcp` — Infal 27-Tool Production Safety Gate MCP Server
+# `infal-mcp` — Infal 27-Tool Language & Verification MCP Server
 
-Zero-dependency `npx` launcher for **[Infal](https://github.com/unfalltable/infal)** — a verifiable production runtime and zero-code safety gate for AI-authored business and agent logic.
+Zero-dependency `npx` launcher for **[Infal](https://github.com/unfalltable/infal)** — an AI-native full-sentence natural-language programming language & verifiable pure-Rust production runtime.
 
 ## 1-Line Setup (Claude Code / Cursor / Codex)
 

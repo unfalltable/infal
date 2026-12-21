@@ -1,7 +1,7 @@
 {
   "name": "infal-vscode",
-  "displayName": "Infal (Verifiable AI Safety Capsule & Runtime)",
-  "description": "Syntax highlighting (EN/ZH/JA/ES Controlled Natural Language) and zero-dependency LSP client for Infal verifiable AI safety capsules (.infal, .infal.md).",
+  "displayName": "Infal (AI-Native Controlled Natural-Language Language & Runtime)",
+  "description": "Syntax highlighting (EN/ZH/JA/ES Full-Sentence Controlled Natural Language) and zero-dependency LSP client for Infal (.infal, .infal.md).",
   "version": "0.59.0",
   "publisher": "infal",
   "license": "MIT",
@@ -35,7 +35,6 @@
         ],
         "extensions": [
           ".infal",
-          ".pons",
           ".infal.md"
         ],
         "configuration": "./language-configuration.json"

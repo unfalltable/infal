@@ -1,6 +1,6 @@
 # Infal Host Embedding SDKs (`infal_embed` C ABI · Python · Node.js)
 
-Embed verified Infal safety capsules directly inside existing **Python, Node.js, C, C++, Go, or Robotics** processes — **zero code rewrite**, full **12-invariant Minimal TCB + Ed25519 signature verification**, **Cranelift JIT** on load, **zero-restart Production Vault hot reload**, and constitutional **PII/SECRET exit firewall**.
+Embed verified Infal `.ibc.json` modules directly inside existing **Python, Node.js, C, C++, Go, or Robotics** processes — **zero code rewrite**, full **12-invariant Minimal TCB + Ed25519 signature verification**, **Cranelift JIT** on load, **zero-restart Production Vault hot reload**, and constitutional **PII/SECRET exit firewall**.
 
 ## Python (`sdks/python/infal_embed.py` — Zero Dependencies, `ctypes`)
 

@@ -2,7 +2,7 @@
   "name": "infal-mcp",
   "version": "0.59.0",
   "mcpName": "io.github.unfalltable/infal",
-  "description": "Zero-dependency launcher for Infal's 27-tool MCP safety gate & verifiable production runtime for AI-authored logic.",
+  "description": "Zero-dependency launcher for Infal's 27-tool MCP server — AI-native full-sentence natural-language programming language & verifiable Rust runtime.",
   "license": "MIT",
   "type": "module",
   "bin": {

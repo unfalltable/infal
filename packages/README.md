@@ -11,7 +11,7 @@
 | **应用层 · 鉴权** | [`auth_kit`](auth_kit/mod.infal) | `引入 "./packages/auth_kit/mod.infal"` | 纯函数 `计算HMAC签名` 会话令牌签发与 `恒定时间相等` 验签（强制 >=16 字符密钥、过期与空密钥拦截）、Webhook 重放时间窗校验（建议配合 `std.tx` 幂等认领防窗口内单次重放）、显式 RBAC 角色权限矩阵 |
 | **应用层 · 账务** | [`ledger_kit`](ledger_kit/mod.infal) | `引入 "./packages/ledger_kit/mod.infal"` | 整数分无浮点格式化、万分比费率契约校验、**最大余数法（Hamilton Method）**按权重无尾差公平分摊（性质测试证明 64/64 总和严格守恒且含溢出上界）、复式借贷平衡校验、防重打款状态机 |
 | **应用层 · Agent** | [`agent_kit`](agent_kit/mod.infal) | `引入 "./packages/agent_kit/mod.infal"` | 防 `..` 路径穿越安全标识校验、无损多行协议边界校验、长度前缀防分隔符碰撞 `uuid.v5` 确定性任务键、AI 技能标准响应信封、执行预算预警遥测 |
-| **控制层 · 设备/机器人** | [`control_kit`](control_kit/mod.infal) | `引入 "./packages/control_kit/mod.infal"` | 物理量限幅、防冲击斜率限幅、抗饱和定点 PID 控制器、支持电机反转/再生制动双向电流转速与高低温下限的物理安全包络、12 字节 `编码大端32位整数` + `计算CRC32校验` 二进制设备协议帧封包与防篡改解析 |
+| **控制层 · 设备/机器人** | [`control_kit`](control_kit/mod.infal) | `引入 "./packages/control_kit/mod.infal"` | 物理量限幅、防冲击斜率限幅、抗饱和定点 PID（含语义配置版 `按配置步进PID`）、双向电流转速与高低温物理安全包络、定点无超调 `一阶低通滤波`、单调收敛 `安全急停衰减`、传感器 `校验心跳新鲜度`，以及 12 字节 `编码大端32位整数` + `计算CRC32校验` 二进制设备协议帧封包与防篡改解析 |
 
 ## 一键验证全部 6 套官方套件（`main` / `v0.60.0+`）
 

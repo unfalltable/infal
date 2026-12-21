@@ -4,7 +4,7 @@
 **Reference Implementation**: [`../verifier/`](../verifier/README.md) (`infal-ir`, `943 LOC` `proof.rs`)  
 **Format Version**: `1.0` (Infal `v0.58.0`)
 
-This document specifies the exact, compiler-independent wire format for Infal `.ibc.json` safety capsules so any third-party auditor or clean-room implementation (in Rust, Go, Python, or Zig) can verify an Infal capsule independently of the compiler.
+This document specifies the exact, compiler-independent wire format for Infal `.ibc.json` Proof-Carrying Bytecode artifacts so any third-party auditor or clean-room implementation (in Rust, Go, Python, or Zig) can verify an Infal artifact independently of the compiler.
 
 ---
 

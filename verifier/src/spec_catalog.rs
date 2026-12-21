@@ -542,7 +542,7 @@ pub fn is_fatal_child_trap_code(code: &str) -> bool {
 pub const INFAL_V2_EBNF: &str = concat!(
     "(* Infal v",
     env!("CARGO_PKG_VERSION"),
-    " Authoritative EBNF Grammar (v2 Orthogonal Syntax) *)\n",
+    " Legacy Internal EBNF Grammar (Internal Compatibility Only; Primary Surface is Full-Sentence Controlled NL .infal) *)\n",
     r#"
 program         = { top_item } ;
 top_item        = module_decl | use_decl | policy_decl | charter_decl
@@ -2475,9 +2475,9 @@ pub const PRIMER_CORE_ES_MD: &str = r#"# Infal Guía de Alta Calidad (`infal pri
 - **CLI**: `infal check <f> --no-ai --json` | `infal test <f> --json` | `infal progress <f> --json` | `infal describe <sym>`.
 "#;
 
-pub const PRIMER_CORE_PY_MD: &str = r#"# Infal Python 3 Strict Subset Golden Primer (`infal primer --lang py`)
+pub const PRIMER_CORE_PY_MD: &str = r#"# Infal Optional Legacy Python 3 Migration Bridge Primer (`infal primer --lang py`)
 
-Write type-annotated **Python 3 (`.py`)** — compile directly into Infal's shared pure-Rust `SafeIR` formal prover, taint firewall, Cranelift JIT, AST mutator, Shadow Replay, Ed25519 Auto-Rollback Vault & Zero-Code Studio.
+> **Primary Language Note**: Infal's primary programming language is **Full-Sentence Controlled Natural Language (`.infal`, ZH/EN/JA/ES)** (`infal primer --core`). This optional Python 3 strict-subset bridge compiles legacy type-annotated `.py` files into the same pure-Rust `SafeIR` formal prover, taint firewall, M:N virtual-thread VM, Cranelift JIT, AST mutator, Shadow Replay, Ed25519 Auto-Rollback Vault & Zero-Code Studio for incremental migration.
 
 ## Complete Worked Example
 
@@ -2647,17 +2647,17 @@ pub fn primer_topic_md(topic: &str) -> Result<String, String> {
 
 pub fn primer_list_markdown() -> String {
     let mut md = String::from("# Infal On-Demand Primer & Spec Index\n\n");
-    md.push_str("## Topics (`infal primer --topic <name>` / `infal primer --core --lang <py|en|zh|ja|es>`)\n\n");
-    md.push_str("- `python` (`--lang py`): **Python 3 Strict Subset (`.py` -> `SafeIR`)** Golden Primer — types, `@dataclass`, `policy(...)`, taint, mocks, JIT & fail-closed boundaries\n");
-    md.push_str("- `core` (quality-first Golden Primer with worked example & top-8 AI rules: `infal primer --core --lang py|en|zh|ja|es`)\n");
-    md.push_str("- `nl`: Controlled Natural-Language (`.infal`) syntax, qualifiers, concurrency aliases & fail-closed rules (`infal spec --nl`)\n");
+    md.push_str("## Topics (`infal primer --topic <name>` / `infal primer --core --lang <zh|en|ja|es>`)\n\n");
+    md.push_str("- `core` (quality-first Full-Sentence `.infal` Golden Primer with worked example & top-8 AI rules: `infal primer --core --lang zh|en|ja|es`)\n");
+    md.push_str("- `nl`: Full-Sentence Controlled Natural-Language (`.infal`) syntax, qualifiers, concurrency aliases & fail-closed rules (`infal spec --nl`)\n");
     md.push_str("- `traits`: Traits, supertraits, impls, UFCS & vtable dispatch\n");
     md.push_str("- `charter`: `req`/`forbid`/`decision`, Anti-Trivial-Test & Ed25519 Anti-Ratchet locks\n");
     md.push_str("- `concurrency`: Colorless M:N virtual threads, structured tasks, cancellation, `defer` vs `failsafe`, handle quotas & replay bounds\n");
     md.push_str("- `taint`: Capability policies, taint labels, control-flow non-interference & SQL safety\n");
     md.push_str("- `rt`: `policy envelope`, `watch`, `failsafe`, watchdog & deterministic replay\n");
     md.push_str("- `serve`: Async Tokio + TLS 1.3 HTTP microservice routing, validation & wire JSON\n");
-    md.push_str("- `cli`: End-to-end AI agent verification & profiling command loop\n\n");
+    md.push_str("- `cli`: End-to-end AI agent verification & profiling command loop\n");
+    md.push_str("- `python` (`--lang py`): **Optional Legacy Python 3 Migration Bridge (`.py` -> `SafeIR`)** — types, `@dataclass`, `policy(...)`, taint, mocks, JIT & fail-closed boundaries\n\n");
     md.push_str("## Modules (`infal primer --module <name>` or `infal describe <name>`)\n\n| Module | Symbols |\n|---|---|\n");
     for (ns, cnt) in available_namespaces() {
         md.push_str(&format!("| `{}` | {} |\n", ns, cnt));

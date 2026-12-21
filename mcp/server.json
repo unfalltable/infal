@@ -1,8 +1,8 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.unfalltable/infal",
-  "title": "Infal Production Safety Gate & Verifiable Runtime",
-  "description": "27-tool MCP safety gate & sandboxed runtime for AI-authored business and agent logic.",
+  "title": "Infal — AI-Native Natural-Language Language & Verifiable Runtime",
+  "description": "27-tool MCP server for Infal — an AI-native full-sentence natural-language programming language & verifiable pure-Rust production runtime.",
   "version": "0.59.0",
   "repository": {
     "url": "https://github.com/unfalltable/infal",
