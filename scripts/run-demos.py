@@ -595,7 +595,7 @@ def main() -> int:
     # ------------------------------------------------------------------
     # Demo 10: Full-Sentence CNL (Zero #, Zero Dotted APIs, Cross-Kit)
     # ------------------------------------------------------------------
-    print("=== [Demo 10/12] Full-Sentence Controlled Natural Language & 8 Kits (10-full-sentence-cnl) ===")
+    print("=== [Demo 10/12] Full-Sentence Controlled Natural Language & 10 Kits (10-full-sentence-cnl) ===")
     with tempfile.TemporaryDirectory() as td:
         w = Path(td)
         shutil.copytree(repo_root / "packages", w / "packages")
@@ -614,14 +614,25 @@ def main() -> int:
         t10j = parse_json_stdout(t10, "demo10 test")
         assert t10.returncode == 0 and t10j.get("allPassed") is True, t10j
 
-        for kit in ["web_kit", "data_kit", "agent_kit", "auth_kit", "ledger_kit", "webhook_kit", "schedule_kit", "control_kit"]:
+        for kit in [
+            "web_kit",
+            "data_kit",
+            "agent_kit",
+            "auth_kit",
+            "ledger_kit",
+            "webhook_kit",
+            "schedule_kit",
+            "obs_kit",
+            "control_kit",
+            "robotics_bus_kit",
+        ]:
             tk = run_cmd([str(exe), "test", f"packages/{kit}/mod.infal", "--no-ai", "--json"], w)
             tkj = parse_json_stdout(tk, f"demo10 kit {kit}")
             assert tk.returncode == 0 and tkj.get("allPassed") is True, f"{kit} failed: {tkj}"
 
         print(
             "  1) `examples/10-full-sentence-cnl/demo.infal` (zero #, zero dotted stdlib APIs) CHECK + TEST PASSED\n"
-            "  2) All 8 official Full-Sentence CNL kits (`web_kit`, `data_kit`, `agent_kit`, `auth_kit`, `ledger_kit`, `webhook_kit`, `schedule_kit`, `control_kit`) PASSED 8/8!\n"
+            "  2) All 10 official Full-Sentence CNL kits (`web_kit`, `data_kit`, `agent_kit`, `auth_kit`, `ledger_kit`, `webhook_kit`, `schedule_kit`, `obs_kit`, `control_kit`, `robotics_bus_kit`) PASSED 10/10!\n"
         )
 
     # ------------------------------------------------------------------
