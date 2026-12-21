@@ -144,6 +144,7 @@ pub struct PolicyCap {
     pub allowed_listen: Vec<String>,
     pub allowed_fs_roots: Vec<String>,
     pub allowed_tables: Vec<String>,
+    pub allow_ddl: bool,
     pub allowed_procs: Vec<String>,
     pub allowed_env_keys: Vec<String>,
     pub allowed_ffi: Vec<String>,
@@ -192,6 +193,7 @@ impl PolicyCap {
             allowed_listen: Vec::new(),
             allowed_fs_roots: Vec::new(),
             allowed_tables: Vec::new(),
+            allow_ddl: false,
             allowed_procs: Vec::new(),
             allowed_env_keys: Vec::new(),
             allowed_ffi: Vec::new(),
@@ -224,6 +226,10 @@ impl PolicyCap {
         let allowed_listen = opt_str_vec(v.get("allowedListen"));
         let allowed_fs_roots = opt_str_vec(v.get("allowedFsRoots"));
         let allowed_tables = opt_str_vec(v.get("allowedTables"));
+        let allow_ddl = v
+            .get("allowDdl")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false);
         let allowed_procs = opt_str_vec(v.get("allowedProcs"));
         let allowed_env_keys = opt_str_vec(v.get("allowedEnvKeys"));
         let allowed_ffi = opt_str_vec(v.get("allowedFfi"));
@@ -273,6 +279,7 @@ impl PolicyCap {
             allowed_listen,
             allowed_fs_roots,
             allowed_tables,
+            allow_ddl,
             allowed_procs,
             allowed_env_keys,
             allowed_ffi,
@@ -330,6 +337,7 @@ impl PolicyCap {
             ("allowedListen".to_string(), str_arr(&self.allowed_listen)),
             ("allowedFsRoots".to_string(), str_arr(&self.allowed_fs_roots)),
             ("allowedTables".to_string(), str_arr(&self.allowed_tables)),
+            ("allowDdl".to_string(), JsonValue::Bool(self.allow_ddl)),
             ("allowedProcs".to_string(), str_arr(&self.allowed_procs)),
             ("allowedEnvKeys".to_string(), str_arr(&self.allowed_env_keys)),
             ("allowedFfi".to_string(), str_arr(&self.allowed_ffi)),

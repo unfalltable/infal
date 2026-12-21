@@ -342,22 +342,22 @@ pub const ALL_SYMBOL_SPECS: &[SymbolSpec] = &[
     cap_sym!("tx.fail", "std.tx", "(key: str, reason?: str, ledgerOrOpts?: str | Map<str, any> | i64, fenceToken?: i64)", "bool", "write", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Marks idempotent key as `failed` with `reason` (aliases: `tx_fail`, `幂等失败`), validating `fenceToken` and refusing to downgrade `completed` (`IDEMPOTENCY_ALREADY_COMPLETED`)."),
     cap_sym!("tx.status", "std.tx", "(key: str, ledgerOrOpts?: str | Map<str, any>)", "Map<str, any>", "readonly", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Read-only query of persistent idempotency key state (`absent | in_progress | expired_in_progress | completed | failed` with `fenceToken`, `needsReconcile`, `payloadHash`; aliases: `tx_status`, `幂等状态`)."),
     // --- HTTP Request Metadata (`std.http`) ---
-    cap_sym!("http.get", "std.http", "(url: str)", "Map<str, any>", "readonly", "allow_domain", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,CAP_CALL_FAILED", "Performs HTTP/HTTPS GET request."),
-    cap_sym!("http.post", "std.http", "(url: str, body: str)", "Map<str, any>", "write", "allow_domain", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,TAINT_VIOLATION,CAP_CALL_FAILED", "Performs HTTP/HTTPS POST request."),
+    cap_sym!("http.get", "std.http", "(url: str, headers?: Map<str, str>)", "Map<str, any>", "readonly", "allow_domain", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,CAP_CALL_FAILED", "Performs HTTP/HTTPS GET request."),
+    cap_sym!("http.post", "std.http", "(url: str, body: str, headers?: Map<str, str>)", "Map<str, any>", "write", "allow_domain", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,TAINT_VIOLATION,CAP_CALL_FAILED", "Performs HTTP/HTTPS POST request."),
     cap_sym!("http.header", "std.http", "(name: str)", "str | null", "readonly", "none", "UNTRUSTED", "recorded_hal", "", "Reads raw inbound HTTP request header in `infal serve` (case-insensitive, Keep-Alive isolated)."),
     cap_sym!("http.headers", "std.http", "()", "Map<str, str>", "readonly", "none", "UNTRUSTED", "recorded_hal", "", "Returns all inbound HTTP request headers in `infal serve`."),
     cap_sym!("http.method", "std.http", "()", "str", "readonly", "none", "CLEAN", "recorded_hal", "", "Returns inbound HTTP method (`GET`, `POST`, etc.) in `infal serve`."),
     cap_sym!("http.path", "std.http", "()", "str", "readonly", "none", "UNTRUSTED", "recorded_hal", "", "Returns inbound HTTP request path in `infal serve`."),
     // --- Networking & IPC (`std.net`) ---
-    cap_sym!("net.get", "std.net", "(url: str)", "Map<str, any>", "readonly", "allow_domain", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,CAP_CALL_FAILED", "HTTP/HTTPS GET returning {status, body, headers}."),
-    cap_sym!("net.post", "std.net", "(url: str, body: str)", "Map<str, any>", "write", "allow_domain", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,TAINT_VIOLATION,CAP_CALL_FAILED", "HTTP/HTTPS POST (blocks outbound PII/SECRET)."),
+    cap_sym!("net.get", "std.net", "(url: str, headers?: Map<str, str>)", "Map<str, any>", "readonly", "allow_domain", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,CAP_CALL_FAILED", "HTTP/HTTPS GET returning {status, body, headers}."),
+    cap_sym!("net.post", "std.net", "(url: str, body: str, headers?: Map<str, str>)", "Map<str, any>", "write", "allow_domain", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,TAINT_VIOLATION,CAP_CALL_FAILED", "HTTP/HTTPS POST (blocks outbound PII/SECRET)."),
     cap_sym!("net.request", "std.net", "(method: str, url: str, body?: str, headers?: Map<str, str>)", "Map<str, any>", "write", "allow_domain", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,TAINT_VIOLATION,CAP_CALL_FAILED", "Full HTTP/HTTPS request with custom method & headers."),
-    cap_sym!("net.tcp_request", "std.net", "(host: str, port: i64, payload: Bytes | str, max_bytes: i64)", "Bytes", "write", "allow_domain", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,CAP_CALL_FAILED", "One-shot TCP request/response."),
+    cap_sym!("net.tcp_request", "std.net", "(host: str, port: i64, payload: Bytes | str, max_bytes?: i64, timeout_ms?: i64)", "Bytes", "write", "allow_domain", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,CAP_CALL_FAILED", "One-shot TCP request/response."),
     cap_sym!("net.tcp_connect", "std.net", "(host: str, port: i64, timeout_ms?: i64)", "Map<str, any>", "write", "allow_domain,max_handles", "CLEAN", "recorded_hal", "POLICY_DENIED,HANDLE_QUOTA_EXCEEDED", "Opens persistent full-duplex TCP connection -> {id, peer, tls}."),
     cap_sym!("net.tls_connect", "std.net", "(host: str, port: i64, opts?: Map<str, any>)", "Map<str, any>", "write", "allow_domain,max_handles", "CLEAN", "recorded_hal", "POLICY_DENIED,HANDLE_QUOTA_EXCEEDED", "Opens pure-Rust TLS 1.3 connection (`ca_pem`, `sni`, `timeout_ms`)."),
     cap_sym!("net.ws_connect", "std.net", "(url: str, opts?: Map<str, any>)", "Map<str, any>", "write", "allow_domain,max_handles", "CLEAN", "recorded_hal", "POLICY_DENIED,HANDLE_QUOTA_EXCEEDED", "Opens RFC 6455 masked ws:// or wss:// WebSocket client."),
     cap_sym!("net.listen", "std.net", "(addr: str)", "Map<str, any>", "write", "allow_listen,max_handles", "CLEAN", "recorded_hal", "POLICY_DENIED,HANDLE_QUOTA_EXCEEDED", "Binds TCP listener -> {id, addr, port}."),
-    cap_sym!("net.tls_listen", "std.net", "(addr: str, cert_pem: str, key_pem: str)", "Map<str, any>", "write", "allow_listen,max_handles", "CLEAN", "recorded_hal", "POLICY_DENIED,HANDLE_QUOTA_EXCEEDED", "Binds pure-Rust TLS 1.3 listener."),
+    cap_sym!("net.tls_listen", "std.net", "(addr: str, cert_pem: str, key_pem?: str)", "Map<str, any>", "write", "allow_listen,max_handles", "CLEAN", "recorded_hal", "POLICY_DENIED,HANDLE_QUOTA_EXCEEDED", "Binds pure-Rust TLS 1.3 listener (`cert_pem=\"self-signed\"` omits `key_pem`)."),
     cap_sym!("net.poll", "std.net", "(handles: List<i64>, timeout_ms: i64)", "List<i64>", "readonly", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Polls network/IPC handles for readiness (cancellable in 25ms slices)."),
     cap_sym!("net.accept", "std.net", "(listener_id: i64, timeout_ms?: i64)", "Map<str, any>", "readonly", "allow_listen,max_handles", "UNTRUSTED", "recorded_hal", "HANDLE_QUOTA_EXCEEDED,CAP_CALL_FAILED", "Accepts inbound TCP/TLS connection."),
     cap_sym!("net.read", "std.net", "(conn_id: i64, max_bytes: i64, timeout_ms?: i64)", "Bytes", "readonly", "none", "UNTRUSTED", "recorded_hal", "CAP_CALL_FAILED", "Reads bytes from TCP/TLS/IPC connection."),
@@ -381,7 +381,7 @@ pub const ALL_SYMBOL_SPECS: &[SymbolSpec] = &[
     cap_sym!("net.close", "std.net", "(handle_id: i64)", "bool", "write", "none", "CLEAN", "recorded_hal", "", "Closes TCP/TLS/WS/UDP/IPC handle and frees quota slot."),
     // --- Embedded SQLite (`std.db`) ---
     cap_sym!("db.query", "std.db", "(sql: str, params?: List<any>)", "List<Map<str, any>>", "readonly", "allow_table", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,CAP_CALL_FAILED", "Parameterized SQLite 3 WAL query (blocks DDL/multi-statement/SQLi)."),
-    cap_sym!("db.exec", "std.db", "(sql: str, params?: List<any>)", "Map<str, any>", "write", "allow_table", "CLEAN", "recorded_hal", "POLICY_DENIED,TAINT_VIOLATION,CAP_CALL_FAILED", "Parameterized SQLite 3 write -> {changes, lastInsertId}."),
+    cap_sym!("db.exec", "std.db", "(sql: str, params?: List<any>)", "Map<str, any>", "write", "allow_table", "CLEAN", "recorded_hal", "POLICY_DENIED,TAINT_VIOLATION,CAP_CALL_FAILED", "Parameterized SQLite 3 write -> {changes, lastInsertId} (opt-in `allow_ddl` / `允许迁移` permits additive `ALTER TABLE ... ADD COLUMN`)."),
     cap_sym!("db.begin", "std.db", "()", "Map<str, any>", "write", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Begins explicit multi-statement SQLite ACID transaction (BEGIN IMMEDIATE)."),
     cap_sym!("db.commit", "std.db", "()", "Map<str, any>", "write", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Commits active explicit SQLite ACID transaction."),
     cap_sym!("db.rollback", "std.db", "()", "Map<str, any>", "write", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Rolls back active explicit SQLite ACID transaction (idempotent no-op if none active)."),
@@ -409,7 +409,7 @@ pub const ALL_SYMBOL_SPECS: &[SymbolSpec] = &[
     cap_sym!("redis.publish", "std.redis", "(id: i64, channel: str, msg: str)", "i64", "write", "none", "CLEAN", "recorded_hal", "TAINT_VIOLATION,CAP_CALL_FAILED", "Publishes message to Redis Pub/Sub channel."),
     cap_sym!("redis.close", "std.redis", "(id: i64)", "bool", "write", "none", "CLEAN", "recorded_hal", "", "Closes Redis connection."),
     // --- Processes & OS Signals (`std.proc`) ---
-    cap_sym!("proc.exec", "std.proc", "(bin: str, argv: List<str>)", "Map<str, any>", "write", "allow_proc", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,CAP_CALL_FAILED", "Zero-shell direct argv execution -> {code, stdout, stderr}."),
+    cap_sym!("proc.exec", "std.proc", "(bin: str, argv?: List<str>, opts?: Map<str, any>)", "Map<str, any>", "write", "allow_proc", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,CAP_CALL_FAILED", "Zero-shell direct argv execution -> {code, stdout, stderr}."),
     cap_sym!("proc.env", "std.proc", "(key: str)", "str | null", "readonly", "allow_env", "UNTRUSTED", "recorded_hal", "POLICY_DENIED", "Reads allowlisted environment variable."),
     cap_sym!("proc.args", "std.proc", "()", "List<str>", "readonly", "none", "UNTRUSTED", "recorded_hal", "", "Returns script CLI arguments."),
     cap_sym!("proc.stdin", "std.proc", "()", "str", "readonly", "none", "UNTRUSTED", "recorded_hal", "", "Reads entire stdin."),
@@ -433,7 +433,7 @@ pub const ALL_SYMBOL_SPECS: &[SymbolSpec] = &[
     cap_sym!("time.now_ms", "std.time", "()", "i64", "readonly", "none", "CLEAN", "recorded_hal", "", "Current Unix epoch milliseconds (recorded verbatim for offline replay)."),
     cap_sym!("time.sleep_ms", "std.time", "(ms: i64)", "f64", "readonly", "none", "CLEAN", "recorded_hal", "", "Sleeps `ms` milliseconds and returns elapsed ms (cancellable in 25ms slices; zero-sleep in offline replay)."),
     // --- FFI (`std.ffi`) ---
-    cap_sym!("ffi.call", "std.ffi", "(lib: str, sym: str, sig: str, args: List<any>)", "any", "write", "allow_ffi", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,CAP_CALL_FAILED", "Calls allowlisted SHA-256-verified cached C-ABI symbol (32 signatures including mut_bytes)."),
+    cap_sym!("ffi.call", "std.ffi", "(lib: str, sym: str, sig: str, args?: List<any>)", "any", "write", "allow_ffi", "UNTRUSTED", "recorded_hal", "POLICY_DENIED,CAP_CALL_FAILED", "Calls allowlisted SHA-256-verified cached C-ABI symbol (32 signatures including mut_bytes)."),
     // --- WebAssembly Sandbox (`std.wasm`) ---
     cap_sym!("wasm.call", "std.wasm", "(component: str, function: str, args?: List<any>)", "any", "write", "allow_wasm", "UNTRUSTED", "recorded_hal", "WASM_POLICY_DENIED,WASM_FUEL_EXCEEDED,WASM_MEMORY_LIMIT_EXCEEDED,WASM_SHA256_MISMATCH", "Executes an exported function from a whitelisted WebAssembly (.wasm) component in an isolated fuel+memory sandbox (returns TAINT_UNTRUSTED)."),
     cap_sym!("wasm.list", "std.wasm", "()", "List<str>", "readonly", "none", "CLEAN", "recorded_hal", "", "Lists WebAssembly components declared in workspace infal.wasm.json."),
@@ -448,7 +448,7 @@ pub const ALL_SYMBOL_SPECS: &[SymbolSpec] = &[
     // --- WebSocket shorthand (`std.ws`) ---
     cap_sym!("ws.connect", "std.ws", "(url: str, headers?: Map<str, str>)", "i64", "write", "allow_domain", "CLEAN", "recorded_hal", "NET_DOMAIN_DENIED", "Connects a WebSocket client to a whitelisted ws:// or wss:// endpoint."),
     cap_sym!("ws.send", "std.ws", "(handle: i64, text: str)", "bool", "write", "none", "CLEAN", "recorded_hal", "", "Sends a UTF-8 WebSocket text frame."),
-    cap_sym!("ws.recv", "std.ws", "(handle: i64)", "Map<str, any>", "readonly", "none", "UNTRUSTED", "recorded_hal", "", "Receives the next WebSocket frame (payload carries TAINT_UNTRUSTED)."),
+    cap_sym!("ws.recv", "std.ws", "(handle: i64, timeout_ms?: i64)", "Map<str, any>", "readonly", "none", "UNTRUSTED", "recorded_hal", "", "Receives the next WebSocket frame (payload carries TAINT_UNTRUSTED)."),
     cap_sym!("ws.close", "std.ws", "(handle: i64)", "bool", "write", "none", "CLEAN", "recorded_hal", "", "Closes a WebSocket connection handle."),
     // --- Crypto HAL (`std.crypto`) ---
     cap_sym!("crypto.random_bytes", "std.crypto", "(len: i64)", "Bytes", "readonly", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "OS CSPRNG random bytes."),

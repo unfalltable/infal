@@ -1,6 +1,6 @@
 // Infal Official Standard Kit: `data_kit` — Composable Pagination, CSV Analytics & SQLite Schema Bootstrap
 // 无重型 ORM 魔法（全句式受控自然语言写法），所有 SQL 参数化执行、所有数据转换纯函数确定性可测。
-// 说明：内置 `cap-sqlite` 宪法禁止破坏性 DDL（DROP/TRUNCATE/ALTER），`执行SQL迁移` 适用于幂等 `CREATE TABLE` / `CREATE INDEX` 初始化脚本并在单条迁移失败时回滚事务。
+// 说明：内置 `cap-sqlite` 默认禁止破坏性 DDL（DROP/TRUNCATE/ALTER）；声明 `底线：允许迁移`（`#policy: allow_ddl`）后允许安全加列 `ALTER TABLE <白名单表> ADD COLUMN`，仍永久禁止 DROP/TRUNCATE/RENAME。`执行SQL迁移` 在单条迁移失败时自动回滚事务。
 套件：分页与数据迁移套件
 底线：最大步数 200000
 
