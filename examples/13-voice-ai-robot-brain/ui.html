@@ -199,11 +199,14 @@ async function pollState() {
     state = await r.json();
     renderSim(state.sim);
     renderVault(state.vault);
-    if (!hydratedHistory && state.history && state.history.length > 0) {
+    if (!hydratedHistory) {
+      document.getElementById('llmProvider').value = state.llm.provider || 'demo';
+      if (state.history && state.history.length > 0) {
+        const area = document.getElementById('traceArea');
+        area.innerHTML = '';
+        [...state.history].slice(0, 5).reverse().forEach(item => renderResult(item));
+      }
       hydratedHistory = true;
-      const area = document.getElementById('traceArea');
-      area.innerHTML = '';
-      [...state.history].slice(0, 5).reverse().forEach(item => renderResult(item));
     }
     const lb = document.getElementById('llmBadge');
     if (state.llm.provider !== 'demo' && state.llm.has_key) {

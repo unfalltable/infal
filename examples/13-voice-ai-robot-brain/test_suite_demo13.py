@@ -76,7 +76,7 @@ def main() -> int:
         def t02():
             sim_state.reset()
             r = brain.execute_command("帮我拿起桌面上的杯子")
-            assert r["ok"] and not r["reused_from_vault"] and len(r["gate_stages"]) == 4, f"unexpected: {r}"
+            assert r["ok"] and not r["reused_from_vault"] and len(r["gate_stages"]) >= 4, f"unexpected: {r}"
             snap = sim_state.snapshot()
             cup = next(o for o in snap["objects"] if o["id"] == "cup")
             assert cup["held"] is True and snap["arm"]["z"] == 210.0 and len(snap["crash_events"]) == 0

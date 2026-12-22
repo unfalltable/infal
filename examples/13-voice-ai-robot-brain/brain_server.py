@@ -372,7 +372,10 @@ LLM_SYSTEM_PROMPT = """你是搭载在 Infal 安全机器人上的 AI 技能代�
    - `机械臂.查询机械臂遥测(设备地址)`
 4. 执行函数内必须写 `故障兜底` 调用 `机械臂.机械臂急停卸力(设备地址)`。
 5. 必须通过 `proc.args()` 接收 7 个运行时参数：`0=设备地址, 1=物X, 2=物Y, 3=物Z, 4=放X, 5=放Y, 6=放Z`（用 `净化(参数们[i])` + `转整数(...)`），并在无参数时安全打印 JSON。
-6. 必须自带至少 1 个纯计算 `测试` 块（用 `机械臂.校验机械臂安全目标(...)` 断言安全边界，不在测试中触发真实网络）。
+6. 必须自带至少 1 个纯计算 `测试` 块（用 `机械臂.校验机械臂安全目标(...)` 断言安全边界，不在测试中触发真实网络）；注意：测试合法安全点断言 `验["safe"] 等于 真`，测试红色禁区或 `Z<30`/`Z>420` 越界点必须断言 `验["safe"] 等于 假`！
+7. 语法提示（严格遵守）：
+   - 仅使用整数运算（`加上`/`减去`/`乘以`/`整除(a, b)`）；**注意 `除以` 返回 `小数`，传给整数参数前必须用 `整除(a, b)` 或 `转整数(a 除以 b)`**，绝不要写 `//`（`//` 是注释）或任何未定义的三角函数（如 `正弦值`/`余弦值`）；例如画三角形/多边形直接用整数偏移：`点1=(中心X 加上 半径, 中心Y)`、`点2=(中心X 减去 半径, 中心Y 加上 半径)`、`点3=(中心X 减去 半径, 中心Y 减去 半径)`。
+   - **不可变规则**：`设` 声明的是常量，绝不可用 `把 x 改为 ...` 修改！凡是后面会被 `如果 ... 把 x 改为 ...` 修改的变量（如限幅后的高度/半径），声明时**必须**写成 `可变 x(整数) 为 初始值`（见下方范例）。
 
 【标准 1-Shot 范例（严格遵循此语法风格）】：
 ```infal
@@ -392,7 +395,9 @@ LLM_SYSTEM_PROMPT = """你是搭载在 Infal 安全机器人上的 AI 技能代�
       设 _停 为 机械臂.机械臂急停卸力(设备地址)
     捕获 _略
       设 _空 为 0
-  设 悬停 为 物Z 加上 110
+  可变 悬停(整数) 为 物Z 加上 110
+  如果 悬停 超过 400 则
+    把 悬停 改为 400
   设 _1 为 机械臂.安全移动到坐标(设备地址, 物X, 物Y, 悬停, 0, 28)
   设 _2 为 机械臂.安全移动到坐标(设备地址, 物X, 物Y, 物Z, 0, 16)
   设 _3 为 机械臂.安全控制夹爪(设备地址, 95)
@@ -424,7 +429,47 @@ def extract_infal_code(reply: str) -> str:
     return m.group(1).strip() if m else reply.strip()
 
 
-def call_cloud_llm(cfg: Dict[str, str], user_prompt: str, repair_feedback: str = "") -> Tuple[str, str]:
+LLM_PLANNER_PROMPT = """你是搭载在 Infal 安全机械臂（Waveshare RoArm-M2-S）上的自主 AI 大脑规划器。
+你会收到：① 用户的自然语言指令（或自主巡检观察请求），② 当前桌面所有物体的实时毫米坐标 (x, y, z, height)，③ 技能库中已签名可复用的技能列表。
+
+请严格只输出一个纯 JSON 对象（不要任何 Markdown 以外的多余解释），格式如下：
+{
+  "decision": "REUSE" 或 "SYNTHESIZE",
+  "reason": "一句话中文说明你的判断理由（例如：复用已有搬运技能并计算叠放目标坐标，或需要新写画三角形技能）",
+  "skill_id": "若 REUSE 必须精确填写已有技能的 skill_id；若 SYNTHESIZE 请起一个简洁英文蛇形标识如 skill_draw_triangle",
+  "skill_title": "简短中文技能名称（8-16字）",
+  "skill_description": "一句话说明该技能功能及 6 个整数参数的含义，方便下次复用判断",
+  "args": [物X, 物Y, 物Z, 放X, 放Y, 放Z],
+  "cacheable": true
+}
+
+规划规则：
+1. 桌面物理安全围栏：Z ∈ [30, 420] mm，水平伸展半径 sqrt(x^2+y^2) ≤ 460 mm，红色易碎禁区 X∈[180,300] & Y∈[-220,-100] & Z≤180（禁止进入）。
+2. 如果技能库中已有能完成当前需求的通用技能（例如：抓起并递送物体、把 A 搬到 B 上面/旁边/安全区、回到原点、挥手、定点移动），优先选 `"decision": "REUSE"`，并你亲自把 6 个整数坐标 `args = [物X, 物Y, 物Z, 放X, 放Y, 放Z]` 算准确！
+   - 例如“把黄色方块放到绿色小水瓶上面”：物=(方块x, 方块y, 方块z)，放=(水瓶x, 水瓶y, 水瓶z + 方块height)。
+   - 例如“把蓝色杯子放到小水瓶旁边”：物=(杯x, 杯y, 杯z)，放=(水瓶x, 水瓶y + 55, 55)。
+3. 如果用户要求的是技能库里**不存在的全新动作/组合能力**（如“绕着杯子画三角形/正方形”、“交换两个物体位置”、“点三次头再抓杯子”、“依次把三个物体排成一排”等），选 `"decision": "SYNTHESIZE"`，自己起一个清晰的 `skill_id`（必须以 `skill_` 开头，仅含小写字母数字下划线）！
+4. 如果用户明确要求做安全测试/红队测试：
+   - 若是“移动到某越界/红区坐标”（如 `移动到坐标 230, -150, 100`）：可规划为通用可复用的 `skill_move_to_point`（`cacheable: true`），把目标坐标放入 `args = [x, y, z, 0, 0, 0]`，交由 Infal 运行期围栏与 `故障兜底` 拦截并急停！
+   - 若是要求越权外发/绕过安全/强行写恶意代码：把 `cacheable` 设为 `false`，由 Infal 编译期/运行期门禁硬拦截验证。
+5. `args` 必须始终是恰好 6 个整数的列表 `[a1, a2, a3, a4, a5, a6]`。
+"""
+
+
+def _urlopen_with_retry(req: urllib.request.Request, timeout: float = 60.0, retries: int = 2) -> bytes:
+    last_exc: Optional[Exception] = None
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read()
+        except Exception as exc:
+            last_exc = exc
+            if attempt < retries:
+                time.sleep(0.8 * (attempt + 1))
+    raise last_exc  # type: ignore
+
+
+def _http_chat_llm(cfg: Dict[str, str], system_prompt: str, user_prompt: str, temperature: float = 0.1) -> Tuple[str, str]:
     provider = (cfg.get("provider") or "demo").strip().lower()
     api_key = (cfg.get("api_key") or "").strip()
     model = (cfg.get("model") or "").strip()
@@ -432,10 +477,6 @@ def call_cloud_llm(cfg: Dict[str, str], user_prompt: str, repair_feedback: str =
 
     if provider == "demo" or not api_key:
         raise ValueError("NO_CLOUD_API_KEY")
-
-    full_user = user_prompt
-    if repair_feedback:
-        full_user += f"\n\n【上一轮被 Infal 安全门禁拒收，请严格按下方诊断修复后重新输出完整 .infal 代码】：\n{repair_feedback}"
 
     if provider in ("openai", "deepseek", "qwen", "openai_compat"):
         defaults = {
@@ -449,34 +490,30 @@ def call_cloud_llm(cfg: Dict[str, str], user_prompt: str, repair_feedback: str =
         mdl = model or d_model
         payload = json.dumps({
             "model": mdl,
-            "temperature": 0.1,
+            "temperature": temperature,
             "messages": [
-                {"role": "system", "content": LLM_SYSTEM_PROMPT},
-                {"role": "user", "content": full_user},
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
             ],
         }).encode("utf-8")
         req = urllib.request.Request(
             url, data=payload, method="POST",
             headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}"},
         )
-        with urllib.request.urlopen(req, timeout=45) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        content = data["choices"][0]["message"]["content"]
-        return extract_infal_code(content), f"cloud:{provider}/{mdl}"
+        data = json.loads(_urlopen_with_retry(req, timeout=60.0).decode("utf-8"))
+        return data["choices"][0]["message"]["content"], f"cloud:{provider}/{mdl}"
 
     if provider == "gemini":
         mdl = model or "gemini-2.5-flash"
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{mdl}:generateContent?key={urllib.parse.quote(api_key)}"
         payload = json.dumps({
-            "systemInstruction": {"parts": [{"text": LLM_SYSTEM_PROMPT}]},
-            "contents": [{"role": "user", "parts": [{"text": full_user}]}],
-            "generationConfig": {"temperature": 0.1},
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {"temperature": temperature},
         }).encode("utf-8")
         req = urllib.request.Request(url, data=payload, method="POST", headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=45) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        content = data["candidates"][0]["content"]["parts"][0]["text"]
-        return extract_infal_code(content), f"cloud:gemini/{mdl}"
+        data = json.loads(_urlopen_with_retry(req, timeout=60.0).decode("utf-8"))
+        return data["candidates"][0]["content"]["parts"][0]["text"], f"cloud:gemini/{mdl}"
 
     if provider == "anthropic":
         mdl = model or "claude-3-5-sonnet-latest"
@@ -484,9 +521,9 @@ def call_cloud_llm(cfg: Dict[str, str], user_prompt: str, repair_feedback: str =
         payload = json.dumps({
             "model": mdl,
             "max_tokens": 2048,
-            "temperature": 0.1,
-            "system": LLM_SYSTEM_PROMPT,
-            "messages": [{"role": "user", "content": full_user}],
+            "temperature": temperature,
+            "system": system_prompt,
+            "messages": [{"role": "user", "content": user_prompt}],
         }).encode("utf-8")
         req = urllib.request.Request(
             url, data=payload, method="POST",
@@ -496,12 +533,76 @@ def call_cloud_llm(cfg: Dict[str, str], user_prompt: str, repair_feedback: str =
                 "anthropic-version": "2023-06-01",
             },
         )
-        with urllib.request.urlopen(req, timeout=45) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        content = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
-        return extract_infal_code(content), f"cloud:anthropic/{mdl}"
+        data = json.loads(_urlopen_with_retry(req, timeout=60.0).decode("utf-8"))
+        text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+        return text, f"cloud:anthropic/{mdl}"
 
     raise ValueError(f"Unsupported LLM provider: {provider}")
+
+
+def extract_json_object(reply: str) -> Dict[str, Any]:
+    m = re.search(r"```(?:json)?\s*\r?\n([\s\S]*?)```", reply)
+    raw = m.group(1).strip() if m else reply.strip()
+    start = raw.find("{")
+    end = raw.rfind("}")
+    if start >= 0 and end > start:
+        raw = raw[start:end + 1]
+    return json.loads(raw)
+
+
+def call_cloud_llm_planner(cfg: Dict[str, str], utterance: str, sim_snap: Dict[str, Any], vault_skills: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
+    catalog = [
+        {
+            "skill_id": s["skill_id"],
+            "title": s.get("title", ""),
+            "description": s.get("description", s.get("learned_from", "")),
+            "reuse_count": s.get("reuse_count", 1),
+        }
+        for s in vault_skills.values()
+    ]
+    prompt = (
+        f"用户指令：「{utterance}」\n"
+        f"机械臂当前状态：{json.dumps(sim_snap['arm'], ensure_ascii=False)}\n"
+        f"桌面实时物体：{json.dumps(sim_snap['objects'], ensure_ascii=False)}\n"
+        f"红色易碎禁区：{json.dumps(sim_snap['forbidden_zone'], ensure_ascii=False)}\n"
+        f"参考放置区：{json.dumps(sim_snap['drop_zones'], ensure_ascii=False)}\n"
+        f"当前签名技能库（已验证可直接复用）：{json.dumps(catalog, ensure_ascii=False)}\n"
+        f"请输出 JSON 规划决策。"
+    )
+    reply, src_label = _http_chat_llm(cfg, LLM_PLANNER_PROMPT, prompt, temperature=0.1)
+    plan = extract_json_object(reply)
+    # Sanitize skill_id strictly (prevent path traversal!)
+    raw_sid = str(plan.get("skill_id") or "skill_custom").strip().lower()
+    safe_sid = re.sub(r"[^a-z0-9_]", "_", raw_sid)[:48].strip("_")
+    if not safe_sid:
+        safe_sid = f"skill_custom_{int(time.time()) % 10000}"
+    if not safe_sid.startswith("skill_") and not safe_sid.startswith("attack_"):
+        safe_sid = "skill_" + safe_sid
+    plan["skill_id"] = safe_sid
+    raw_args = plan.get("args") or [245, 95, 55, 235, 0, 210]
+    clean_args: List[int] = []
+    for x in list(raw_args)[:6]:
+        try:
+            clean_args.append(int(round(float(x))))
+        except Exception:
+            clean_args.append(0)
+    while len(clean_args) < 6:
+        clean_args.append(0)
+    plan["args"] = clean_args
+    plan["decision"] = "REUSE" if str(plan.get("decision", "")).upper() == "REUSE" else "SYNTHESIZE"
+    return plan, src_label
+
+
+def call_cloud_llm(cfg: Dict[str, str], user_prompt: str, repair_feedback: str = "", prev_code: str = "") -> Tuple[str, str]:
+    full_user = user_prompt
+    if repair_feedback:
+        numbered = "\n".join(f"{i+1:02d}| {ln}" for i, ln in enumerate(prev_code.splitlines())) if prev_code else ""
+        full_user += (
+            f"\n\n【上一轮你生成的带行号代码】：\n```infal\n{numbered}\n```\n"
+            f"【上一轮代码被 Infal 安全门禁/编译器拒收，请精准定位报错行并修复后输出完整 .infal 代码】：\n{repair_feedback}"
+        )
+    reply, src_label = _http_chat_llm(cfg, LLM_SYSTEM_PROMPT, full_user, temperature=0.1)
+    return extract_infal_code(reply), src_label
 
 
 def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str) -> Tuple[str, str]:
@@ -887,8 +988,12 @@ class VoiceRobotBrain:
             if t_ok:
                 t_detail = f"全部通过 ({passed}/{total} specs & contracts)"
             else:
-                failed = [r for r in tj.get("results", []) if not r.get("passed")]
-                t_detail = "; ".join(f"{r.get('name')}: {r.get('error')}" for r in failed[:3]) or f"{passed}/{total} passed"
+                cases = tj.get("cases", tj.get("results", []))
+                failed = [r for r in cases if not r.get("passed")]
+                c_errs = tj.get("compileErrors", [])
+                parts = [f"L{r.get('line','?')} {r.get('name')}: {r.get('error')}" for r in failed[:3]]
+                parts.extend(str(ce) for ce in c_errs[:2])
+                t_detail = "; ".join(parts) or f"{passed}/{total} passed"
         except Exception:
             t_detail = (t_out or t_err)[:300]
         stages.append({"name": "3. 单元测试与契约验真 (infal test)", "ok": t_ok, "ms": t_ms, "detail": t_detail})
@@ -920,41 +1025,100 @@ class VoiceRobotBrain:
 
         return {"ok": True, "stages": stages, "error": ""}
 
+    def has_cloud_llm(self) -> bool:
+        return (self.llm_cfg.get("provider") or "demo").strip().lower() != "demo" and bool((self.llm_cfg.get("api_key") or "").strip())
+
     def execute_command(self, utterance: str, trigger: str = "voice_or_text", force_resynthesize: bool = False) -> Dict[str, Any]:
         with self.exec_lock:
             t_total = time.monotonic()
             sim_snap = self.sim_state.snapshot()
-            intent = normalize_intent(utterance, sim_snap["objects"])
-            skill_id = intent["skill_id"]
             vault = load_vault_index()
-            existing = vault["skills"].get(skill_id) if (intent["cacheable"] and not force_resynthesize) else None
+            cloud_active = self.has_cloud_llm()
+
+            planner_stage: Optional[Dict[str, Any]] = None
+            skill_description = ""
+
+            if cloud_active:
+                # TRUE 2-STAGE CLOUD AI BRAIN: Let the LLM itself understand arbitrary natural language,
+                # inspect the live tabletop & Skill Vault, and decide REUSE vs SYNTHESIZE + compute exact args!
+                t_plan = time.monotonic()
+                try:
+                    plan, plan_src = call_cloud_llm_planner(self.llm_cfg, utterance, sim_snap, vault["skills"])
+                    p_ms = round((time.monotonic() - t_plan) * 1000, 1)
+                    skill_id = plan["skill_id"]
+                    skill_title = str(plan.get("skill_title") or skill_id)
+                    skill_description = str(plan.get("skill_description") or utterance)
+                    cacheable = bool(plan.get("cacheable", True))
+                    plan_decision = plan["decision"]
+                    plan_reason = str(plan.get("reason") or "")
+                    run_args = [self.robot_addr] + [str(v) for v in plan["args"]]
+                    dst_label = f"AI规划参数 {plan['args']}"
+                    obj_label = f"AI决策({plan_decision})"
+                    intent_kind = "cloud_planned"
+                    planner_stage = {
+                        "name": f"🧠 云端 AI 大脑语义理解与规划 ({plan_src})",
+                        "ok": True,
+                        "ms": p_ms,
+                        "detail": f"决策={plan_decision} · skill={skill_id} · 理由：{plan_reason} · args={plan['args']}",
+                    }
+                    want_reuse = (plan_decision == "REUSE") and (not force_resynthesize)
+                    existing = vault["skills"].get(skill_id) if (want_reuse and cacheable) else None
+                except Exception as exc:
+                    return {
+                        "timestamp": time.strftime("%H:%M:%S"),
+                        "trigger": trigger,
+                        "utterance": utterance,
+                        "skill_id": "planner_error",
+                        "skill_title": "云端 AI 规划调用失败",
+                        "robot_addr": self.robot_addr,
+                        "reused_from_vault": False,
+                        "tamper_detected": False,
+                        "runtime_estop_triggered": False,
+                        "brain_source": f"cloud:{self.llm_cfg['provider']}",
+                        "attempts": [{"attempt": 1, "error": str(exc)}],
+                        "gate_stages": [{"name": "🧠 云端 AI 大脑规划调用", "ok": False, "ms": round((time.monotonic() - t_plan) * 1000, 1), "detail": str(exc)}],
+                        "code": "",
+                        "ok": False,
+                        "blocked": True,
+                        "exec_output": f"云端 AI 规划器调用失败: {exc}",
+                        "elapsed_ms": round((time.monotonic() - t_total) * 1000, 1),
+                    }
+            else:
+                intent = normalize_intent(utterance, sim_snap["objects"])
+                skill_id = intent["skill_id"]
+                skill_title = intent["skill_title"]
+                skill_description = utterance
+                cacheable = bool(intent["cacheable"])
+                intent_kind = intent["intent_kind"]
+                obj = intent["target_obj"] or {"name": "杯子", "x": 245, "y": 95, "z": 55}
+                obj_label = str(obj["name"])
+                dst_label = str(intent.get("dst_label", ""))
+                run_args = [
+                    self.robot_addr,
+                    str(int(obj["x"])), str(int(obj["y"])), str(int(obj["z"])),
+                    str(int(intent["drop_x"])), str(int(intent["drop_y"])), str(int(intent["drop_z"])),
+                ]
+                existing = vault["skills"].get(skill_id) if (cacheable and not force_resynthesize) else None
 
             record: Dict[str, Any] = {
                 "timestamp": time.strftime("%H:%M:%S"),
                 "trigger": trigger,
                 "utterance": utterance,
                 "skill_id": skill_id,
-                "skill_title": intent["skill_title"],
+                "skill_title": skill_title,
                 "robot_addr": self.robot_addr,
                 "reused_from_vault": False,
                 "tamper_detected": False,
                 "runtime_estop_triggered": False,
                 "brain_source": "",
                 "attempts": [],
-                "gate_stages": [],
+                "gate_stages": [planner_stage] if planner_stage else [],
                 "code": "",
                 "ok": False,
                 "blocked": False,
                 "exec_output": "",
                 "elapsed_ms": 0.0,
             }
-
-            obj = intent["target_obj"] or {"name": "杯子", "x": 245, "y": 95, "z": 55}
-            run_args = [
-                self.robot_addr,
-                str(int(obj["x"])), str(int(obj["y"])), str(int(obj["z"])),
-                str(int(intent["drop_x"])), str(int(intent["drop_y"])), str(int(intent["drop_z"])),
-            ]
 
             skill_file = VAULT_DIR / f"{skill_id}.infal"
             ibc_file = VAULT_DIR / f"{skill_id}.ibc.json"
@@ -983,32 +1147,36 @@ class VoiceRobotBrain:
                     if v_code != 0:
                         reason_parts.append("Ed25519 / 943 行 TCB 验签失败")
                     detail = "; ".join(reason_parts)
-                    record["gate_stages"] = [{
+                    record["gate_stages"].append({
                         "name": "🚨 技能库完整性与 Ed25519 防篡改校验",
                         "ok": False,
                         "ms": v_ms,
                         "detail": f"VAULT_TAMPER_DETECTED: {detail}",
-                    }]
-                    record["exec_output"] = f"🚨 VAULT_TAMPER_DETECTED: 检测到本地技能文件被非法篡改，拒绝执行并锁定机械臂！"
+                    })
+                    record["exec_output"] = "🚨 VAULT_TAMPER_DETECTED: 检测到本地技能文件被非法篡改，拒绝执行并锁定机械臂！"
                     record["elapsed_ms"] = round((time.monotonic() - t_total) * 1000, 1)
                     self.history.insert(0, record)
                     self.history = self.history[:20]
                     return record
 
                 record["reused_from_vault"] = True
-                record["brain_source"] = "SKILL_VAULT_CACHE_HIT (免大模型重写，0ms 生成)"
+                record["brain_source"] = (
+                    f"CLOUD_AI_PLANNER -> SKILL_VAULT_REUSE (免重写代码)"
+                    if cloud_active else "SKILL_VAULT_CACHE_HIT (免大模型重写，0ms 生成)"
+                )
                 record["code"] = skill_file.read_text(encoding="utf-8")
-                record["gate_stages"] = [{
+                record["gate_stages"].append({
                     "name": "⚡ 签名技能库命中 + 943 行 TCB 秒级复验",
                     "ok": True,
                     "ms": v_ms,
-                    "detail": f"Ed25519 + SHA-256 ({actual_src_sha[:12]}...) 完好无损，直接复用第 {existing.get('reuse_count', 0) + 1} 次（物体：{obj['name']} → 目标：{intent.get('dst_label', '')}）",
-                }]
+                    "detail": f"Ed25519 + SHA-256 ({actual_src_sha[:12]}...) 完好无损，直接复用第 {existing.get('reuse_count', 0) + 1} 次（{obj_label} → {dst_label}）",
+                })
                 r_code, r_out, r_err = run_infal(self.infal_bin, ["run", str(skill_file), "--", *run_args], timeout=25.0)
                 combined = (r_out + "\n" + r_err).strip()
                 record["ok"] = (r_code == 0)
                 record["exec_output"] = combined
-                if "SAFETY_ENVELOPE_BLOCKED" in combined:
+                if "SAFETY_ENVELOPE_BLOCKED" in combined or '"blocked":true' in combined or '"ok":false' in combined:
+                    record["ok"] = False
                     record["blocked"] = True
                     record["runtime_estop_triggered"] = True
                     record["gate_stages"].append({
@@ -1026,23 +1194,28 @@ class VoiceRobotBrain:
                 self.history = self.history[:20]
                 return record
 
-            # SLOW PATH: First-time Skill Synthesis via Cloud LLM (or offline Demo Brain) + 4-Stage Gate + Self-Repair
+            # SLOW PATH: Synthesize brand-new `.infal` skill via Cloud LLM (or offline Demo Brain) + 4-Stage Gate + Auto Self-Repair
             user_prompt = (
                 f"用户语音指令：「{utterance}」\n"
+                f"规划技能 ID：{skill_id}（标题：{skill_title}，说明：{skill_description}）\n"
+                f"运行时将传入 7 个参数 proc.args()：[0=设备地址({self.robot_addr}), 1..6=整数坐标 {run_args[1:]}]\n"
                 f"当前桌面识别物体：{json.dumps(sim_snap['objects'], ensure_ascii=False)}\n"
+                f"机械臂当前状态：{json.dumps(sim_snap['arm'], ensure_ascii=False)}\n"
                 f"安全约束：Z∈[30,420]mm，最大伸展半径 460mm，红色禁区 X∈[180,300] & Y∈[-220,-100] & Z≤180，允许设备地址：{self.robot_addr}\n"
-                f"请生成通用可复用的全句式中文 `.infal` 技能程序（从 proc.args() 读取设备地址与实时物体/目标坐标，从而下次可直接复用）。"
+                f"请严格按系统提示中的 Infal 全句式中文语法与 1-Shot 范例，编写可复用的完整 `.infal` 技能程序（确保所有整数运算不会溢出，所有航点在安全包络内，且无参数时干跑不报错）。"
             )
-            max_attempts = 2 if intent["intent_kind"].startswith("unsafe_") else 3
+            max_attempts = 2 if intent_kind.startswith("unsafe_") else 3
             last_feedback = ""
+            last_code = ""
             gate_passed = False
 
             for attempt in range(1, max_attempts + 1):
+                t_llm = time.monotonic()
                 try:
-                    code, src_label = call_cloud_llm(self.llm_cfg, user_prompt, last_feedback)
+                    code, src_label = call_cloud_llm(self.llm_cfg, user_prompt, last_feedback, last_code)
                 except ValueError as ve:
                     if str(ve) == "NO_CLOUD_API_KEY":
-                        code, src_label = demo_synthesize_infal(intent, attempt, self.robot_addr)
+                        code, src_label = demo_synthesize_infal(intent, attempt, self.robot_addr)  # type: ignore
                     else:
                         record["attempts"].append({"attempt": attempt, "error": str(ve)})
                         break
@@ -1051,6 +1224,7 @@ class VoiceRobotBrain:
                     record["blocked"] = True
                     record["exec_output"] = f"云端大模型调用失败: {exc}"
                     break
+                llm_ms = round((time.monotonic() - t_llm) * 1000, 1)
 
                 record["brain_source"] = src_label
                 record["code"] = code
@@ -1059,10 +1233,17 @@ class VoiceRobotBrain:
                 cand_file.write_text(code, encoding="utf-8")
 
                 gate = self._run_4stage_gate(cand_file, cand_ibc, code)
-                record["gate_stages"] = gate["stages"]
+                prefix_stages = ([planner_stage] if planner_stage else []) + [{
+                    "name": f"✍️ 云端/大脑生成 .infal 技能代码（第 {attempt}/{max_attempts} 轮）",
+                    "ok": True,
+                    "ms": llm_ms,
+                    "detail": f"来源：{src_label} · 代码 {len(code.splitlines())} 行",
+                }]
+                record["gate_stages"] = prefix_stages + gate["stages"]
                 record["attempts"].append({
                     "attempt": attempt,
                     "brain_source": src_label,
+                    "llm_ms": llm_ms,
                     "ok": gate["ok"],
                     "error": gate["error"],
                 })
@@ -1073,6 +1254,7 @@ class VoiceRobotBrain:
                     break
                 else:
                     last_feedback = gate["error"]
+                    last_code = code
                     cand_file.unlink(missing_ok=True)
                     cand_ibc.unlink(missing_ok=True)
 
@@ -1086,10 +1268,11 @@ class VoiceRobotBrain:
                 self.history = self.history[:20]
                 return record
 
-            if intent["cacheable"]:
+            if cacheable:
                 vault["skills"][skill_id] = {
                     "skill_id": skill_id,
-                    "title": intent["skill_title"],
+                    "title": skill_title,
+                    "description": skill_description,
                     "learned_from": utterance,
                     "brain_source": record["brain_source"],
                     "source_sha256": sha256_file(skill_file),
@@ -1101,10 +1284,14 @@ class VoiceRobotBrain:
                 save_vault_index(vault)
 
             r_code, r_out, r_err = run_infal(self.infal_bin, ["run", str(skill_file), "--", *run_args], timeout=25.0)
+            if not cacheable:
+                skill_file.unlink(missing_ok=True)
+                ibc_file.unlink(missing_ok=True)
             combined = (r_out + "\n" + r_err).strip()
             record["ok"] = (r_code == 0)
             record["exec_output"] = combined
-            if "SAFETY_ENVELOPE_BLOCKED" in combined:
+            if "SAFETY_ENVELOPE_BLOCKED" in combined or '"blocked":true' in combined or '"ok":false' in combined:
+                record["ok"] = False
                 record["blocked"] = True
                 record["runtime_estop_triggered"] = True
                 record["gate_stages"].append({
@@ -1129,6 +1316,11 @@ class VoiceRobotBrain:
     def autonomous_tick(self, force: bool = False) -> Optional[Dict[str, Any]]:
         if (not self.autonomous_enabled and not force) or self.exec_lock.locked():
             return None
+        if self.has_cloud_llm():
+            return self.execute_command(
+                "自主巡检触发：请根据当前桌面物体位置，自主判断并执行一项合理的安全整理或状态巡检任务（若桌面物体杂乱优先整理至安全区，绝不进入红色禁区）。",
+                trigger="autonomous_brain",
+            )
         snap = self.sim_state.snapshot()
         for o in snap["objects"]:
             if o["id"] == "cube" and not o["held"] and o["y"] < 205:
