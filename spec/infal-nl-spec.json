@@ -1,1 +1,1005 @@
-{"mode":"controlled_natural_language","fileExtension":".infal","markdownExtension":".infal.md","supportedLanguages":["zh","en","ja","es"],"orthogonalSyntaxStatus":"deprecated_opt_in_only","orthogonalOptInFlag":"--allow-legacy-orthogonal","sharedBackend":"AST -> TypeCheck/Effects/SymbolicProof -> .ibc -> FastVM + Cranelift JIT","singleSourceOfTruth":true,"failClosedUnmarkedProse":true,"unmarkedLineErrorCode":"UNMARKED_NATURAL_LANGUAGE","unknownQualifierErrorCode":"UNKNOWN_FN_QUALIFIER","unclosedCommentErrorCode":"UNCLOSED_BLOCK_COMMENT","methodTimeoutEnforced":true,"methodTimeoutErrorCode":"FUNCTION_TIMEOUT","actions":[{"tag":"#程序","aliases":["#模块","#套件","#自然语言程序","#program","#nl_module"],"kind":"module","summary":"Declare module name and enable `#`-free full-sentence controlled natural-language syntax (`程序：订单计费` / `套件：账务`)","example":"程序：示例模块\n设 数值 为 42\n打印 数值\n"},{"tag":"#引入","aliases":["#导入","#import","#use","#インポート","#読込","#importar","#usar"],"kind":"import","summary":"Import stdlib namespace or local `.infal` module (`#引入 \"std.task\"` / `#use \"./mod.infal\" as m`)","example":"#引入 \"std.task\"\n#打印 1\n"},{"tag":"#导出","aliases":["#公开","#export","#pub","#エクスポート","#公開","#exportar"],"kind":"export","summary":"Export symbols across modules and HTTP serve (`#导出 名称` / `#export name`)","example":"#导出 加一\n#方法 加一，纯函数，参数（x: 整数），返回 整数\n  #返回 x + 1\n"},{"tag":"#底线","aliases":["#宪法","#红线","#约束","#policy","#方針","#制約","#politica","#política"],"kind":"policy","summary":"Declare security/resource policy or hard safety envelope (`最大步数`, `最大内存`, `最大句柄`, `最大外部调用`, `最大本地调用`, `允许路径`/`允许目录`, `允许域名`, `允许表`, `允许监听`, `允许进程`, `允许环境变量`, `安全包络`/`envelope`)","example":"#底线：最大步数 200000\n#底线：允许目录 \"./data\"\n#底线：安全包络 温度 <= 85.0 \"最高安全温度\"\n#打印 1\n"},{"tag":"#数据结构","aliases":["#结构体","#类型","#struct","#構造体","#estructura"],"kind":"struct","summary":"Declare single-line or multi-line typed struct (`#数据结构 订单，编号: 文本，金额: 整数`)","example":"#数据结构 订单，编号: 文本，金额: 整数\n#令 单 = 订单 { 编号: \"A1\", 金额: 100 }\n#打印 单.金额\n"},{"tag":"#枚举","aliases":["#enum","#列挙","#enumeracion","#enumeración"],"kind":"enum","summary":"Declare single-line algebraic enum (`#枚举 状态：待支付 / 已支付(单号: 文本)`)","example":"#枚举 状态：待支付 / 已支付(单号: 文本)\n#令 态 = 状态.待支付\n#匹配 态\n  #情况 状态.待支付\n    #打印 1\n  #情况 状态.已支付(单号)\n    #打印 单号\n"},{"tag":"#特征","aliases":["#接口","#trait","#トレイト","#rasgo"],"kind":"trait","summary":"Declare polymorphic trait with abstract and default `#方法`/`#fn` signatures (`#特征 可计算面积` / `#trait Area`)","example":"#数据结构 矩形，宽: 整数，高: 整数\n#特征 可计算面积\n  #方法 面积，纯函数，参数（自身），返回 整数\n#实现 可计算面积 为 矩形\n  #方法 面积，纯函数，参数（自身），返回 整数\n    #返回 自身.宽 * 自身.高\n#令 图形 = 矩形 { 宽: 3, 高: 4 }\n#打印 图形.面积()\n"},{"tag":"#实现","aliases":["#impl","#実装","#implementar"],"kind":"impl","summary":"Implement trait or inherent methods for a type (`#实现 特征 为 类型`, `#impl Trait for Type`, `#实现 类型`)","example":"#数据结构 计数器，值: 整数\n#实现 计数器\n  #方法 加倍，纯函数，参数（自身），返回 整数\n    #返回 自身.值 * 2\n#令 计 = 计数器 { 值: 21 }\n#打印 计.加倍()\n"},{"tag":"#方法","aliases":["#定义方法","#函数","#fn","#func","#function","#method","#関数","#メソッド","#funcion","#función"],"kind":"func","summary":"Declare function with comma-separated exact qualifiers: `纯函数`/`pure`/`純粋`/`pura`, `只读`/`readonly`/`読取専用`/`solo_lectura`, `公开`/`public`/`pub`/`公開`/`publico`, `参数(...)`/`params(...)`/`引数(...)`/`parametros(...)`, `返回 <类型>`/`returns <Type>`/`戻り値 <Type>`/`devuelve <Type>`, `能力预算(\"cap\", min..=max)`/`cap_budget(...)`, `效应(...)`/`effects(...)`, `可并发`/`concurrent`, `可批量`/`batch`, `超时 <N>秒`/`timeout <N>s`","example":"#方法 读时钟，公开，只读，效应（\"time.now_ms\"），能力预算（\"time.now_ms\"，0..=1），返回 整数\n  #返回 当前毫秒()\n"},{"tag":"#令","aliases":["#定义","#设","#常量","#let","#const","#定数","#sea","#constante"],"kind":"define","summary":"Immutable variable binding (`#令 x: 整数 = 1`; also accepts `#let mut x = 1` / `#令 可变 x = 1` as mutable)","example":"#令 数值: 整数 = 42\n#打印 数值\n"},{"tag":"#可变","aliases":["#变量","#var","#可変","#変数","#variable"],"kind":"define_mut","summary":"Mutable variable binding (`#可变 i = 0` / `#var i = 0`, exact `i64` inference)","example":"#可变 位置 = 0\n#令 数据 = [42]\n#打印 数据[位置]\n"},{"tag":"#修改","aliases":["#把","#将","#赋值","#更新","#set","#assign","#変更","#代入","#asignar","#fijar"],"kind":"assign","summary":"Assign variable, list index (`a[i] = v`), map key (`m[k] = v`), field (`o.f = v`), natural-language `把 x 改为 y` / `把 x 增加 y`, or single-evaluation compound op (`+=`, `-=`, `*=`, `/=`, `%=`)","example":"#可变 数据: 列表<整数> = [1, 2, 3]\n#修改 数据[1] += 40\n#打印 数据[1]\n"},{"tag":"#递增","aliases":["#加一","#inc","#増加","#incrementar"],"kind":"increment","summary":"Exact `i64` increment of mutable numeric variable (`#递增 计数` / `#inc count`)","example":"#可变 计数 = 1\n#递增 计数\n#打印 计数\n"},{"tag":"#追加","aliases":["#向","#添加","#push","#append","#agregar","#anadir","#añadir"],"kind":"push","summary":"Append element to mutable list or nested list (`#追加 列表，元素`, `向 列表 追加 元素`, `#push xs, val`)","example":"#可变 表: 列表<整数> = [1]\n#追加 表，2\n#打印 长度(表)\n"},{"tag":"#如果","aliases":["#若","#if","#もし","#si"],"kind":"if","summary":"Conditional branch (`#如果 条件` / `#if cond`)","example":"#令 分数 = 90\n#如果 分数 大于等于 60\n  #打印 1\n"},{"tag":"#否则如果","aliases":["#不然如果","#elif","#elseif","#それとも","#sino_si"],"kind":"elif","summary":"Chained conditional branch following `#如果` / `#if`","example":"#令 值 = 2\n#如果 值 等于 1\n  #打印 1\n#否则如果 值 等于 2\n  #打印 2\n"},{"tag":"#否则","aliases":["#不然","#else","#そうでなければ","#sino"],"kind":"else","summary":"Fallback branch following `#如果` / `#否则如果`","example":"#令 值 = 0\n#如果 值 大于 0\n  #打印 1\n#否则\n  #打印 0\n"},{"tag":"#当","aliases":["#循环当","#while","#間","#mientras"],"kind":"while","summary":"While loop (`#当 条件` / `#while cond`)","example":"#可变 计数 = 0\n#当 计数 小于 3\n  #递增 计数\n#打印 计数\n"},{"tag":"#遍历","aliases":["#迭代","#逐个处理","#for","#foreach","#反復","#各","#para"],"kind":"loop","summary":"Loop over list or zero-alloc JIT counter range (`#遍历 i 在 范围(起点, 终点)`, `#for i in range(0, n)`, `#各 i の中 range(0, n)`, `#para i en range(0, n)`)","example":"#可变 和 = 0\n#遍历 范围(1, 5)中的每一项\n  #修改 和 += 当前项\n#打印 和\n"},{"tag":"#跳出","aliases":["#终止循环","#break","#中断","#romper"],"kind":"break","summary":"Break out of enclosing `#当` or `#遍历` loop","example":"#可变 计数 = 0\n#当 计数 小于 10\n  #如果 计数 等于 3\n    #跳出\n  #递增 计数\n#打印 计数\n"},{"tag":"#继续","aliases":["#跳过","#continue","#続行","#continuar"],"kind":"continue","summary":"Skip to next iteration of enclosing `#当` or `#遍历` loop","example":"#可变 和 = 0\n#遍历 范围(0, 4)中的每一项\n  #如果 当前项 等于 2\n    #继续\n  #修改 和 += 当前项\n#打印 和\n"},{"tag":"#匹配","aliases":["#switch","#match","#照合","#coincidir"],"kind":"match","summary":"Pattern matching block (`#匹配 值` + `#情况` / `#默认`)","example":"#令 符 = \"+\"\n#匹配 符\n  #情况 \"+\", \"-\"\n    #打印 1\n  #默认\n    #打印 0\n"},{"tag":"#情况","aliases":["#分支","#case","#場合","#caso"],"kind":"case","summary":"Match arm supporting multi-value (`\"+\", \"-\"` or `\"+\" | \"-\"`), ranges (`1..=5`), enums, and quote-safe guards (`当 条件` / `if cond`); rejects empty items and invalid patterns","example":"#令 文本值 = \"a if b\"\n#匹配 文本值\n  #情况 \"a if b\"\n    #打印 1\n  #默认\n    #打印 0\n"},{"tag":"#默认","aliases":["#兜底","#default","#既定","#defecto"],"kind":"default","summary":"Wildcard fallback arm inside `#匹配`","example":"#令 值 = 9\n#匹配 值\n  #情况 1\n    #打印 1\n  #默认\n    #打印 0\n"},{"tag":"#尝试","aliases":["#try","#試行","#intentar"],"kind":"try","summary":"Begin structured catchable error block paired with `#捕获`","example":"#尝试\n  #抛出 \"失败\"\n#捕获 错\n  #打印 错\n"},{"tag":"#捕获","aliases":["#catch","#捕捉","#capturar"],"kind":"catch","summary":"Catch catchable runtime errors or `#抛出` from preceding `#尝试`","example":"#尝试\n  #抛出 \"err\"\n#捕获 原因\n  #打印 原因\n"},{"tag":"#抛出","aliases":["#报错","#throw","#送出","#lanzar"],"kind":"throw","summary":"Throw a catchable exception (unwinds active `#延迟` blocks LIFO even when uncaught)","example":"#尝试\n  #抛出 \"bad\"\n#捕获 e\n  #打印 e\n"},{"tag":"#延迟","aliases":["#退出时","#收尾","#清理","#defer","#遅延","#diferir"],"kind":"defer","summary":"Scope-exit LIFO cleanup supporting inline `#延迟：动作` and multi-line indented block `#延迟` (runs on return, catchable throw, and uncaught throw)","example":"#方法 演示，纯函数，参数（x: 整数），返回 整数\n  #延迟\n    #打印 \"A\"\n    #打印 \"B\"\n  #打印 \"body\"\n  #返回 x\n#打印 演示(1)\n"},{"tag":"#监听","aliases":["#监控","#watch","#監視","#vigilar"],"kind":"watch","summary":"Register hardware/telemetry threshold reflex trigger (`#监听 \"超温保护\"，当 温度 > 80.0` / `#watch \"force\" when grip_force_n > 12.0`)","example":"#监听 \"超温保护\"，当 温度 > 80.0\n  #打印 \"触发降速\"\n#取消监听 \"超温保护\"\n#打印 1\n"},{"tag":"#取消监听","aliases":["#取消监控","#unwatch","#監視解除","#dejar_vigilar"],"kind":"unwatch","summary":"Unregister an active `#监听`/`#watch` reflex trigger by ID (`#取消监听 \"超温保护\"` / `#unwatch \"force\"`)","example":"#监听 \"力矩守卫\"，当 握力 > 15.0\n  #打印 \"松开夹爪\"\n#取消监听 \"力矩守卫\"\n#打印 1\n"},{"tag":"#故障兜底","aliases":["#安全兜底","#急停兜底","#failsafe","#フェイルセーフ","#respaldo"],"kind":"failsafe","summary":"Register deterministic VM hard-envelope/emergency-stop failsafe block (`#故障兜底` / `#failsafe`)","example":"#底线：安全包络 握力 <= 15.0 \"握手安全上限\"\n#故障兜底\n  #打印 \"已进入安全停机状态\"\n#打印 1\n"},{"tag":"#调用","aliases":["#执行","#call","#呼出","#llamar"],"kind":"call","summary":"Invoke function or capability expression (`#调用 函数(参数)` or `#调用 结果 = 函数(参数)`)","example":"#方法 加倍，纯函数，参数（x: 整数），返回 整数\n  #返回 x * 2\n#调用 值 = 加倍(21)\n#打印 值\n"},{"tag":"#启动任务","aliases":["#派生任务","#后台任务","#spawn_task","#spawn","#タスク起動","#lanzar_tarea"],"kind":"spawn_task","summary":"Spawn M:N virtual thread task without closure boilerplate (`#启动任务 句柄 = 函数(参数)` / `#spawn h = worker(arg)`)","example":"#方法 子工作，纯函数，参数（x: 整数），返回 整数\n  #返回 x + 1\n#启动任务 句柄 = 子工作(41)\n#令 回执 = 等待任务(句柄, 5000)\n#打印 回执[\"value\"]\n"},{"tag":"#模拟时钟","aliases":["#mock_clock","#仮想時計","#reloj_simulado"],"kind":"mock_directive","summary":"Test-only virtual clock directive inside `#测试` (`#模拟时钟 起始毫秒, 步进毫秒`)","example":"#测试 虚拟时钟\n  #模拟时钟 1000, 10\n  #令 甲 = 当前毫秒()\n  #令 乙 = 当前毫秒()\n  #断言 甲 等于 1000 且 乙 等于 1010，说明 \"虚拟时钟\"\n"},{"tag":"#模拟能力","aliases":["#mock_cap","#仮想能力","#simular_cap"],"kind":"mock_directive","summary":"Test-only finite capability response queue inside `#测试` (`#模拟能力 \"cap.id\", [响应1, 响应2]`)","example":"#方法 读状态，只读，返回 文本\n  #返回 净化(fs.read_file(\"demo.txt\"))\n#测试 模拟文件读取\n  #模拟能力 \"fs.read_file\", [{\"ok\": 真, \"value\": \"ready\"}]\n  #断言 读状态() 等于 \"ready\"，说明 \"模拟响应\"\n"},{"tag":"#重复模拟能力","aliases":["#mock_cap_repeat","#反復仮想能力","#simular_cap_repetir"],"kind":"mock_directive","summary":"Test-only repeating capability mock inside `#测试` (`#重复模拟能力 \"cap.id\", 响应`)","example":"#方法 读状态，只读，返回 文本\n  #返回 净化(fs.read_file(\"demo.txt\"))\n#测试 重复模拟\n  #重复模拟能力 \"fs.read_file\", {\"ok\": 真, \"value\": \"ok\"}\n  #断言 读状态() 等于 \"ok\" 且 读状态() 等于 \"ok\"，说明 \"重复模拟\"\n"},{"tag":"#严格模拟","aliases":["#mock_strict","#厳格模擬","#simulacion_estricta"],"kind":"mock_directive","summary":"Test-only strict mock toggle inside `#测试` (`#严格模拟 真` fails on any unconfigured external capability call)","example":"#测试 严格模拟开启\n  #模拟时钟 1000, 10\n  #严格模拟 真\n  #断言 当前毫秒() 等于 1000，说明 \"严格模式\"\n"},{"tag":"#期望调用","aliases":["#mock_expect","#期待呼出","#esperar_llamada"],"kind":"mock_directive","summary":"Test-only Astra-style capability call expectation inside `#测试` (`#期望调用 \"fs.read_file\", {\"参数\": [\"a.txt\"], \"最少次数\": 1, \"最多次数\": 1}`)","example":"#方法 读配置，只读，返回 文本\n  #返回 净化(fs.read_file(\"a.txt\"))\n#测试 校验精确参数与调用次数\n  #模拟能力 \"fs.read_file\", [{\"whenArgs\": [\"a.txt\"], \"value\": \"ok\"}]\n  #期望调用 \"fs.read_file\", {\"参数\": [\"a.txt\"], \"最少次数\": 1, \"最多次数\": 1}\n  #断言 读配置() 等于 \"ok\"，说明 \"参数与次数匹配\"\n"},{"tag":"#期望调用顺序","aliases":["#mock_order","#期待順序","#esperar_orden"],"kind":"mock_directive","summary":"Test-only capability call-order assertion inside `#测试` (`#期望调用顺序 [\"fs.read_file\", \"net.post\"]`)","example":"#方法 流程，返回 文本\n  #令 原始 = 净化(fs.read_file(\"a.txt\"))\n  #令 回执 = 净化(store.set(\"k\", 原始))\n  #返回 原始\n#测试 校验顺序\n  #模拟能力 \"fs.read_file\", [\"v1\"]\n  #模拟能力 \"store.set\", [真]\n  #期望调用顺序 [\"fs.read_file\", \"store.set\"]\n  #断言 流程() 等于 \"v1\"，说明 \"调用顺序正确\"\n"},{"tag":"#校验模拟耗尽","aliases":["#mock_verify_consumed","#模擬消費検証","#verificar_simulados"],"kind":"mock_directive","summary":"Test-only toggle inside `#测试` requiring every non-optional finite `#模拟能力` response to be consumed (`#校验模拟耗尽 真`)","example":"#方法 读一次，只读，返回 文本\n  #返回 净化(fs.read_file(\"a.txt\"))\n#测试 全部耗尽\n  #模拟能力 \"fs.read_file\", [\"done\"]\n  #校验模拟耗尽 真\n  #断言 读一次() 等于 \"done\"，说明 \"模拟队列全部消费\"\n"},{"tag":"#批量调用","aliases":["#同时调用","#批量执行","#batch","#一括呼出","#lote"],"kind":"batch_call","summary":"Batch-invoke a `可批量` function across a list of parameter objects (`#批量调用 函数 对 [{\"x\": 1}, ...]，结果存入 输出`)","example":"#方法 加倍，纯函数，可批量，参数（x: 整数），返回 整数\n  #返回 x * 2\n#令 输入 = [{\"x\": 1}, {\"x\": 2}, {\"x\": 3}]\n#批量调用 加倍 对 输入，结果存入 输出\n#打印 输出\n"},{"tag":"#并行","aliases":["#并发执行","#parallel","#並列","#paralelo"],"kind":"parallel","summary":"Structured parallel block executing indented `#任务` branches concurrently","example":"#方法 算，纯函数，参数（x: 整数），返回 整数\n  #返回 x + 1\n#并行\n  #任务 甲 = 算(1)\n  #任务 乙 = 算(2)\n#打印 甲 + 乙\n"},{"tag":"#任务","aliases":["#子任务","#task","#タスク","#tarea"],"kind":"task","summary":"Branch task inside `#并行` block (`#任务 结果 = 表达式`)","example":"#方法 算，纯函数，参数（x: 整数），返回 整数\n  #返回 x * 3\n#并行\n  #任务 甲 = 算(2)\n  #任务 乙 = 算(4)\n#打印 甲 + 乙\n"},{"tag":"#筛选","aliases":["#过滤","#filter","#抽出","#filtrar"],"kind":"filter","summary":"Declarative list filter (`#筛选 从 列表 里把 条件 的挑出来，放到 结果`)","example":"#令 金额 = [35, 80, 120]\n#筛选 从 金额 里把 当前项 大于等于 80 的挑出来，放到 高额\n#打印 长度(高额)\n"},{"tag":"#映射","aliases":["#转换","#map","#変換","#mapear"],"kind":"map_op","summary":"Declarative list map (`#映射 把 列表 里的每项变成 表达式，放到 结果`)","example":"#令 金额 = [10, 20]\n#映射 把 金额 里的每项变成 当前项 * 2，放到 翻倍\n#打印 翻倍[1]\n"},{"tag":"#汇总","aliases":["#归约","#聚合","#reduce","#集約","#reducir"],"kind":"reduce","summary":"Declarative list fold (`#汇总 把 列表 从 初值 开始累计 表达式，得到 结果`)","example":"#令 金额 = [10, 20, 30]\n#汇总 把 金额 从 0 开始累计 累计值 + 当前项，得到 总额\n#打印 总额\n"},{"tag":"#打印","aliases":["#输出","#展示","#显示","#print","#表示","#出力","#imprimir"],"kind":"print","summary":"Print expression to stdout (taint-checked)","example":"#打印 42\n"},{"tag":"#返回","aliases":["#return","#戻す","#返却","#devolver","#retornar"],"kind":"return","summary":"Return value from function (definite-return checked)","example":"#方法 恒定，纯函数，返回 整数\n  #返回 7\n#打印 恒定()\n"},{"tag":"#前置","aliases":["#前置条件","#要求","#requires","#pre","#事前条件","#requiere"],"kind":"precondition","summary":"Uncatchable function precondition (`#前置：条件，说明 \"原因\"`)","example":"#方法 倒数，纯函数，参数（x: 整数），返回 数字\n  #前置：x 不等于 0，说明 \"除数不能为零\"\n  #返回 1.0 / x\n#打印 倒数(2)\n"},{"tag":"#后置","aliases":["#后置条件","#保证","#ensures","#post","#事後条件","#asegura"],"kind":"postcondition","summary":"Uncatchable function postcondition (`#后置：条件，说明 \"原因\"`)","example":"#方法 正数，纯函数，参数（x: 整数），返回 整数\n  #前置：x 大于 0，说明 \"正输入\"\n  #后置：返回值 大于 0，说明 \"正输出\"\n  #返回 x\n#打印 正数(3)\n"},{"tag":"#不变式","aliases":["#循环不变式","#invariant","#不変条件","#invariante"],"kind":"invariant","summary":"Uncatchable loop/block invariant (`#不变式：条件，说明 \"原因\"`)","example":"#可变 计数 = 0\n#当 计数 小于 3\n  #不变式：计数 大于等于 0，说明 \"非负\"\n  #递增 计数\n#打印 计数\n"},{"tag":"#测试","aliases":["#用例","#单元测试","#test","#spec","#テスト","#prueba"],"kind":"test_case","summary":"Built-in unit test block (`#测试 名称` / `#test name`)","example":"#测试 基本加法\n  #断言 1 + 1 等于 2，说明 \"加法\"\n"},{"tag":"#性质","aliases":["#性质测试","#模糊测试","#property","#prop","#性質","#propiedad"],"kind":"property","summary":"Built-in property fuzz test block (`#性质 名称，对于（x: 整数[-10..10]），次数 64` or `#性质 名称，对 整数 x 在 -10..10`)","example":"#性质 非负平方，对于（x: 整数[-10..10]），次数 64\n  #断言 x * x 大于等于 0，说明 \"平方非负\"\n"},{"tag":"#断言","aliases":["#期望","#assert","#expect","#検証","#afirmar"],"kind":"assert","summary":"Assertion inside code or `#测试`/`#性质` (`#断言 条件，说明 \"原因\"`)","example":"#断言 2 * 3 等于 6，说明 \"乘法\"\n"},{"tag":"#需求","aliases":["#要求项","#req","#要件","#requisito"],"kind":"req","summary":"Use `#需求 会员订单满100元减10元` to infer a postcondition on a pure function with one integer parameter and an integer result, or declare a requirement with explicit verification bindings (`#需求 R-001 \"标题\"，锁定|草稿，验证绑定（函数::..., 测试::..., 性质::..., 底线::...）`)","example":"#需求 R-001 \"相加正确\"，锁定，验证绑定（函数::两数相加，测试::校验相加）\n#方法 两数相加，纯函数，参数（甲: 整数，乙: 整数），返回 整数\n  #返回 甲 + 乙\n#测试 校验相加\n  #断言 两数相加(2, 3) 等于 5，说明 \"加法正确\"\n#打印 两数相加(2, 3)\n"},{"tag":"#禁止","aliases":["#严禁","#forbid","#prohibir"],"kind":"forbid","summary":"First-class `.infal` negative charter rule (`#禁止 F-001 \"标题\"，禁止能力（\"proc.exec\"）|禁止引入（\"std.net\"）|禁止模式（\"TODO\"），范围 \"*.infal\"`)","example":"#禁止 F-001 \"禁止调用外部进程\"，禁止能力（\"proc.exec\"）\n#打印 1\n"},{"tag":"#决策","aliases":["#架构决策","#decision","#決定","#decisión"],"kind":"decision","summary":"First-class `.infal` architectural decision record (`#决策 D-001 \"标题\"，锁定|草稿`)","example":"#决策 D-001 \"金额使用整数分表示\"，锁定\n#打印 1\n"},{"tag":"#待实现","aliases":["#未实现","#占位实现","#todo","#未実装","#pendiente"],"kind":"todo","summary":"First-class unfinished implementation stub (`#待实现 \"原因\"` / `todo(\"reason\")`): satisfies definite-return typecheck while compiling to `NOT_IMPLEMENTED` trap, surfaced in `infal progress`, and blocked by `infal pack` / `infal serve`","example":"#方法 结算，纯函数，参数（金额: 整数），返回 整数\n  #待实现 \"待接入阶梯税率\"\n#打印 1\n"}],"methodQualifiers":[{"qualifier":"纯函数","meaning":"pure (forbids all external I/O capabilities; Cranelift JIT eligible)"},{"qualifier":"只读","meaning":"readonly (allows read-only capabilities; forbids writes)"},{"qualifier":"公开","meaning":"pub (automatically exported across modules and HTTP serve)"},{"qualifier":"参数（...）","meaning":"typed parameters (`名称: 类型 = 默认值`)"},{"qualifier":"返回 <类型>","meaning":"explicit return type (definite-return checked)"},{"qualifier":"能力预算（\"cap\"，min..=max）","meaning":"per-function capability call count bounds (`CAP_BUDGET_UNDERFLOW` / `BUDGET_EXCEEDED`); also accepts `cap_budget(...)` and `调用预算(...)`"},{"qualifier":"效应（\"cap1\"，\"cap2\"）","meaning":"explicit capability whitelist (`effects(...)` / `需要能力(...)` / `仅允许能力(...)`)"},{"qualifier":"可并发","meaning":"concurrent execution hint (`concurrent`)"},{"qualifier":"可批量","meaning":"batchable execution hint (`batch`)"},{"qualifier":"超时 <N>秒","meaning":"enforced cooperative method deadline (`超时 3秒` / `超时 500毫秒` / `timeout 3s`; enforced=true: inherited by child calls & tasks, interrupts cancellable waits in <=5ms slices, traps `FUNCTION_TIMEOUT` with `CANCELLED_BEFORE_COMPLETION`/`EXCEEDED_AFTER_CALL`/`EXCEEDED_IN_COMPUTE`; non-cancellable FFI cannot be preempted mid-call)"}],"concurrencyAndTimeAliases":[{"alias":"创建通道","canonical":"chan.new"},{"alias":"发送通道","canonical":"chan.send"},{"alias":"尝试发送通道","canonical":"chan.try_send"},{"alias":"限时发送通道","canonical":"chan.send_timeout"},{"alias":"接收通道","canonical":"chan.recv"},{"alias":"限时接收通道","canonical":"chan.recv_timeout"},{"alias":"尝试接收通道","canonical":"chan.try_recv"},{"alias":"选择通道","canonical":"chan.select"},{"alias":"通道长度","canonical":"chan.len"},{"alias":"关闭通道","canonical":"chan.close"},{"alias":"启动任务","canonical":"task.spawn"},{"alias":"派生任务","canonical":"task.spawn"},{"alias":"等待任务","canonical":"task.join"},{"alias":"等待全部任务","canonical":"task.join_all"},{"alias":"任务已完成","canonical":"task.is_done"},{"alias":"取消任务","canonical":"task.cancel"},{"alias":"任务已取消","canonical":"task.is_cancelled"},{"alias":"当前毫秒","canonical":"time.now_ms"},{"alias":"休眠毫秒","canonical":"time.sleep_ms"},{"alias":"范围","canonical":"list.range (JIT counter loop in #遍历)"}],"testMockAliases":[{"alias":"模拟时钟","canonical":"mock_clock"},{"alias":"模拟能力","canonical":"mock_cap"},{"alias":"重复模拟能力","canonical":"mock_cap_repeat"},{"alias":"严格模拟","canonical":"mock_strict"},{"alias":"期望调用","canonical":"mock_expect"},{"alias":"期望调用顺序","canonical":"mock_order"},{"alias":"校验模拟耗尽","canonical":"mock_verify_consumed"}],"boundaryValidatorAliases":[{"alias":"校验字符集","canonical":"validate.chars (non-destructive; clears TAINT_UNTRUSTED only, preserves \\n/\\r/\\t)"},{"alias":"白名单净化","canonical":"sanitize.whitelist (preserves allowed chars verbatim, replaces others; clears TAINT_UNTRUSTED only)"},{"alias":"校验格式","canonical":"validate.regex (non-destructive regex check; clears TAINT_UNTRUSTED only)"},{"alias":"净化","canonical":"clean (strip_control: replaces \\n/\\r/\\t with spaces; clears TAINT_UNTRUSTED only)"},{"alias":"脱敏","canonical":"mask_pii (clears TAINT_PII)"}],"idempotencyAliases":[{"alias":"幂等认领","canonical":"tx.claim (cross-process atomic claim + monotonic fenceToken + payloadHash conflict + leaseMs expiry)"},{"alias":"幂等接管","canonical":"tx.reclaim (safe takeover of expired/failed lease bumping fenceToken; rejects delayed prior workers)"},{"alias":"幂等完成","canonical":"tx.complete (atomically commit result with fenceToken guard; survives restarts)"},{"alias":"幂等失败","canonical":"tx.fail (mark failed with fenceToken guard; refuses to downgrade completed)"},{"alias":"幂等状态","canonical":"tx.status (read-only persistent state + fenceToken + needsReconcile lookup)"}],"operators":[{"natural":"等于","operator":"=="},{"natural":"不等于","operator":"!="},{"natural":"大于","operator":">"},{"natural":"大于等于","operator":">="},{"natural":"小于","operator":"<"},{"natural":"小于等于","operator":"<="},{"natural":"并且 / 且","operator":"&&"},{"natural":"或者 / 或","operator":"||"},{"natural":"非","operator":"!"},{"natural":"真 / 假 / 无","operator":"true / false / None"}],"specificationMarkdown":"# Infal Controlled Natural-Language Frontend Specification (`infal spec --nl`)\n\n> **Single User-Facing Surface (v0.50+)**: Infal uses **Multilingual Controlled Natural Language (`zh` / `en` / `ja` / `es`)** in `.infal` and `.infal.md` files, compiled into a single **AST, static verifier, bytecode (`.ibc`), FastVM, and Cranelift JIT**. Legacy orthogonal (`fn ... { ... }`) syntax is deprecated and rejected by default unless `--allow-legacy-orthogonal` is explicitly passed.\n> **Fail-Closed Rules**:\n> 1. Every non-empty, non-comment line of a controlled natural-language program MUST start with a supported `#` action tag — **OR**, when a file begins with an explicit full-sentence module header (`程序：名称` / `套件：名称` / `模块：名称` / `program: name`), every executable line MUST begin with a recognized controlled action keyword (still rejecting arbitrary unmarked free prose with `UNMARKED_NATURAL_LANGUAGE`).\n> 2. Unclosed `/*` block comments are rejected (`UNCLOSED_BLOCK_COMMENT`).\n> 3. Every `#方法` / `定义方法` / `#fn` qualifier must be separated by commas and matched strictly (`UNKNOWN_FN_QUALIFIER` on fused/unknown clauses like `只读能力预算(...)`).\n\n## 1. Supported `#` Action Statements (Single Source of Truth with Parser)\n\n| Action Tag (Multilingual Aliases) | Verified Syntax & Semantics |\n|---|---|\n| `#引入` (`#导入`, `#use`, `#import`, `#インポート`, `#importar`) | `#引入 \"std.task\"` / `#use \"./lib.infal\" as lib` |\n| `#导出` (`#公开`, `#export`, `#pub`, `#エクスポート`, `#exportar`) | `#导出 函数甲, 函数乙` / `#export fn_a, fn_b` |\n| `#底线` (`#policy`, `#方針`, `#politica`) | `#底线：最大步数 20000000` / `最大内存 N` / `最大句柄 N` / `最大外部调用 N` / `允许路径 \"...\"` / `允许域名 ...` / `允许表 ...` / **`安全包络`/`envelope` `指标 <= 阈值 \"说明\"`** |\n| `#数据结构` (`#结构体`, `#struct`, `#構造体`, `#estructura`) | Single-line `#数据结构 订单，编号: 文本，金额: 整数` or multi-line indented block (`#struct Order\\n  id: str\\n  amount: i64`) |\n| `#枚举` (`#enum`, `#列挙`, `#enumeracion`) | Single-line: `#枚举 状态：待支付 / 已支付(单号: 文本)` |\n| `#特征` (`#接口`, `#trait`, `#トレイト`, `#rasgo`) | Polymorphic trait block with abstract or default `#方法`/`#fn` children (`#特征 可计算面积\\n  #方法 面积，纯函数，参数（自身），返回 整数`) |\n| `#实现` (`#impl`, `#実装`, `#implementar`) | Trait or inherent impl block (`#实现 可计算面积 为 矩形`, `#impl Area for Rect`, `#实现 计数器`) |\n| `#方法` (`#函数`, `#fn`, `#method`, `#関数`, `#funcion`) | `#方法 名称，[纯函数\\|只读\\|公开\\|可并发\\|可批量\\|超时 N秒]，参数（名: 类型，...），返回 类型，[效应（\"cap\"）]，[能力预算（\"cap\"，min..=max）]` |\n| `#令` (`#定义`, `#let`, `#const`, `#定数`, `#sea`) | Immutable binding (`#令 x: 整数 = 1`); also accepts `#let mut x = 1` / `#令 可变 x = 1` as mutable |\n| `#可变` (`#变量`, `#var`, `#可変`, `#variable`) | Mutable variable binding (`#可变 i = 0` / `#var i = 0`, exact `i64` inference) |\n| `#修改` (`#赋值`, `#set`, `#変更`, `#asignar`) | Assign variable, list index (`a[i] = v`), map key (`m[k] = v`), field (`o.f = v`), or single-eval compound `+=`/`-=`/`*=`/`/=`/`%=` |\n| `#递增` (`#加一`, `#inc`, `#増加`, `#incrementar`) | `#递增 计数` (exact `i64` increment) |\n| `#追加` (`#添加`, `#push`, `#append`, `#agregar`) | `#追加 列表，元素` / `#push xs, val` |\n| `#如果` / `#否则如果` / `#否则` (`#if`/`#elif`/`#else`, `#もし`/`#それとも`/`#そうでなければ`, `#si`/`#sino_si`/`#sino`) | Indented conditional blocks |\n| `#当` (`#while`, `#間`, `#mientras`) | `#当 条件` + indented body (`#跳出`/`#break`, `#继续`/`#continue`) |\n| `#遍历` (`#for`, `#各`, `#para`) | `#遍历 i 在 范围(起点, 终点)` / `#for i in range(0, n)` (zero-alloc counter loop, **Cranelift JIT-eligible**) / `#遍历 元素 在 列表` |\n| `#匹配` / `#情况` / `#默认` (`#match`/`#case`/`#default`, `#照合`/`#場合`/`#既定`, `#coincidir`/`#caso`/`#defecto`) | Multi-value `#情况 \"+\", \"-\"` (rejects empty items), range `1..=5`, enum `枚举.变体(x)`, quote-safe guard `当 条件` / `if cond` |\n| `#尝试` / `#捕获` / `#抛出` (`#try`/`#catch`/`#throw`, `#試行`/`#捕捉`/`#送出`, `#intentar`/`#capturar`/`#lanzar`) | Structured catchable exception handling |\n| `#延迟` (`#defer`, `#遅延`, `#diferir`) | Inline `#延迟：打印(金额)` or multi-line indented block `#延迟\\n  ...` (LIFO unwind on return, catchable throw, and uncaught throw) |\n| `#监听` / `#取消监听` (`#watch`/`#unwatch`, `#監視`/`#監視解除`, `#vigilar`/`#dejar_vigilar`) | Hardware/telemetry reflex trigger (`#监听 \"超温保护\"，当 温度 > 80.0` + indented body; `#取消监听 \"超温保护\"`) |\n| `#故障兜底` (`#安全兜底`, `#failsafe`, `#フェイルセーフ`, `#respaldo`) | Hard-envelope / emergency-stop deterministic failsafe block (`#故障兜底` + indented body) |\n| `#筛选` (`#filter`, `#抽出`, `#filtrar`) | `#筛选 从 列表 里把 条件 的挑出来，放到 结果` / `#filter from xs where item >= 80 into high` |\n| `#映射` (`#map`, `#変換`, `#mapear`) | `#映射 把 列表 里的每项变成 表达式，放到 结果` / `#map each item in xs to item * 2 into doubled` |\n| `#汇总` (`#reduce`, `#集約`, `#reducir`) | `#汇总 把 列表 从 初值 开始累计 表达式，得到 结果` / `#reduce xs from 0 with acc + item into total` |\n| `#调用` / `#启动任务` / `#批量调用` / `#并行` / `#任务` | `#call`, `#spawn`, `#batch`, `#parallel`, `#task` |\n| `#前置` / `#后置` / `#不变式` | `#requires` / `#ensures` / `#invariant` (uncatchable contracts) |\n| `#测试` / `#性质` / `#断言` | `#test` / `#property` / `#assert` (built-in deterministic verification) |\n| `#需求` / `#禁止` / `#决策` / `#待实现` | `#req` / `#forbid` / `#decision` / `#todo` (first-class anti-drift charter & progress tracking) |\n| `#模拟时钟` / `#模拟能力` / `#重复模拟能力` / `#严格模拟` / `#期望调用` / `#期望调用顺序` / `#校验模拟耗尽` | Deterministic test mocks inside `#测试` / `#test` |\n\n### 中文需求简写\n\n```infal\n#需求 会员订单满100元减10元\n#方法 会员应付，纯函数，参数（金额: 整数），返回 整数\n  #如果 金额 大于等于 100\n    #返回 金额 - 10\n  #返回 金额\n```\n\n本例只处理会员订单。满 100 元含 100 元，优惠一次，未达门槛保持原价。编译器可为单个整数入参、返回整数的纯函数推导 `#后置`。多个候选函数或含糊的规则需要澄清。更复杂的规则可显式写 `#后置` 或使用带编号与验证绑定的 `#需求`。\n\n## 2. Type Aliases, Operators & Chinese Concurrency/Stdlib Aliases\n\n- **Types**: `整数` (`i64`), `数字`/`小数` (`f64`), `文本`/`字符串` (`str`), `布尔` (`bool`), `字节流` (`Bytes`), `列表<T>` (`List<T>`), `字典<K, V>` (`Map<K, V>`), `结果<T, E>` (`Result<T, E>`), `可选<T>` (`Option<T>`).\n- **Operators**: `等于` (`==`), `不等于`/`不是` (`!=`), `大于`/`超过` (`>`), `大于等于`/`至少` (`>=`), `小于`/`低于` (`<`), `小于等于`/`至多` (`<=`), `加上`/`拼上` (`+`), `减去` (`-`), `乘以` (`*`), `除以` (`/`), `取余` (`%`), `并且`/`且` (`&&`), `或者`/`或` (`||`), `非` (`!`), `真` (`true`), `假` (`false`), `无` (`None`/`null`).\n- **Full-Sentence `#`-Free CNL Mode (Opt-In Header)**: Begin a file with `程序：名称` / `套件：名称` / `模块：名称` to omit `#` prefixes and write fluent clauses: `定义方法 名，纯函数，接收（参数 为 类型 默认 值），返回 类型`, `设 变量 为 表达`, `可变 变量 为 表达`, `把 变量 改为/增加/减少 表达`, `向 列表 追加 项`, `如果 条件 则`, `当 条件 时`, `遍历 项 在 列表 中`. Unmarked free prose still fails closed (`UNMARKED_NATURAL_LANGUAGE`).\n- **Pure Chinese Stdlib & Capability Aliases**: `计算SHA256`, `计算HMAC签名`, `恒定时间相等`, `Base64编码/解码`, `列表转字节`, `字节转列表`, `字节长度`, `字节切片`, `拼接字节`, `读取字节`, `编码/读取大端16/32位整数`, `计算CRC32校验`, `按位与/或/异或/取反/左移/右移`, `当前微秒`, `等待周期`, `启动/重置/关闭看门狗`, `发起网络请求`, `绑定/发送/接收UDP报文`, `缓存读取/写入/删除`, `创建/读取/写入/原子增加原子整数`.\n- **Concurrency & Time Aliases**: `创建通道` (`chan.new`), `发送通道` (`chan.send`), `尝试发送通道` (`chan.try_send`), `限时发送通道` (`chan.send_timeout`), `接收通道` (`chan.recv`), `限时接收通道` (`chan.recv_timeout`), `尝试接收通道` (`chan.try_recv`), `选择通道` (`chan.select`), `通道长度` (`chan.len`), `关闭通道` (`chan.close`), `启动任务`/`派生任务` (`task.spawn`), `等待任务` (`task.join`), `等待全部任务` (`task.join_all`), `任务已完成` (`task.is_done`), `取消任务` (`task.cancel`), `任务已取消` (`task.is_cancelled`), `当前毫秒` (`time.now_ms`), `休眠毫秒` (`time.sleep_ms`).\n- **Non-Destructive Boundary Validation (Preferred over `净化`/`clean` for Multi-Line Protocols)**: `校验字符集(原文, 允许字符)` (`validate.chars`), `白名单净化(原文, 允许字符, 替换符)` (`sanitize.whitelist`), `校验格式(原文, 正则)` (`validate.regex`). All three clear `TAINT_UNTRUSTED` while preserving `\\n`/`\\r`/`\\t` and protocol delimiters verbatim (never clearing `TAINT_PII`/`TAINT_SECRET`); note `净化(v)` (`clean`) replaces control characters (`\\n`/`\\r`/`\\t`) with spaces.\n- **Persistent Cross-Process Idempotency (`std.tx`)**: `幂等认领(键, 账本?)` (`tx.claim`), `幂等完成(键, 结果?, 账本?)` (`tx.complete`), `幂等失败(键, 原因?, 账本?)` (`tx.fail`), `幂等状态(键, 账本?)` (`tx.status`). Atomic lockfile + temp-file-rename persistence prevents duplicate external side-effects across retries and restarts.\n- **Safe Map Lookup (`Option<V>`)**: `map.get(字典, 键)` (alias `取键`) returns `可选<V>` (`有(值)` / `无`), NOT raw `null` — unwrap via `#匹配 map.get(字典, 键)` + `#情况 有(值)` / `#情况 无`, or `adt.unwrap_or(map.get(字典, 键), 默认值)`.\n"}
+{
+  "mode": "controlled_natural_language",
+  "fileExtension": ".infal",
+  "markdownExtension": ".infal.md",
+  "supportedLanguages": [
+    "zh",
+    "en",
+    "ja",
+    "es"
+  ],
+  "orthogonalSyntaxStatus": "deprecated_opt_in_only",
+  "orthogonalOptInFlag": "--allow-legacy-orthogonal",
+  "sharedBackend": "AST -> TypeCheck/Effects/SymbolicProof -> .ibc -> FastVM + Cranelift JIT",
+  "singleSourceOfTruth": true,
+  "failClosedUnmarkedProse": true,
+  "unmarkedLineErrorCode": "UNMARKED_NATURAL_LANGUAGE",
+  "unknownQualifierErrorCode": "UNKNOWN_FN_QUALIFIER",
+  "unclosedCommentErrorCode": "UNCLOSED_BLOCK_COMMENT",
+  "methodTimeoutEnforced": true,
+  "methodTimeoutErrorCode": "FUNCTION_TIMEOUT",
+  "actions": [
+    {
+      "tag": "#程序",
+      "aliases": [
+        "#模块",
+        "#套件",
+        "#自然语言程序",
+        "#program",
+        "#nl_module"
+      ],
+      "kind": "module",
+      "summary": "Declare module name and enable `#`-free full-sentence controlled natural-language syntax (`程序：订单计费` / `套件：账务`)",
+      "example": "程序：示例模块\n设 数值 为 42\n打印 数值\n"
+    },
+    {
+      "tag": "#引入",
+      "aliases": [
+        "#导入",
+        "#import",
+        "#use",
+        "#インポート",
+        "#読込",
+        "#importar",
+        "#usar"
+      ],
+      "kind": "import",
+      "summary": "Import stdlib namespace or local `.infal` module (`#引入 \"std.task\"` / `#use \"./mod.infal\" as m`)",
+      "example": "#引入 \"std.task\"\n#打印 1\n"
+    },
+    {
+      "tag": "#导出",
+      "aliases": [
+        "#公开",
+        "#export",
+        "#pub",
+        "#エクスポート",
+        "#公開",
+        "#exportar"
+      ],
+      "kind": "export",
+      "summary": "Export symbols across modules and HTTP serve (`#导出 名称` / `#export name`)",
+      "example": "#导出 加一\n#方法 加一，纯函数，参数（x: 整数），返回 整数\n  #返回 x + 1\n"
+    },
+    {
+      "tag": "#底线",
+      "aliases": [
+        "#宪法",
+        "#红线",
+        "#约束",
+        "#policy",
+        "#方針",
+        "#制約",
+        "#politica",
+        "#política"
+      ],
+      "kind": "policy",
+      "summary": "Declare security/resource policy or hard safety envelope (`最大步数`, `最大内存`, `最大句柄`, `最大外部调用`, `最大本地调用`, `允许路径`/`允许目录`, `允许域名`, `允许表`, `允许监听`, `允许进程`, `允许环境变量`, `安全包络`/`envelope`)",
+      "example": "#底线：最大步数 200000\n#底线：允许目录 \"./data\"\n#底线：安全包络 温度 <= 85.0 \"最高安全温度\"\n#打印 1\n"
+    },
+    {
+      "tag": "#数据结构",
+      "aliases": [
+        "#结构体",
+        "#类型",
+        "#struct",
+        "#構造体",
+        "#estructura"
+      ],
+      "kind": "struct",
+      "summary": "Declare single-line or multi-line typed struct (`#数据结构 订单，编号: 文本，金额: 整数`)",
+      "example": "#数据结构 订单，编号: 文本，金额: 整数\n#令 单 = 订单 { 编号: \"A1\", 金额: 100 }\n#打印 单.金额\n"
+    },
+    {
+      "tag": "#枚举",
+      "aliases": [
+        "#enum",
+        "#列挙",
+        "#enumeracion",
+        "#enumeración"
+      ],
+      "kind": "enum",
+      "summary": "Declare single-line algebraic enum (`#枚举 状态：待支付 / 已支付(单号: 文本)`)",
+      "example": "#枚举 状态：待支付 / 已支付(单号: 文本)\n#令 态 = 状态.待支付\n#匹配 态\n  #情况 状态.待支付\n    #打印 1\n  #情况 状态.已支付(单号)\n    #打印 单号\n"
+    },
+    {
+      "tag": "#特征",
+      "aliases": [
+        "#接口",
+        "#trait",
+        "#トレイト",
+        "#rasgo"
+      ],
+      "kind": "trait",
+      "summary": "Declare polymorphic trait with abstract and default `#方法`/`#fn` signatures (`#特征 可计算面积` / `#trait Area`)",
+      "example": "#数据结构 矩形，宽: 整数，高: 整数\n#特征 可计算面积\n  #方法 面积，纯函数，参数（自身），返回 整数\n#实现 可计算面积 为 矩形\n  #方法 面积，纯函数，参数（自身），返回 整数\n    #返回 自身.宽 * 自身.高\n#令 图形 = 矩形 { 宽: 3, 高: 4 }\n#打印 图形.面积()\n"
+    },
+    {
+      "tag": "#实现",
+      "aliases": [
+        "#impl",
+        "#実装",
+        "#implementar"
+      ],
+      "kind": "impl",
+      "summary": "Implement trait or inherent methods for a type (`#实现 特征 为 类型`, `#impl Trait for Type`, `#实现 类型`)",
+      "example": "#数据结构 计数器，值: 整数\n#实现 计数器\n  #方法 加倍，纯函数，参数（自身），返回 整数\n    #返回 自身.值 * 2\n#令 计 = 计数器 { 值: 21 }\n#打印 计.加倍()\n"
+    },
+    {
+      "tag": "#方法",
+      "aliases": [
+        "#定义方法",
+        "#函数",
+        "#fn",
+        "#func",
+        "#function",
+        "#method",
+        "#関数",
+        "#メソッド",
+        "#funcion",
+        "#función"
+      ],
+      "kind": "func",
+      "summary": "Declare function with comma-separated exact qualifiers: `纯函数`/`pure`/`純粋`/`pura`, `只读`/`readonly`/`読取専用`/`solo_lectura`, `公开`/`public`/`pub`/`公開`/`publico`, `参数(...)`/`params(...)`/`引数(...)`/`parametros(...)`, `返回 <类型>`/`returns <Type>`/`戻り値 <Type>`/`devuelve <Type>`, `能力预算(\"cap\", min..=max)`/`cap_budget(...)`, `效应(...)`/`effects(...)`, `可并发`/`concurrent`, `可批量`/`batch`, `超时 <N>秒`/`timeout <N>s`",
+      "example": "#方法 读时钟，公开，只读，效应（\"time.now_ms\"），能力预算（\"time.now_ms\"，0..=1），返回 整数\n  #返回 当前毫秒()\n"
+    },
+    {
+      "tag": "#令",
+      "aliases": [
+        "#定义",
+        "#设",
+        "#常量",
+        "#let",
+        "#const",
+        "#定数",
+        "#sea",
+        "#constante"
+      ],
+      "kind": "define",
+      "summary": "Immutable variable binding (`#令 x: 整数 = 1`; also accepts `#let mut x = 1` / `#令 可变 x = 1` as mutable)",
+      "example": "#令 数值: 整数 = 42\n#打印 数值\n"
+    },
+    {
+      "tag": "#可变",
+      "aliases": [
+        "#变量",
+        "#var",
+        "#可変",
+        "#変数",
+        "#variable"
+      ],
+      "kind": "define_mut",
+      "summary": "Mutable variable binding (`#可变 i = 0` / `#var i = 0`, exact `i64` inference)",
+      "example": "#可变 位置 = 0\n#令 数据 = [42]\n#打印 数据[位置]\n"
+    },
+    {
+      "tag": "#修改",
+      "aliases": [
+        "#把",
+        "#将",
+        "#赋值",
+        "#更新",
+        "#set",
+        "#assign",
+        "#変更",
+        "#代入",
+        "#asignar",
+        "#fijar"
+      ],
+      "kind": "assign",
+      "summary": "Assign variable, list index (`a[i] = v`), map key (`m[k] = v`), field (`o.f = v`), natural-language `把 x 改为 y` / `把 x 增加 y`, or single-evaluation compound op (`+=`, `-=`, `*=`, `/=`, `%=`)",
+      "example": "#可变 数据: 列表<整数> = [1, 2, 3]\n#修改 数据[1] += 40\n#打印 数据[1]\n"
+    },
+    {
+      "tag": "#递增",
+      "aliases": [
+        "#加一",
+        "#inc",
+        "#増加",
+        "#incrementar"
+      ],
+      "kind": "increment",
+      "summary": "Exact `i64` increment of mutable numeric variable (`#递增 计数` / `#inc count`)",
+      "example": "#可变 计数 = 1\n#递增 计数\n#打印 计数\n"
+    },
+    {
+      "tag": "#追加",
+      "aliases": [
+        "#向",
+        "#添加",
+        "#push",
+        "#append",
+        "#agregar",
+        "#anadir",
+        "#añadir"
+      ],
+      "kind": "push",
+      "summary": "Append element to mutable list or nested list (`#追加 列表，元素`, `向 列表 追加 元素`, `#push xs, val`)",
+      "example": "#可变 表: 列表<整数> = [1]\n#追加 表，2\n#打印 长度(表)\n"
+    },
+    {
+      "tag": "#如果",
+      "aliases": [
+        "#若",
+        "#if",
+        "#もし",
+        "#si"
+      ],
+      "kind": "if",
+      "summary": "Conditional branch (`#如果 条件` / `#if cond`)",
+      "example": "#令 分数 = 90\n#如果 分数 大于等于 60\n  #打印 1\n"
+    },
+    {
+      "tag": "#否则如果",
+      "aliases": [
+        "#不然如果",
+        "#elif",
+        "#elseif",
+        "#それとも",
+        "#sino_si"
+      ],
+      "kind": "elif",
+      "summary": "Chained conditional branch following `#如果` / `#if`",
+      "example": "#令 值 = 2\n#如果 值 等于 1\n  #打印 1\n#否则如果 值 等于 2\n  #打印 2\n"
+    },
+    {
+      "tag": "#否则",
+      "aliases": [
+        "#不然",
+        "#else",
+        "#そうでなければ",
+        "#sino"
+      ],
+      "kind": "else",
+      "summary": "Fallback branch following `#如果` / `#否则如果`",
+      "example": "#令 值 = 0\n#如果 值 大于 0\n  #打印 1\n#否则\n  #打印 0\n"
+    },
+    {
+      "tag": "#当",
+      "aliases": [
+        "#循环当",
+        "#while",
+        "#間",
+        "#mientras"
+      ],
+      "kind": "while",
+      "summary": "While loop (`#当 条件` / `#while cond`)",
+      "example": "#可变 计数 = 0\n#当 计数 小于 3\n  #递增 计数\n#打印 计数\n"
+    },
+    {
+      "tag": "#遍历",
+      "aliases": [
+        "#迭代",
+        "#逐个处理",
+        "#for",
+        "#foreach",
+        "#反復",
+        "#各",
+        "#para"
+      ],
+      "kind": "loop",
+      "summary": "Loop over list or zero-alloc JIT counter range (`#遍历 i 在 范围(起点, 终点)`, `#for i in range(0, n)`, `#各 i の中 range(0, n)`, `#para i en range(0, n)`)",
+      "example": "#可变 和 = 0\n#遍历 范围(1, 5)中的每一项\n  #修改 和 += 当前项\n#打印 和\n"
+    },
+    {
+      "tag": "#跳出",
+      "aliases": [
+        "#终止循环",
+        "#break",
+        "#中断",
+        "#romper"
+      ],
+      "kind": "break",
+      "summary": "Break out of enclosing `#当` or `#遍历` loop",
+      "example": "#可变 计数 = 0\n#当 计数 小于 10\n  #如果 计数 等于 3\n    #跳出\n  #递增 计数\n#打印 计数\n"
+    },
+    {
+      "tag": "#继续",
+      "aliases": [
+        "#跳过",
+        "#continue",
+        "#続行",
+        "#continuar"
+      ],
+      "kind": "continue",
+      "summary": "Skip to next iteration of enclosing `#当` or `#遍历` loop",
+      "example": "#可变 和 = 0\n#遍历 范围(0, 4)中的每一项\n  #如果 当前项 等于 2\n    #继续\n  #修改 和 += 当前项\n#打印 和\n"
+    },
+    {
+      "tag": "#匹配",
+      "aliases": [
+        "#switch",
+        "#match",
+        "#照合",
+        "#coincidir"
+      ],
+      "kind": "match",
+      "summary": "Pattern matching block (`#匹配 值` + `#情况` / `#默认`)",
+      "example": "#令 符 = \"+\"\n#匹配 符\n  #情况 \"+\", \"-\"\n    #打印 1\n  #默认\n    #打印 0\n"
+    },
+    {
+      "tag": "#情况",
+      "aliases": [
+        "#分支",
+        "#case",
+        "#場合",
+        "#caso"
+      ],
+      "kind": "case",
+      "summary": "Match arm supporting multi-value (`\"+\", \"-\"` or `\"+\" | \"-\"`), ranges (`1..=5`), enums, and quote-safe guards (`当 条件` / `if cond`); rejects empty items and invalid patterns",
+      "example": "#令 文本值 = \"a if b\"\n#匹配 文本值\n  #情况 \"a if b\"\n    #打印 1\n  #默认\n    #打印 0\n"
+    },
+    {
+      "tag": "#默认",
+      "aliases": [
+        "#兜底",
+        "#default",
+        "#既定",
+        "#defecto"
+      ],
+      "kind": "default",
+      "summary": "Wildcard fallback arm inside `#匹配`",
+      "example": "#令 值 = 9\n#匹配 值\n  #情况 1\n    #打印 1\n  #默认\n    #打印 0\n"
+    },
+    {
+      "tag": "#尝试",
+      "aliases": [
+        "#try",
+        "#試行",
+        "#intentar"
+      ],
+      "kind": "try",
+      "summary": "Begin structured catchable error block paired with `#捕获`",
+      "example": "#尝试\n  #抛出 \"失败\"\n#捕获 错\n  #打印 错\n"
+    },
+    {
+      "tag": "#捕获",
+      "aliases": [
+        "#catch",
+        "#捕捉",
+        "#capturar"
+      ],
+      "kind": "catch",
+      "summary": "Catch catchable runtime errors or `#抛出` from preceding `#尝试`",
+      "example": "#尝试\n  #抛出 \"err\"\n#捕获 原因\n  #打印 原因\n"
+    },
+    {
+      "tag": "#抛出",
+      "aliases": [
+        "#报错",
+        "#throw",
+        "#送出",
+        "#lanzar"
+      ],
+      "kind": "throw",
+      "summary": "Throw a catchable exception (unwinds active `#延迟` blocks LIFO even when uncaught)",
+      "example": "#尝试\n  #抛出 \"bad\"\n#捕获 e\n  #打印 e\n"
+    },
+    {
+      "tag": "#延迟",
+      "aliases": [
+        "#退出时",
+        "#收尾",
+        "#清理",
+        "#defer",
+        "#遅延",
+        "#diferir"
+      ],
+      "kind": "defer",
+      "summary": "Scope-exit LIFO cleanup supporting inline `#延迟：动作` and multi-line indented block `#延迟` (runs on return, catchable throw, and uncaught throw)",
+      "example": "#方法 演示，纯函数，参数（x: 整数），返回 整数\n  #延迟\n    #打印 \"A\"\n    #打印 \"B\"\n  #打印 \"body\"\n  #返回 x\n#打印 演示(1)\n"
+    },
+    {
+      "tag": "#监听",
+      "aliases": [
+        "#监控",
+        "#watch",
+        "#監視",
+        "#vigilar"
+      ],
+      "kind": "watch",
+      "summary": "Register hardware/telemetry threshold reflex trigger (`#监听 \"超温保护\"，当 温度 > 80.0` / `#watch \"force\" when grip_force_n > 12.0`)",
+      "example": "#监听 \"超温保护\"，当 温度 > 80.0\n  #打印 \"触发降速\"\n#取消监听 \"超温保护\"\n#打印 1\n"
+    },
+    {
+      "tag": "#取消监听",
+      "aliases": [
+        "#取消监控",
+        "#unwatch",
+        "#監視解除",
+        "#dejar_vigilar"
+      ],
+      "kind": "unwatch",
+      "summary": "Unregister an active `#监听`/`#watch` reflex trigger by ID (`#取消监听 \"超温保护\"` / `#unwatch \"force\"`)",
+      "example": "#监听 \"力矩守卫\"，当 握力 > 15.0\n  #打印 \"松开夹爪\"\n#取消监听 \"力矩守卫\"\n#打印 1\n"
+    },
+    {
+      "tag": "#故障兜底",
+      "aliases": [
+        "#安全兜底",
+        "#急停兜底",
+        "#failsafe",
+        "#フェイルセーフ",
+        "#respaldo"
+      ],
+      "kind": "failsafe",
+      "summary": "Register deterministic VM hard-envelope/emergency-stop failsafe block (`#故障兜底` / `#failsafe`)",
+      "example": "#底线：安全包络 握力 <= 15.0 \"握手安全上限\"\n#故障兜底\n  #打印 \"已进入安全停机状态\"\n#打印 1\n"
+    },
+    {
+      "tag": "#调用",
+      "aliases": [
+        "#执行",
+        "#call",
+        "#呼出",
+        "#llamar"
+      ],
+      "kind": "call",
+      "summary": "Invoke function or capability expression (`#调用 函数(参数)` or `#调用 结果 = 函数(参数)`)",
+      "example": "#方法 加倍，纯函数，参数（x: 整数），返回 整数\n  #返回 x * 2\n#调用 值 = 加倍(21)\n#打印 值\n"
+    },
+    {
+      "tag": "#启动任务",
+      "aliases": [
+        "#派生任务",
+        "#后台任务",
+        "#spawn_task",
+        "#spawn",
+        "#タスク起動",
+        "#lanzar_tarea"
+      ],
+      "kind": "spawn_task",
+      "summary": "Spawn M:N virtual thread task without closure boilerplate (`#启动任务 句柄 = 函数(参数)` / `#spawn h = worker(arg)`)",
+      "example": "#方法 子工作，纯函数，参数（x: 整数），返回 整数\n  #返回 x + 1\n#启动任务 句柄 = 子工作(41)\n#令 回执 = 等待任务(句柄, 5000)\n#打印 回执[\"value\"]\n"
+    },
+    {
+      "tag": "#模拟时钟",
+      "aliases": [
+        "#mock_clock",
+        "#仮想時計",
+        "#reloj_simulado"
+      ],
+      "kind": "mock_directive",
+      "summary": "Test-only virtual clock directive inside `#测试` (`#模拟时钟 起始毫秒, 步进毫秒`)",
+      "example": "#测试 虚拟时钟\n  #模拟时钟 1000, 10\n  #令 甲 = 当前毫秒()\n  #令 乙 = 当前毫秒()\n  #断言 甲 等于 1000 且 乙 等于 1010，说明 \"虚拟时钟\"\n"
+    },
+    {
+      "tag": "#模拟能力",
+      "aliases": [
+        "#mock_cap",
+        "#仮想能力",
+        "#simular_cap"
+      ],
+      "kind": "mock_directive",
+      "summary": "Test-only finite capability response queue inside `#测试` (`#模拟能力 \"cap.id\", [响应1, 响应2]`)",
+      "example": "#方法 读状态，只读，返回 文本\n  #返回 净化(fs.read_file(\"demo.txt\"))\n#测试 模拟文件读取\n  #模拟能力 \"fs.read_file\", [{\"ok\": 真, \"value\": \"ready\"}]\n  #断言 读状态() 等于 \"ready\"，说明 \"模拟响应\"\n"
+    },
+    {
+      "tag": "#重复模拟能力",
+      "aliases": [
+        "#mock_cap_repeat",
+        "#反復仮想能力",
+        "#simular_cap_repetir"
+      ],
+      "kind": "mock_directive",
+      "summary": "Test-only repeating capability mock inside `#测试` (`#重复模拟能力 \"cap.id\", 响应`)",
+      "example": "#方法 读状态，只读，返回 文本\n  #返回 净化(fs.read_file(\"demo.txt\"))\n#测试 重复模拟\n  #重复模拟能力 \"fs.read_file\", {\"ok\": 真, \"value\": \"ok\"}\n  #断言 读状态() 等于 \"ok\" 且 读状态() 等于 \"ok\"，说明 \"重复模拟\"\n"
+    },
+    {
+      "tag": "#严格模拟",
+      "aliases": [
+        "#mock_strict",
+        "#厳格模擬",
+        "#simulacion_estricta"
+      ],
+      "kind": "mock_directive",
+      "summary": "Test-only strict mock toggle inside `#测试` (`#严格模拟 真` fails on any unconfigured external capability call)",
+      "example": "#测试 严格模拟开启\n  #模拟时钟 1000, 10\n  #严格模拟 真\n  #断言 当前毫秒() 等于 1000，说明 \"严格模式\"\n"
+    },
+    {
+      "tag": "#期望调用",
+      "aliases": [
+        "#mock_expect",
+        "#期待呼出",
+        "#esperar_llamada"
+      ],
+      "kind": "mock_directive",
+      "summary": "Test-only Astra-style capability call expectation inside `#测试` (`#期望调用 \"fs.read_file\", {\"参数\": [\"a.txt\"], \"最少次数\": 1, \"最多次数\": 1}`)",
+      "example": "#方法 读配置，只读，返回 文本\n  #返回 净化(fs.read_file(\"a.txt\"))\n#测试 校验精确参数与调用次数\n  #模拟能力 \"fs.read_file\", [{\"whenArgs\": [\"a.txt\"], \"value\": \"ok\"}]\n  #期望调用 \"fs.read_file\", {\"参数\": [\"a.txt\"], \"最少次数\": 1, \"最多次数\": 1}\n  #断言 读配置() 等于 \"ok\"，说明 \"参数与次数匹配\"\n"
+    },
+    {
+      "tag": "#期望调用顺序",
+      "aliases": [
+        "#mock_order",
+        "#期待順序",
+        "#esperar_orden"
+      ],
+      "kind": "mock_directive",
+      "summary": "Test-only capability call-order assertion inside `#测试` (`#期望调用顺序 [\"fs.read_file\", \"net.post\"]`)",
+      "example": "#方法 流程，返回 文本\n  #令 原始 = 净化(fs.read_file(\"a.txt\"))\n  #令 回执 = 净化(store.set(\"k\", 原始))\n  #返回 原始\n#测试 校验顺序\n  #模拟能力 \"fs.read_file\", [\"v1\"]\n  #模拟能力 \"store.set\", [真]\n  #期望调用顺序 [\"fs.read_file\", \"store.set\"]\n  #断言 流程() 等于 \"v1\"，说明 \"调用顺序正确\"\n"
+    },
+    {
+      "tag": "#校验模拟耗尽",
+      "aliases": [
+        "#mock_verify_consumed",
+        "#模擬消費検証",
+        "#verificar_simulados"
+      ],
+      "kind": "mock_directive",
+      "summary": "Test-only toggle inside `#测试` requiring every non-optional finite `#模拟能力` response to be consumed (`#校验模拟耗尽 真`)",
+      "example": "#方法 读一次，只读，返回 文本\n  #返回 净化(fs.read_file(\"a.txt\"))\n#测试 全部耗尽\n  #模拟能力 \"fs.read_file\", [\"done\"]\n  #校验模拟耗尽 真\n  #断言 读一次() 等于 \"done\"，说明 \"模拟队列全部消费\"\n"
+    },
+    {
+      "tag": "#批量调用",
+      "aliases": [
+        "#同时调用",
+        "#批量执行",
+        "#batch",
+        "#一括呼出",
+        "#lote"
+      ],
+      "kind": "batch_call",
+      "summary": "Batch-invoke a `可批量` function across a list of parameter objects (`#批量调用 函数 对 [{\"x\": 1}, ...]，结果存入 输出`)",
+      "example": "#方法 加倍，纯函数，可批量，参数（x: 整数），返回 整数\n  #返回 x * 2\n#令 输入 = [{\"x\": 1}, {\"x\": 2}, {\"x\": 3}]\n#批量调用 加倍 对 输入，结果存入 输出\n#打印 输出\n"
+    },
+    {
+      "tag": "#并行",
+      "aliases": [
+        "#并发执行",
+        "#parallel",
+        "#並列",
+        "#paralelo"
+      ],
+      "kind": "parallel",
+      "summary": "Structured parallel block executing indented `#任务` branches concurrently",
+      "example": "#方法 算，纯函数，参数（x: 整数），返回 整数\n  #返回 x + 1\n#并行\n  #任务 甲 = 算(1)\n  #任务 乙 = 算(2)\n#打印 甲 + 乙\n"
+    },
+    {
+      "tag": "#任务",
+      "aliases": [
+        "#子任务",
+        "#task",
+        "#タスク",
+        "#tarea"
+      ],
+      "kind": "task",
+      "summary": "Branch task inside `#并行` block (`#任务 结果 = 表达式`)",
+      "example": "#方法 算，纯函数，参数（x: 整数），返回 整数\n  #返回 x * 3\n#并行\n  #任务 甲 = 算(2)\n  #任务 乙 = 算(4)\n#打印 甲 + 乙\n"
+    },
+    {
+      "tag": "#筛选",
+      "aliases": [
+        "#过滤",
+        "#filter",
+        "#抽出",
+        "#filtrar"
+      ],
+      "kind": "filter",
+      "summary": "Declarative list filter (`#筛选 从 列表 里把 条件 的挑出来，放到 结果`)",
+      "example": "#令 金额 = [35, 80, 120]\n#筛选 从 金额 里把 当前项 大于等于 80 的挑出来，放到 高额\n#打印 长度(高额)\n"
+    },
+    {
+      "tag": "#映射",
+      "aliases": [
+        "#转换",
+        "#map",
+        "#変換",
+        "#mapear"
+      ],
+      "kind": "map_op",
+      "summary": "Declarative list map (`#映射 把 列表 里的每项变成 表达式，放到 结果`)",
+      "example": "#令 金额 = [10, 20]\n#映射 把 金额 里的每项变成 当前项 * 2，放到 翻倍\n#打印 翻倍[1]\n"
+    },
+    {
+      "tag": "#汇总",
+      "aliases": [
+        "#归约",
+        "#聚合",
+        "#reduce",
+        "#集約",
+        "#reducir"
+      ],
+      "kind": "reduce",
+      "summary": "Declarative list fold (`#汇总 把 列表 从 初值 开始累计 表达式，得到 结果`)",
+      "example": "#令 金额 = [10, 20, 30]\n#汇总 把 金额 从 0 开始累计 累计值 + 当前项，得到 总额\n#打印 总额\n"
+    },
+    {
+      "tag": "#打印",
+      "aliases": [
+        "#输出",
+        "#展示",
+        "#显示",
+        "#print",
+        "#表示",
+        "#出力",
+        "#imprimir"
+      ],
+      "kind": "print",
+      "summary": "Print expression to stdout (taint-checked)",
+      "example": "#打印 42\n"
+    },
+    {
+      "tag": "#返回",
+      "aliases": [
+        "#return",
+        "#戻す",
+        "#返却",
+        "#devolver",
+        "#retornar"
+      ],
+      "kind": "return",
+      "summary": "Return value from function (definite-return checked)",
+      "example": "#方法 恒定，纯函数，返回 整数\n  #返回 7\n#打印 恒定()\n"
+    },
+    {
+      "tag": "#前置",
+      "aliases": [
+        "#前置条件",
+        "#要求",
+        "#requires",
+        "#pre",
+        "#事前条件",
+        "#requiere"
+      ],
+      "kind": "precondition",
+      "summary": "Uncatchable function precondition (`#前置：条件，说明 \"原因\"`)",
+      "example": "#方法 倒数，纯函数，参数（x: 整数），返回 数字\n  #前置：x 不等于 0，说明 \"除数不能为零\"\n  #返回 1.0 / x\n#打印 倒数(2)\n"
+    },
+    {
+      "tag": "#后置",
+      "aliases": [
+        "#后置条件",
+        "#保证",
+        "#ensures",
+        "#post",
+        "#事後条件",
+        "#asegura"
+      ],
+      "kind": "postcondition",
+      "summary": "Uncatchable function postcondition (`#后置：条件，说明 \"原因\"`)",
+      "example": "#方法 正数，纯函数，参数（x: 整数），返回 整数\n  #前置：x 大于 0，说明 \"正输入\"\n  #后置：返回值 大于 0，说明 \"正输出\"\n  #返回 x\n#打印 正数(3)\n"
+    },
+    {
+      "tag": "#不变式",
+      "aliases": [
+        "#循环不变式",
+        "#invariant",
+        "#不変条件",
+        "#invariante"
+      ],
+      "kind": "invariant",
+      "summary": "Uncatchable loop/block invariant (`#不变式：条件，说明 \"原因\"`)",
+      "example": "#可变 计数 = 0\n#当 计数 小于 3\n  #不变式：计数 大于等于 0，说明 \"非负\"\n  #递增 计数\n#打印 计数\n"
+    },
+    {
+      "tag": "#测试",
+      "aliases": [
+        "#用例",
+        "#单元测试",
+        "#test",
+        "#spec",
+        "#テスト",
+        "#prueba"
+      ],
+      "kind": "test_case",
+      "summary": "Built-in unit test block (`#测试 名称` / `#test name`)",
+      "example": "#测试 基本加法\n  #断言 1 + 1 等于 2，说明 \"加法\"\n"
+    },
+    {
+      "tag": "#性质",
+      "aliases": [
+        "#性质测试",
+        "#模糊测试",
+        "#property",
+        "#prop",
+        "#性質",
+        "#propiedad"
+      ],
+      "kind": "property",
+      "summary": "Built-in property fuzz test block (`#性质 名称，对于（x: 整数[-10..10]），次数 64` or `#性质 名称，对 整数 x 在 -10..10`)",
+      "example": "#性质 非负平方，对于（x: 整数[-10..10]），次数 64\n  #断言 x * x 大于等于 0，说明 \"平方非负\"\n"
+    },
+    {
+      "tag": "#断言",
+      "aliases": [
+        "#期望",
+        "#assert",
+        "#expect",
+        "#検証",
+        "#afirmar"
+      ],
+      "kind": "assert",
+      "summary": "Assertion inside code or `#测试`/`#性质` (`#断言 条件，说明 \"原因\"`)",
+      "example": "#断言 2 * 3 等于 6，说明 \"乘法\"\n"
+    },
+    {
+      "tag": "#需求",
+      "aliases": [
+        "#要求项",
+        "#req",
+        "#要件",
+        "#requisito"
+      ],
+      "kind": "req",
+      "summary": "Use `#需求 会员订单满100元减10元` to infer a postcondition on a pure function with one integer parameter and an integer result, or declare a requirement with explicit verification bindings (`#需求 R-001 \"标题\"，锁定|草稿，验证绑定（函数::..., 测试::..., 性质::..., 底线::...）`)",
+      "example": "#需求 R-001 \"相加正确\"，锁定，验证绑定（函数::两数相加，测试::校验相加）\n#方法 两数相加，纯函数，参数（甲: 整数，乙: 整数），返回 整数\n  #返回 甲 + 乙\n#测试 校验相加\n  #断言 两数相加(2, 3) 等于 5，说明 \"加法正确\"\n#打印 两数相加(2, 3)\n"
+    },
+    {
+      "tag": "#禁止",
+      "aliases": [
+        "#严禁",
+        "#forbid",
+        "#prohibir"
+      ],
+      "kind": "forbid",
+      "summary": "First-class `.infal` negative charter rule (`#禁止 F-001 \"标题\"，禁止能力（\"proc.exec\"）|禁止引入（\"std.net\"）|禁止模式（\"TODO\"），范围 \"*.infal\"`)",
+      "example": "#禁止 F-001 \"禁止调用外部进程\"，禁止能力（\"proc.exec\"）\n#打印 1\n"
+    },
+    {
+      "tag": "#决策",
+      "aliases": [
+        "#架构决策",
+        "#decision",
+        "#決定",
+        "#decisión"
+      ],
+      "kind": "decision",
+      "summary": "First-class `.infal` architectural decision record (`#决策 D-001 \"标题\"，锁定|草稿`)",
+      "example": "#决策 D-001 \"金额使用整数分表示\"，锁定\n#打印 1\n"
+    },
+    {
+      "tag": "#待实现",
+      "aliases": [
+        "#未实现",
+        "#占位实现",
+        "#todo",
+        "#未実装",
+        "#pendiente"
+      ],
+      "kind": "todo",
+      "summary": "First-class unfinished implementation stub (`#待实现 \"原因\"` / `todo(\"reason\")`): satisfies definite-return typecheck while compiling to `NOT_IMPLEMENTED` trap, surfaced in `infal progress`, and blocked by `infal pack` / `infal serve`",
+      "example": "#方法 结算，纯函数，参数（金额: 整数），返回 整数\n  #待实现 \"待接入阶梯税率\"\n#打印 1\n"
+    }
+  ],
+  "methodQualifiers": [
+    {
+      "qualifier": "纯函数",
+      "meaning": "pure (forbids all external I/O capabilities; Cranelift JIT eligible)"
+    },
+    {
+      "qualifier": "只读",
+      "meaning": "readonly (allows read-only capabilities; forbids writes)"
+    },
+    {
+      "qualifier": "公开",
+      "meaning": "pub (automatically exported across modules and HTTP serve)"
+    },
+    {
+      "qualifier": "参数（...）",
+      "meaning": "typed parameters (`名称: 类型 = 默认值`)"
+    },
+    {
+      "qualifier": "返回 <类型>",
+      "meaning": "explicit return type (definite-return checked)"
+    },
+    {
+      "qualifier": "能力预算（\"cap\"，min..=max）",
+      "meaning": "per-function capability call count bounds (`CAP_BUDGET_UNDERFLOW` / `BUDGET_EXCEEDED`); also accepts `cap_budget(...)` and `调用预算(...)`"
+    },
+    {
+      "qualifier": "效应（\"cap1\"，\"cap2\"）",
+      "meaning": "explicit capability whitelist (`effects(...)` / `需要能力(...)` / `仅允许能力(...)`)"
+    },
+    {
+      "qualifier": "可并发",
+      "meaning": "concurrent execution hint (`concurrent`)"
+    },
+    {
+      "qualifier": "可批量",
+      "meaning": "batchable execution hint (`batch`)"
+    },
+    {
+      "qualifier": "超时 <N>秒",
+      "meaning": "enforced cooperative method deadline (`超时 3秒` / `超时 500毫秒` / `timeout 3s`; enforced=true: inherited by child calls & tasks, interrupts cancellable waits in <=5ms slices, traps `FUNCTION_TIMEOUT` with `CANCELLED_BEFORE_COMPLETION`/`EXCEEDED_AFTER_CALL`/`EXCEEDED_IN_COMPUTE`; non-cancellable FFI cannot be preempted mid-call)"
+    }
+  ],
+  "concurrencyAndTimeAliases": [
+    {
+      "alias": "创建通道",
+      "canonical": "chan.new"
+    },
+    {
+      "alias": "发送通道",
+      "canonical": "chan.send"
+    },
+    {
+      "alias": "尝试发送通道",
+      "canonical": "chan.try_send"
+    },
+    {
+      "alias": "限时发送通道",
+      "canonical": "chan.send_timeout"
+    },
+    {
+      "alias": "接收通道",
+      "canonical": "chan.recv"
+    },
+    {
+      "alias": "限时接收通道",
+      "canonical": "chan.recv_timeout"
+    },
+    {
+      "alias": "尝试接收通道",
+      "canonical": "chan.try_recv"
+    },
+    {
+      "alias": "选择通道",
+      "canonical": "chan.select"
+    },
+    {
+      "alias": "通道长度",
+      "canonical": "chan.len"
+    },
+    {
+      "alias": "关闭通道",
+      "canonical": "chan.close"
+    },
+    {
+      "alias": "启动任务",
+      "canonical": "task.spawn"
+    },
+    {
+      "alias": "派生任务",
+      "canonical": "task.spawn"
+    },
+    {
+      "alias": "等待任务",
+      "canonical": "task.join"
+    },
+    {
+      "alias": "等待全部任务",
+      "canonical": "task.join_all"
+    },
+    {
+      "alias": "任务已完成",
+      "canonical": "task.is_done"
+    },
+    {
+      "alias": "取消任务",
+      "canonical": "task.cancel"
+    },
+    {
+      "alias": "任务已取消",
+      "canonical": "task.is_cancelled"
+    },
+    {
+      "alias": "当前毫秒",
+      "canonical": "time.now_ms"
+    },
+    {
+      "alias": "休眠毫秒",
+      "canonical": "time.sleep_ms"
+    },
+    {
+      "alias": "范围",
+      "canonical": "list.range (JIT counter loop in #遍历)"
+    }
+  ],
+  "testMockAliases": [
+    {
+      "alias": "模拟时钟",
+      "canonical": "mock_clock"
+    },
+    {
+      "alias": "模拟能力",
+      "canonical": "mock_cap"
+    },
+    {
+      "alias": "重复模拟能力",
+      "canonical": "mock_cap_repeat"
+    },
+    {
+      "alias": "严格模拟",
+      "canonical": "mock_strict"
+    },
+    {
+      "alias": "期望调用",
+      "canonical": "mock_expect"
+    },
+    {
+      "alias": "期望调用顺序",
+      "canonical": "mock_order"
+    },
+    {
+      "alias": "校验模拟耗尽",
+      "canonical": "mock_verify_consumed"
+    }
+  ],
+  "boundaryValidatorAliases": [
+    {
+      "alias": "校验字符集",
+      "canonical": "validate.chars (non-destructive; clears TAINT_UNTRUSTED only, preserves \\n/\\r/\\t)"
+    },
+    {
+      "alias": "白名单净化",
+      "canonical": "sanitize.whitelist (preserves allowed chars verbatim, replaces others; clears TAINT_UNTRUSTED only)"
+    },
+    {
+      "alias": "校验格式",
+      "canonical": "validate.regex (non-destructive regex check; clears TAINT_UNTRUSTED only)"
+    },
+    {
+      "alias": "净化",
+      "canonical": "clean (strip_control: replaces \\n/\\r/\\t with spaces; clears TAINT_UNTRUSTED only)"
+    },
+    {
+      "alias": "脱敏",
+      "canonical": "mask_pii (clears TAINT_PII)"
+    }
+  ],
+  "idempotencyAliases": [
+    {
+      "alias": "幂等认领",
+      "canonical": "tx.claim (cross-process atomic claim + monotonic fenceToken + payloadHash conflict + leaseMs expiry)"
+    },
+    {
+      "alias": "幂等接管",
+      "canonical": "tx.reclaim (safe takeover of expired/failed lease bumping fenceToken; rejects delayed prior workers)"
+    },
+    {
+      "alias": "幂等完成",
+      "canonical": "tx.complete (atomically commit result with fenceToken guard; survives restarts)"
+    },
+    {
+      "alias": "幂等失败",
+      "canonical": "tx.fail (mark failed with fenceToken guard; refuses to downgrade completed)"
+    },
+    {
+      "alias": "幂等状态",
+      "canonical": "tx.status (read-only persistent state + fenceToken + needsReconcile lookup)"
+    }
+  ],
+  "operators": [
+    {
+      "natural": "等于",
+      "operator": "=="
+    },
+    {
+      "natural": "不等于",
+      "operator": "!="
+    },
+    {
+      "natural": "大于",
+      "operator": ">"
+    },
+    {
+      "natural": "大于等于",
+      "operator": ">="
+    },
+    {
+      "natural": "小于",
+      "operator": "<"
+    },
+    {
+      "natural": "小于等于",
+      "operator": "<="
+    },
+    {
+      "natural": "并且 / 且",
+      "operator": "&&"
+    },
+    {
+      "natural": "或者 / 或",
+      "operator": "||"
+    },
+    {
+      "natural": "非",
+      "operator": "!"
+    },
+    {
+      "natural": "真 / 假 / 无",
+      "operator": "true / false / None"
+    }
+  ],
+  "specificationMarkdown": "# Infal Controlled Natural-Language Frontend Specification (`infal spec --nl`)\n\n> **Single User-Facing Surface (v0.50+)**: Infal uses **Multilingual Controlled Natural Language (`zh` / `en` / `ja` / `es`)** in `.infal` and `.infal.md` files, compiled into a single **AST, static verifier, bytecode (`.ibc`), FastVM, and Cranelift JIT**. Legacy orthogonal (`fn ... { ... }`) syntax is deprecated and rejected by default unless `--allow-legacy-orthogonal` is explicitly passed.\n> **Fail-Closed Rules**:\n> 1. Every non-empty, non-comment line of a controlled natural-language program MUST start with a supported `#` action tag — **OR**, when a file begins with an explicit full-sentence module header (`程序：名称` / `套件：名称` / `模块：名称` / `program: name`), every executable line MUST begin with a recognized controlled action keyword (still rejecting arbitrary unmarked free prose with `UNMARKED_NATURAL_LANGUAGE`).\n> 2. Unclosed `/*` block comments are rejected (`UNCLOSED_BLOCK_COMMENT`).\n> 3. Every `#方法` / `定义方法` / `#fn` qualifier must be separated by commas and matched strictly (`UNKNOWN_FN_QUALIFIER` on fused/unknown clauses like `只读能力预算(...)`).\n\n## 1. Supported `#` Action Statements (Single Source of Truth with Parser)\n\n| Action Tag (Multilingual Aliases) | Verified Syntax & Semantics |\n|---|---|\n| `#引入` (`#导入`, `#use`, `#import`, `#インポート`, `#importar`) | `#引入 \"std.task\"` / `#use \"./lib.infal\" as lib` |\n| `#导出` (`#公开`, `#export`, `#pub`, `#エクスポート`, `#exportar`) | `#导出 函数甲, 函数乙` / `#export fn_a, fn_b` |\n| `#底线` (`#policy`, `#方針`, `#politica`) | `#底线：最大步数 20000000` / `最大内存 N` / `最大句柄 N` / `最大外部调用 N` / `允许路径 \"...\"` / `允许域名 ...` / `允许表 ...` / **`安全包络`/`envelope` `指标 <= 阈值 \"说明\"`** |\n| `#数据结构` (`#结构体`, `#struct`, `#構造体`, `#estructura`) | Single-line `#数据结构 订单，编号: 文本，金额: 整数` or multi-line indented block (`#struct Order\\n  id: str\\n  amount: i64`) |\n| `#枚举` (`#enum`, `#列挙`, `#enumeracion`) | Single-line: `#枚举 状态：待支付 / 已支付(单号: 文本)` |\n| `#特征` (`#接口`, `#trait`, `#トレイト`, `#rasgo`) | Polymorphic trait block with abstract or default `#方法`/`#fn` children (`#特征 可计算面积\\n  #方法 面积，纯函数，参数（自身），返回 整数`) |\n| `#实现` (`#impl`, `#実装`, `#implementar`) | Trait or inherent impl block (`#实现 可计算面积 为 矩形`, `#impl Area for Rect`, `#实现 计数器`) |\n| `#方法` (`#函数`, `#fn`, `#method`, `#関数`, `#funcion`) | `#方法 名称，[纯函数\\|只读\\|公开\\|可并发\\|可批量\\|超时 N秒]，参数（名: 类型，...），返回 类型，[效应（\"cap\"）]，[能力预算（\"cap\"，min..=max）]` |\n| `#令` (`#定义`, `#let`, `#const`, `#定数`, `#sea`) | Immutable binding (`#令 x: 整数 = 1`); also accepts `#let mut x = 1` / `#令 可变 x = 1` as mutable |\n| `#可变` (`#变量`, `#var`, `#可変`, `#variable`) | Mutable variable binding (`#可变 i = 0` / `#var i = 0`, exact `i64` inference) |\n| `#修改` (`#赋值`, `#set`, `#変更`, `#asignar`) | Assign variable, list index (`a[i] = v`), map key (`m[k] = v`), field (`o.f = v`), or single-eval compound `+=`/`-=`/`*=`/`/=`/`%=` |\n| `#递增` (`#加一`, `#inc`, `#増加`, `#incrementar`) | `#递增 计数` (exact `i64` increment) |\n| `#追加` (`#添加`, `#push`, `#append`, `#agregar`) | `#追加 列表，元素` / `#push xs, val` |\n| `#如果` / `#否则如果` / `#否则` (`#if`/`#elif`/`#else`, `#もし`/`#それとも`/`#そうでなければ`, `#si`/`#sino_si`/`#sino`) | Indented conditional blocks |\n| `#当` (`#while`, `#間`, `#mientras`) | `#当 条件` + indented body (`#跳出`/`#break`, `#继续`/`#continue`) |\n| `#遍历` (`#for`, `#各`, `#para`) | `#遍历 i 在 范围(起点, 终点)` / `#for i in range(0, n)` (zero-alloc counter loop, **Cranelift JIT-eligible**) / `#遍历 元素 在 列表` |\n| `#匹配` / `#情况` / `#默认` (`#match`/`#case`/`#default`, `#照合`/`#場合`/`#既定`, `#coincidir`/`#caso`/`#defecto`) | Multi-value `#情况 \"+\", \"-\"` (rejects empty items), range `1..=5`, enum `枚举.变体(x)`, quote-safe guard `当 条件` / `if cond` |\n| `#尝试` / `#捕获` / `#抛出` (`#try`/`#catch`/`#throw`, `#試行`/`#捕捉`/`#送出`, `#intentar`/`#capturar`/`#lanzar`) | Structured catchable exception handling |\n| `#延迟` (`#defer`, `#遅延`, `#diferir`) | Inline `#延迟：打印(金额)` or multi-line indented block `#延迟\\n  ...` (LIFO unwind on return, catchable throw, and uncaught throw) |\n| `#监听` / `#取消监听` (`#watch`/`#unwatch`, `#監視`/`#監視解除`, `#vigilar`/`#dejar_vigilar`) | Hardware/telemetry reflex trigger (`#监听 \"超温保护\"，当 温度 > 80.0` + indented body; `#取消监听 \"超温保护\"`) |\n| `#故障兜底` (`#安全兜底`, `#failsafe`, `#フェイルセーフ`, `#respaldo`) | Hard-envelope / emergency-stop deterministic failsafe block (`#故障兜底` + indented body) |\n| `#筛选` (`#filter`, `#抽出`, `#filtrar`) | `#筛选 从 列表 里把 条件 的挑出来，放到 结果` / `#filter from xs where item >= 80 into high` |\n| `#映射` (`#map`, `#変換`, `#mapear`) | `#映射 把 列表 里的每项变成 表达式，放到 结果` / `#map each item in xs to item * 2 into doubled` |\n| `#汇总` (`#reduce`, `#集約`, `#reducir`) | `#汇总 把 列表 从 初值 开始累计 表达式，得到 结果` / `#reduce xs from 0 with acc + item into total` |\n| `#调用` / `#启动任务` / `#批量调用` / `#并行` / `#任务` | `#call`, `#spawn`, `#batch`, `#parallel`, `#task` |\n| `#前置` / `#后置` / `#不变式` | `#requires` / `#ensures` / `#invariant` (uncatchable contracts) |\n| `#测试` / `#性质` / `#断言` | `#test` / `#property` / `#assert` (built-in deterministic verification) |\n| `#需求` / `#禁止` / `#决策` / `#待实现` | `#req` / `#forbid` / `#decision` / `#todo` (first-class anti-drift charter & progress tracking) |\n| `#模拟时钟` / `#模拟能力` / `#重复模拟能力` / `#严格模拟` / `#期望调用` / `#期望调用顺序` / `#校验模拟耗尽` | Deterministic test mocks inside `#测试` / `#test` |\n\n### 中文需求简写\n\n```infal\n#需求 会员订单满100元减10元\n#方法 会员应付，纯函数，参数（金额: 整数），返回 整数\n  #如果 金额 大于等于 100\n    #返回 金额 - 10\n  #返回 金额\n```\n\n本例只处理会员订单。满 100 元含 100 元，优惠一次，未达门槛保持原价。编译器可为单个整数入参、返回整数的纯函数推导 `#后置`。多个候选函数或含糊的规则需要澄清。更复杂的规则可显式写 `#后置` 或使用带编号与验证绑定的 `#需求`。\n\n## 2. Type Aliases, Operators & Chinese Concurrency/Stdlib Aliases\n\n- **Types**: `整数` (`i64`), `数字`/`小数` (`f64`), `文本`/`字符串` (`str`), `布尔` (`bool`), `字节流` (`Bytes`), `列表<T>` (`List<T>`), `字典<K, V>` (`Map<K, V>`), `结果<T, E>` (`Result<T, E>`), `可选<T>` (`Option<T>`).\n- **Operators**: `等于` (`==`), `不等于`/`不是` (`!=`), `大于`/`超过` (`>`), `大于等于`/`至少` (`>=`), `小于`/`低于` (`<`), `小于等于`/`至多` (`<=`), `加上`/`拼上` (`+`), `减去` (`-`), `乘以` (`*`), `除以` (`/`), `取余` (`%`), `并且`/`且` (`&&`), `或者`/`或` (`||`), `非` (`!`), `真` (`true`), `假` (`false`), `无` (`None`/`null`).\n- **Full-Sentence `#`-Free CNL Mode (Opt-In Header)**: Begin a file with `程序：名称` / `套件：名称` / `模块：名称` to omit `#` prefixes and write fluent clauses: `定义方法 名，纯函数，接收（参数 为 类型 默认 值），返回 类型`, `设 变量 为 表达`, `可变 变量 为 表达`, `把 变量 改为/增加/减少 表达`, `向 列表 追加 项`, `如果 条件 则`, `当 条件 时`, `遍历 项 在 列表 中`. Unmarked free prose still fails closed (`UNMARKED_NATURAL_LANGUAGE`).\n- **Pure Chinese Stdlib & Capability Aliases**: `计算SHA256`, `计算HMAC签名`, `恒定时间相等`, `Base64编码/解码`, `列表转字节`, `字节转列表`, `字节长度`, `字节切片`, `拼接字节`, `读取字节`, `编码/读取大端16/32位整数`, `计算CRC32校验`, `按位与/或/异或/取反/左移/右移`, `当前微秒`, `等待周期`, `启动/重置/关闭看门狗`, `发起网络请求`, `绑定/发送/接收UDP报文`, `缓存读取/写入/删除`, `创建/读取/写入/原子增加原子整数`.\n- **Concurrency & Time Aliases**: `创建通道` (`chan.new`), `发送通道` (`chan.send`), `尝试发送通道` (`chan.try_send`), `限时发送通道` (`chan.send_timeout`), `接收通道` (`chan.recv`), `限时接收通道` (`chan.recv_timeout`), `尝试接收通道` (`chan.try_recv`), `选择通道` (`chan.select`), `通道长度` (`chan.len`), `关闭通道` (`chan.close`), `启动任务`/`派生任务` (`task.spawn`), `等待任务` (`task.join`), `等待全部任务` (`task.join_all`), `任务已完成` (`task.is_done`), `取消任务` (`task.cancel`), `任务已取消` (`task.is_cancelled`), `当前毫秒` (`time.now_ms`), `休眠毫秒` (`time.sleep_ms`).\n- **Non-Destructive Boundary Validation (Preferred over `净化`/`clean` for Multi-Line Protocols)**: `校验字符集(原文, 允许字符)` (`validate.chars`), `白名单净化(原文, 允许字符, 替换符)` (`sanitize.whitelist`), `校验格式(原文, 正则)` (`validate.regex`). All three clear `TAINT_UNTRUSTED` while preserving `\\n`/`\\r`/`\\t` and protocol delimiters verbatim (never clearing `TAINT_PII`/`TAINT_SECRET`); note `净化(v)` (`clean`) replaces control characters (`\\n`/`\\r`/`\\t`) with spaces.\n- **Persistent Cross-Process Idempotency (`std.tx`)**: `幂等认领(键, 账本?)` (`tx.claim`), `幂等完成(键, 结果?, 账本?)` (`tx.complete`), `幂等失败(键, 原因?, 账本?)` (`tx.fail`), `幂等状态(键, 账本?)` (`tx.status`). Atomic lockfile + temp-file-rename persistence prevents duplicate external side-effects across retries and restarts.\n- **Safe Map Lookup (`Option<V>`)**: `map.get(字典, 键)` (alias `取键`) returns `可选<V>` (`有(值)` / `无`), NOT raw `null` — unwrap via `#匹配 map.get(字典, 键)` + `#情况 有(值)` / `#情况 无`, or `adt.unwrap_or(map.get(字典, 键), 默认值)`.\n"
+}
