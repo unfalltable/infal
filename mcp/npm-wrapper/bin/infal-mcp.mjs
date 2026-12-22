@@ -30,18 +30,45 @@ function detectTarget() {
   );
 }
 
-async function resolveReleaseTag() {
+function findChecksumLine(sumsText, assetName) {
+  return sumsText
+    .split(/\r?\n/)
+    .find((line) => line.trim().endsWith(` ${assetName}`) || line.trim().endsWith(`*${assetName}`));
+}
+
+async function fetchChecksumsForTag(tag) {
+  const baseUrl = `https://github.com/${REPO}/releases/download/${tag}`;
+  const resp = await fetch(`${baseUrl}/SHA256SUMS.txt`, { redirect: "follow" }).catch(() => null);
+  if (!resp || !resp.ok) {
+    return null;
+  }
+  return { tag, baseUrl, sumsText: await resp.text() };
+}
+
+async function resolveReleaseForAsset(label, ext) {
   if (process.env.INFAL_VERSION && process.env.INFAL_VERSION.trim()) {
-    return process.env.INFAL_VERSION.trim();
+    const pinnedTag = process.env.INFAL_VERSION.trim();
+    const assetName = `infal-${pinnedTag}-${label}${ext}`;
+    const info = await fetchChecksumsForTag(pinnedTag);
+    if (!info) {
+      throw new Error(`Failed downloading SHA256SUMS.txt for pinned INFAL_VERSION=${pinnedTag}`);
+    }
+    return { ...info, assetName };
   }
-  // Prefer PKG_VERSION if already published; otherwise transparently fall back to releases/latest.
-  const probe = await fetch(
-    `https://github.com/${REPO}/releases/download/${PKG_VERSION}/SHA256SUMS.txt`,
-    { method: "HEAD", redirect: "follow" }
-  ).catch(() => null);
-  if (probe && probe.ok) {
-    return PKG_VERSION;
+
+  // Prefer PKG_VERSION if it is published AND includes a binary for this platform;
+  // otherwise transparently fall back to releases/latest (so partial pre-releases never break other platforms).
+  const pkgAsset = `infal-${PKG_VERSION}-${label}${ext}`;
+  const pkgInfo = await fetchChecksumsForTag(PKG_VERSION);
+  if (pkgInfo && findChecksumLine(pkgInfo.sumsText, pkgAsset)) {
+    return { ...pkgInfo, assetName: pkgAsset };
   }
+  if (pkgInfo) {
+    process.stderr.write(
+      `[infal-mcp] ${PKG_VERSION} does not yet include ${pkgAsset}; falling back to releases/latest...\n`
+    );
+  }
+
   const latest = await fetch(`https://github.com/${REPO}/releases/latest`, {
     method: "HEAD",
     redirect: "follow",
@@ -49,11 +76,16 @@ async function resolveReleaseTag() {
   if (!latest.ok) {
     throw new Error(`Unable to resolve latest release tag from GitHub (HTTP ${latest.status})`);
   }
-  const tag = latest.url.split("/").pop();
-  if (!tag || !tag.startsWith("v")) {
+  const latestTag = latest.url.split("/").pop();
+  if (!latestTag || !latestTag.startsWith("v")) {
     throw new Error(`Unexpected GitHub releases/latest redirect URL: ${latest.url}`);
   }
-  return tag;
+  const latestAsset = `infal-${latestTag}-${label}${ext}`;
+  const latestInfo = await fetchChecksumsForTag(latestTag);
+  if (!latestInfo) {
+    throw new Error(`Failed downloading SHA256SUMS.txt for latest release ${latestTag}`);
+  }
+  return { ...latestInfo, assetName: latestAsset };
 }
 
 function cacheDir(tag) {
@@ -70,8 +102,7 @@ async function ensureBinary() {
     return path.resolve(process.env.INFAL_BIN);
   }
   const { label, ext } = detectTarget();
-  const tag = await resolveReleaseTag();
-  const assetName = `infal-${tag}-${label}${ext}`;
+  const { tag, baseUrl, sumsText, assetName } = await resolveReleaseForAsset(label, ext);
   const dir = cacheDir(tag);
   const binPath = path.join(dir, assetName);
   if (fs.existsSync(binPath)) {
@@ -79,19 +110,10 @@ async function ensureBinary() {
   }
 
   fs.mkdirSync(dir, { recursive: true });
-  const baseUrl = `https://github.com/${REPO}/releases/download/${tag}`;
-
   process.stderr.write(`[infal-mcp] Downloading ${assetName} (${tag})...\n`);
-  const sumsResp = await fetch(`${baseUrl}/SHA256SUMS.txt`, { redirect: "follow" });
-  if (!sumsResp.ok) {
-    throw new Error(`Failed downloading SHA256SUMS.txt from ${baseUrl} (HTTP ${sumsResp.status})`);
-  }
-  const sumsText = await sumsResp.text();
-  const sumLine = sumsText
-    .split(/\r?\n/)
-    .find((line) => line.trim().endsWith(` ${assetName}`) || line.trim().endsWith(`*${assetName}`));
+  const sumLine = findChecksumLine(sumsText, assetName);
   if (!sumLine) {
-    throw new Error(`Checksum entry for ${assetName} not found in SHA256SUMS.txt`);
+    throw new Error(`Checksum entry for ${assetName} not found in SHA256SUMS.txt (${tag})`);
   }
   const expectedSha = sumLine.trim().split(/\s+/)[0].toLowerCase();
 

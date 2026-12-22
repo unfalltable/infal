@@ -32,3 +32,9 @@ python sim_plant.py --infal /path/to/infal --verify
 python sim_plant.py --infal /path/to/infal --ui-port 8088
 # Open http://127.0.0.1:8088 in your browser
 ```
+
+## Hardware-in-the-Loop (HIL) Transport Bridge — Linux SocketCAN & USB-RS485
+
+See **[`HIL_GUIDE.md`](HIL_GUIDE.md)** and **[`hil_bridge.py`](hil_bridge.py)** for wiring `controller.infal` onto real **Linux SocketCAN (`can0` / `vcan0`, zero external deps via `socket.AF_CAN`)** or **USB-RS485** hardware buses (with fail-closed CRC-32 verification and mandatory wired hardware E-stop guidance).
+
+- **Verified on Ubuntu 24.04 Linux kernel `vcan0` (`AF_CAN / CAN_RAW`)**: `105/105` IEEE CRC-32 actuator frames (`0` CRC errors), `40` `cmd=255` E-stop frames upon injected 95°C thermal fault, final torque `0`, `0` out-of-bounds torque commands. *(Physical motor/servo HIL over `can0` / RS-485 remains pending physical hardware.)*
