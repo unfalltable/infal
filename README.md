@@ -144,13 +144,12 @@ When an LLM writes and maintains code autonomously, syntax errors are rarely the
 
 ## 30-Second Quickstart (Zero Toolchain Dependencies)
 
-1. Download the latest precompiled single binary for your platform from **[GitHub Releases](https://github.com/unfalltable/infal/releases/latest)** *(current uploaded release is `v0.59.0`; `v0.60.0` binaries follow on the next 4-platform release cut)*:
-   - **Windows `x86_64`**: `infal-v<ver>-windows-x86_64.exe` + `infal_embed-v<ver>-windows-x86_64.dll`
-   - **macOS Apple Silicon (`arm64`)**: `infal-v<ver>-macos-arm64` + `libinfal_embed-v<ver>-macos-arm64.dylib`
-   - **Linux `x86_64`**: `infal-v<ver>-linux-x86_64` + `libinfal_embed-v<ver>-linux-x86_64.so`
-   - **Linux `ARM64` (`aarch64`)**: `infal-v<ver>-linux-arm64` + `libinfal_embed-v<ver>-linux-arm64.so`
+1. Download precompiled single-file binaries from **[`v0.60.0` Pre-release (Windows & Linux `x86_64`)](https://github.com/unfalltable/infal/releases/tag/v0.60.0)** or **[`v0.59.0` Latest (all 4 platforms incl. macOS `arm64` & Linux `arm64`)](https://github.com/unfalltable/infal/releases/latest)** *(native `v0.60.0` `macos-arm64` & `linux-arm64` builds will be attached to `v0.60.0` before promoting it to `Latest`)*:
+   - **Windows `x86_64`** (`v0.60.0`): `infal-v0.60.0-windows-x86_64.exe` + `infal_embed-v0.60.0-windows-x86_64.dll`
+   - **Linux `x86_64`** (`v0.60.0`): `infal-v0.60.0-linux-x86_64` + `libinfal_embed-v0.60.0-linux-x86_64.so`
+   - **macOS Apple Silicon (`arm64`) / Linux `ARM64`** (`v0.59.0` Latest): `infal-v0.59.0-<platform>` + `libinfal_embed-v0.59.0-<platform>`
    - Checksums: `SHA256SUMS.txt` *(or audit the MIT open-source TCB verifier directly from source via `cd verifier && cargo test --locked --release`)*
-2. Verify the binary and run all **12 live showcase demos** *(uploaded `v0.59.0` runs Demos 1–9; `v0.60.0` runs all 12/12 in ~11 s including Full-Sentence CNL, 10 official kits, Flagship #1 Hub & Flagship #2 50 Hz Robotics Simulator)*:
+2. Verify the binary and run all **12 live showcase demos** *(`v0.60.0` runs all 12/12 in ~11–12 s including Full-Sentence CNL, 10 official kits, Flagship #1 Hub & Flagship #2 50 Hz Robotics Simulator; `v0.59.0` runs Demos 1–9)*:
 
 ```bash
 infal --version

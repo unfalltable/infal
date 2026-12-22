@@ -142,13 +142,12 @@ flowchart LR
 
 ## 30 秒开箱实测（零依赖）
 
-1. 从 **[GitHub Releases](https://github.com/unfalltable/infal/releases/latest)** 下载对应平台的预编译单文件二进制 *（当前已上传预编译包为 `v0.59.0`，`v0.60.0` 四平台二进制随下一次发版发布）*：
-   - **Windows `x86_64`**：`infal-v<ver>-windows-x86_64.exe` + `infal_embed-v<ver>-windows-x86_64.dll`
-   - **macOS Apple Silicon (`arm64`)**：`infal-v<ver>-macos-arm64` + `libinfal_embed-v<ver>-macos-arm64.dylib`
-   - **Linux `x86_64`**：`infal-v<ver>-linux-x86_64` + `libinfal_embed-v<ver>-linux-x86_64.so`
-   - **Linux `ARM64` (`aarch64`)**：`infal-v<ver>-linux-arm64` + `libinfal_embed-v<ver>-linux-arm64.so`
+1. 从 **[`v0.60.0` 预发布页（Windows & Linux `x86_64`）](https://github.com/unfalltable/infal/releases/tag/v0.60.0)** 或 **[`v0.59.0` Latest（四平台全量，含 macOS `arm64` 与 Linux `ARM64`）](https://github.com/unfalltable/infal/releases/latest)** 下载预编译单文件二进制 *（`v0.60.0` 待补齐 `macos-arm64` 与 `linux-arm64` 后切为 `Latest`）*：
+   - **Windows `x86_64`**（`v0.60.0`）：`infal-v0.60.0-windows-x86_64.exe` + `infal_embed-v0.60.0-windows-x86_64.dll`
+   - **Linux `x86_64`**（`v0.60.0`）：`infal-v0.60.0-linux-x86_64` + `libinfal_embed-v0.60.0-linux-x86_64.so`
+   - **macOS Apple Silicon (`arm64`) / Linux `ARM64`**（`v0.59.0` Latest）：`infal-v0.59.0-<platform>` + `libinfal_embed-v0.59.0-<platform>`
    - 校验文件：`SHA256SUMS.txt` *（无需下载闭源二进制也可直接从源码跑 `cd verifier && cargo test --locked --release` 审计 MIT 开源准入核）*
-2. 一键运行全部 **12 个可复现演示** *（注：已上传的 `v0.59.0` 二进制跑通 Demo 1–9，`v0.60.0` release 二进制约 11 秒跑通全部 12/12 含全句式 CNL、10 大官方套件、一号标杆中枢与二号 50 Hz 机器人物理仿真）*：
+2. 一键运行全部 **12 个可复现演示** *（`v0.60.0` 二进制约 11–12 秒跑通全部 12/12 含全句式 CNL、10 大官方套件、一号标杆中枢与二号 50 Hz 机器人物理仿真；`v0.59.0` 跑通 Demo 1–9）*：
 
 ```bash
 infal --version
