@@ -336,7 +336,7 @@ pub const ALL_SYMBOL_SPECS: &[SymbolSpec] = &[
     cap_sym!("store.get", "std.store", "(key: str)", "any", "readonly", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Reads value from local persistent KV store."),
     cap_sym!("store.set", "std.store", "(key: str, val: any)", "bool", "write", "none", "CLEAN", "recorded_hal", "TAINT_VIOLATION,CAP_CALL_FAILED", "Writes value to local persistent KV store."),
     cap_sym!("store.delete", "std.store", "(key: str)", "bool", "write", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Deletes key from local persistent KV store."),
-    cap_sym!("tx.claim", "std.tx", "(key: str, ledgerOrOpts?: str | Map<str, any>)", "Map<str, any>", "write", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Cross-process atomic persistent idempotency claim (aliases: `tx_claim`, `幂等认领`). Accepts optional ledger name or `{ledger, payloadHash, leaseMs}` map; issues monotonic `fenceToken`, detects same-key different-payload conflict (`IDEMPOTENCY_PAYLOAD_CONFLICT`), and surfaces lease-expired crash states as `expired_in_progress` with `needsReconcile=true`."),
+    cap_sym!("tx.claim", "std.tx", "(key: str, ledgerOrOpts?: str | Map<str, any>)", "Map<str, any>", "write", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Cross-process atomic persistent idempotency claim (aliases: `tx_claim`, `幂等认领`). Accepts optional ledger name or `{ledger, payloadHash, leaseMs}` map; returns `{claimed: bool, completed: bool, status: \"claimed\"|\"completed\"|\"in_progress\"|\"expired_in_progress\", fenceToken: i64, attempts: i64, result: any, needsReconcile?: bool}`; detects same-key different-payload conflict (`IDEMPOTENCY_PAYLOAD_CONFLICT`)."),
     cap_sym!("tx.reclaim", "std.tx", "(key: str, ledgerOrOpts?: str | Map<str, any>)", "Map<str, any>", "write", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Safe takeover of an expired or failed idempotency lease (aliases: `tx_reclaim`, `幂等接管`): bumps monotonic `fenceToken` so delayed prior workers fail with `STALE_FENCE_TOKEN`; never overwrites `completed`."),
     cap_sym!("tx.complete", "std.tx", "(key: str, result?: any, ledgerOrOpts?: str | Map<str, any> | i64, fenceToken?: i64)", "bool", "write", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Atomically commits idempotent key as `completed` with cached `result` on disk (aliases: `tx_complete`, `幂等完成`). Validates `fenceToken` when provided (`STALE_FENCE_TOKEN` prevents delayed worker overwrites). Pair with DB UNIQUE constraints for end-to-end exactly-once writes."),
     cap_sym!("tx.fail", "std.tx", "(key: str, reason?: str, ledgerOrOpts?: str | Map<str, any> | i64, fenceToken?: i64)", "bool", "write", "none", "CLEAN", "recorded_hal", "CAP_CALL_FAILED", "Marks idempotent key as `failed` with `reason` (aliases: `tx_fail`, `幂等失败`), validating `fenceToken` and refusing to downgrade `completed` (`IDEMPOTENCY_ALREADY_COMPLETED`)."),
@@ -542,8 +542,76 @@ pub fn is_fatal_child_trap_code(code: &str) -> bool {
 pub const INFAL_V2_EBNF: &str = concat!(
     "(* Infal v",
     env!("CARGO_PKG_VERSION"),
-    " Legacy Internal EBNF Grammar (Internal Compatibility Only; Primary Surface is Full-Sentence Controlled NL .infal) *)\n",
+    " EBNF Grammar — Section 1: Primary Full-Sentence Controlled NL (.infal); Section 2: Legacy Orthogonal (Deprecated / Opt-in) *)\n",
     r#"
+(* ========================================================================== *)
+(* Section 1 — Primary Surface: Full-Sentence Controlled NL (.infal, zero-#)  *)
+(* Activated by top-level `程序：...` / `套件：...` / `program: ...` header   *)
+(* (Legacy `#`-prefixed Controlled NL accepts identical clauses with `#`.)    *)
+(* ========================================================================== *)
+
+program_cnl     = header_cnl { newline | top_cnl } ;
+header_cnl      = ( "程序：" | "套件：" | "模块：" | "program:" | "kit:" | "module:" ) text_to_eol ;
+top_cnl         = import_cnl | export_cnl | policy_cnl | charter_cnl
+                | struct_cnl | enum_cnl | trait_cnl | impl_cnl
+                | fn_cnl | test_cnl | property_cnl | stmt_cnl ;
+
+import_cnl      = ( "引入" | "导入" | "use" | "import" ) string_lit [ ( "作为" | "as" ) ident ] ;
+export_cnl      = ( "导出" | "export" ) ident { ( "，" | "," ) ident } ;
+policy_cnl      = ( "底线：" | "policy:" ) text_to_eol ;
+charter_cnl     = ( "需求" | "禁止" | "决策" | "req" | "forbid" | "decision" ) text_to_eol ;
+
+struct_cnl      = ( "数据结构" | "结构体" | "struct" ) ident [ ( "，" | "," ) ( "公开" | "pub" | "public" ) ]
+                  ( "，包含" | ", with" ) field_cnl { ( "，" | "," ) field_cnl } ;
+field_cnl       = [ "敏感" | "@sensitive" ] ident ( "为" | ":" ) type_cnl ;
+
+enum_cnl        = ( "枚举" | "enum" ) ident [ ( "，" | "," ) ( "公开" | "pub" | "public" ) ]
+                  ( "，变体" | ", variants" ) variant_cnl { ( "，" | "," ) variant_cnl } ;
+variant_cnl     = ident [ "(" type_cnl { "," type_cnl } ")" ] ;
+
+trait_cnl       = ( "特征" | "trait" ) ident [ ( "，" | "," ) ( "公开" | "pub" | "public" ) ] indent_block ;
+impl_cnl        = ( "实现" | "impl" ) [ ident ( "于" | "for" ) ] type_cnl indent_block ;
+
+fn_cnl          = ( "定义方法" | "方法" | "fn" ) ident
+                  { ( "，" | "," ) ( "公开" | "导出" | "纯函数" | "只读" | "可并发" | "关键规则" | "pub" | "public" | "pure" | "readonly" | "critical" ) }
+                  [ ( "，接收（" | ", params(" ) [ param_cnl { ( "，" | "," ) param_cnl } ] ( "）" | ")" ) ]
+                  [ ( "，返回" | ", returns" | "->" ) type_cnl ]
+                  indent_block ;
+param_cnl       = [ "敏感" | "@sensitive" ] ident ( "为" | ":" ) type_cnl [ "=" expr_cnl ] ;
+contract_cnl    = ( "前置：" | "后置：" | "pre:" | "post:" ) expr_cnl [ ( "，说明" | ", msg" ) string_lit ] ;
+
+stmt_cnl        = contract_cnl | let_cnl | assign_cnl | if_cnl | for_cnl | while_cnl
+                | match_cnl | try_cnl | defer_cnl | watch_cnl | failsafe_cnl
+                | return_cnl | throw_cnl | print_cnl | assert_cnl | expr_cnl ;
+let_cnl         = ( "设" | "可变" | "let" | "var" ) ident [ "(" type_cnl ")" ] ( "为" | "=" ) expr_cnl ;
+assign_cnl      = ( "把" | "set" ) lvalue_cnl ( "改为" | "增加" | "减少" | "=" | "+=" | "-=" ) expr_cnl ;
+if_cnl          = ( "如果" | "if" ) expr_cnl [ "则" ] indent_block
+                  { ( "否则 如果" | "否则如果" | "else if" | "elif" ) expr_cnl [ "则" ] indent_block }
+                  [ ( "否则" | "else" ) indent_block ] ;
+for_cnl         = ( "遍历" | "for" ) ident ( "在" | "in" ) expr_cnl [ "中" ] indent_block ;
+while_cnl       = ( "当" | "while" ) expr_cnl [ "时" ] indent_block ;
+match_cnl       = ( "匹配" | "match" ) expr_cnl indent_block ;
+try_cnl         = ( "尝试" | "try" ) indent_block ( "捕获" | "catch" ) ident indent_block ;
+defer_cnl       = ( "延迟" | "defer" ) ( indent_block | stmt_cnl ) ;
+watch_cnl       = ( "监听" | "watch" ) string_lit ( "当" | "when" ) expr_cnl indent_block ;
+failsafe_cnl    = ( "故障兜底" | "failsafe" ) indent_block ;
+return_cnl      = ( "返回" | "return" ) [ expr_cnl ] ;
+throw_cnl       = ( "抛出" | "throw" ) expr_cnl ;
+print_cnl       = ( "打印" | "print" ) expr_cnl ;
+assert_cnl      = ( "断言" | "assert" ) expr_cnl [ ( "，说明" | ", msg" ) string_lit ] ;
+
+test_cnl        = ( "测试" | "test" ) ( ident | string_lit ) indent_block ;
+property_cnl    = ( "性质" | "property" ) ident text_to_eol indent_block ;
+type_cnl        = "整数" | "小数" | "文本" | "布尔" | "字节" | "十进制" | "空" | "任意"
+                | "列表<" type_cnl ">" | "字典<" type_cnl "," type_cnl ">"
+                | "可选<" type_cnl ">" | "结果<" type_cnl "," type_cnl ">" | type_expr ;
+indent_block    = newline INDENT { stmt_cnl newline } DEDENT ;
+
+(* ========================================================================== *)
+(* Section 2 — Legacy Orthogonal Grammar (Deprecated / Opt-in Only)           *)
+(* Requires `--allow-legacy-orthogonal`; retained for internal test parity.   *)
+(* ========================================================================== *)
+
 program         = { top_item } ;
 top_item        = module_decl | use_decl | policy_decl | charter_decl
                 | struct_decl | enum_decl | trait_decl | impl_decl

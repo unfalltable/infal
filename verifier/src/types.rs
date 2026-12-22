@@ -145,6 +145,7 @@ pub struct PolicyCap {
     pub allowed_fs_roots: Vec<String>,
     pub allowed_tables: Vec<String>,
     pub allow_ddl: bool,
+    pub checked_overflow: bool,
     pub allowed_procs: Vec<String>,
     pub allowed_env_keys: Vec<String>,
     pub allowed_ffi: Vec<String>,
@@ -194,6 +195,7 @@ impl PolicyCap {
             allowed_fs_roots: Vec::new(),
             allowed_tables: Vec::new(),
             allow_ddl: false,
+            checked_overflow: false,
             allowed_procs: Vec::new(),
             allowed_env_keys: Vec::new(),
             allowed_ffi: Vec::new(),
@@ -228,6 +230,10 @@ impl PolicyCap {
         let allowed_tables = opt_str_vec(v.get("allowedTables"));
         let allow_ddl = v
             .get("allowDdl")
+            .and_then(|x| x.as_bool())
+            .unwrap_or(false);
+        let checked_overflow = v
+            .get("checkedOverflow")
             .and_then(|x| x.as_bool())
             .unwrap_or(false);
         let allowed_procs = opt_str_vec(v.get("allowedProcs"));
@@ -280,6 +286,7 @@ impl PolicyCap {
             allowed_fs_roots,
             allowed_tables,
             allow_ddl,
+            checked_overflow,
             allowed_procs,
             allowed_env_keys,
             allowed_ffi,
@@ -338,6 +345,7 @@ impl PolicyCap {
             ("allowedFsRoots".to_string(), str_arr(&self.allowed_fs_roots)),
             ("allowedTables".to_string(), str_arr(&self.allowed_tables)),
             ("allowDdl".to_string(), JsonValue::Bool(self.allow_ddl)),
+            ("checkedOverflow".to_string(), JsonValue::Bool(self.checked_overflow)),
             ("allowedProcs".to_string(), str_arr(&self.allowed_procs)),
             ("allowedEnvKeys".to_string(), str_arr(&self.allowed_env_keys)),
             ("allowedFfi".to_string(), str_arr(&self.allowed_ffi)),
@@ -1899,4 +1907,126 @@ pub fn is_current_task_cancelled() -> bool {
 
 pub fn current_hard_deadline() -> Option<std::time::Instant> {
     THREAD_TASK_CTX.with(|c| c.borrow().hard_deadline)
+}
+
+/// One-shot wake closure registered by a virtual thread (`VmFiber`) onto the OS Netpoller.
+/// Returns `true` iff this call claimed the waker (skipping already-disarmed wakers).
+pub type SharedFiberWakeFn = std::sync::Arc<dyn Fn() -> bool + Send + Sync>;
+
+/// Outcome recorded by an async-capable HAL handler (`std.net`) during an inline fiber call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FiberNetPollAction {
+    /// Operation finished inline; use the returned `HalCallResult`.
+    Ready,
+    /// Socket would block (`WouldBlock`); fd/handle was registered with the OS Netpoller reactor
+    /// and the VM should park this virtual thread until socket readiness, cancellation, or `Instant`.
+    ParkUntil(std::time::Instant),
+    /// Handle cannot use the non-blocking Netpoller (e.g. Windows Named Pipe / blocking TLS/DNS);
+    /// VM should seamlessly fall back to `BlockingPool` (`OffloadBlocking`).
+    OffloadBlocking,
+}
+
+#[derive(Clone)]
+struct FiberNetPollSlot {
+    active: bool,
+    fiber_id: u64,
+    wake_fn: Option<SharedFiberWakeFn>,
+    existing_deadline: Option<std::time::Instant>,
+    action: FiberNetPollAction,
+}
+
+impl Default for FiberNetPollSlot {
+    fn default() -> Self {
+        Self {
+            active: false,
+            fiber_id: 0,
+            wake_fn: None,
+            existing_deadline: None,
+            action: FiberNetPollAction::Ready,
+        }
+    }
+}
+
+thread_local! {
+    static THREAD_FIBER_NETPOLL: std::cell::RefCell<FiberNetPollSlot> =
+        std::cell::RefCell::new(FiberNetPollSlot::default());
+}
+
+/// RAII guard installed by `FastVM` around an inline `std.net` call on a virtual-thread carrier.
+/// Allows `infal-std` to register non-blocking sockets with the OS Netpoller without adding any
+/// external crates to `infal-vm` or changing `CapPlugin` / `ArcHalFn` signatures.
+pub struct FiberNetPollGuard {
+    prev: FiberNetPollSlot,
+}
+
+impl FiberNetPollGuard {
+    pub fn install(
+        fiber_id: u64,
+        wake_fn: SharedFiberWakeFn,
+        existing_deadline: Option<std::time::Instant>,
+    ) -> Self {
+        let prev = THREAD_FIBER_NETPOLL.with(|c| {
+            let mut slot = c.borrow_mut();
+            let old = slot.clone();
+            slot.active = true;
+            slot.fiber_id = fiber_id;
+            slot.wake_fn = Some(wake_fn);
+            slot.existing_deadline = existing_deadline;
+            slot.action = FiberNetPollAction::Ready;
+            old
+        });
+        Self { prev }
+    }
+
+    pub fn take_action(&self) -> FiberNetPollAction {
+        THREAD_FIBER_NETPOLL.with(|c| {
+            let mut slot = c.borrow_mut();
+            let act = slot.action;
+            slot.action = FiberNetPollAction::Ready;
+            act
+        })
+    }
+}
+
+impl Drop for FiberNetPollGuard {
+    fn drop(&mut self) {
+        let prev = self.prev.clone();
+        THREAD_FIBER_NETPOLL.with(|c| {
+            *c.borrow_mut() = prev;
+        });
+    }
+}
+
+#[inline]
+pub fn is_fiber_netpoll_active() -> bool {
+    THREAD_FIBER_NETPOLL.with(|c| c.borrow().active)
+}
+
+#[inline]
+pub fn current_fiber_netpoll_id() -> u64 {
+    THREAD_FIBER_NETPOLL.with(|c| c.borrow().fiber_id)
+}
+
+#[inline]
+pub fn fiber_netpoll_existing_deadline() -> Option<std::time::Instant> {
+    THREAD_FIBER_NETPOLL.with(|c| c.borrow().existing_deadline)
+}
+
+#[inline]
+pub fn clone_fiber_netpoll_waker() -> Option<SharedFiberWakeFn> {
+    THREAD_FIBER_NETPOLL.with(|c| c.borrow().wake_fn.clone())
+}
+
+#[inline]
+pub fn request_fiber_netpoll_park(deadline: std::time::Instant) {
+    THREAD_FIBER_NETPOLL.with(|c| {
+        c.borrow_mut().action = FiberNetPollAction::ParkUntil(deadline);
+    });
+}
+
+#[inline]
+pub fn request_fiber_netpoll_offload() {
+    THREAD_FIBER_NETPOLL.with(|c| {
+        c.borrow_mut().action = FiberNetPollAction::OffloadBlocking;
+    });
 }
