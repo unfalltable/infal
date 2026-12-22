@@ -6,16 +6,16 @@ End-to-end demonstration of **voice-driven autonomous skill synthesis with perma
   <img src="../../docs/assets/demo13-voice-ai-robot-zh.gif" alt="Infal Demo 13 Live 5-Step Voice AI Robot Brain, Signed Skill Reuse & Failsafe E-Stop Showcase" width="100%">
 </p>
 
-## Automated 18-Case Functional, Red-Team, L1/L2/L3 Constitution & Failsafe Suite (`18/18 PASS`)
+## Automated 24-Case Functional, Red-Team, Swept-Path, Hardware Chaos & Constitution Suite (`24/24 PASS`)
 
 ```bash
-# Run all 18 real CLI + RoArm-M2-S protocol + AI Constitution Co-Author verification cases (~18 s)
+# Run all 24 real CLI + RoArm-M2-S protocol + swept-path + hardware fault chaos cases (~28 s)
 python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/infal
 ```
 
 | Case | Verified Capability (Real `infal` v0.60.0 Binary) |
 |---|---|
-| `T01` | Immutable `roarm_constitution.infal` `infal check` (`PROVED`) + `infal test` (`13/13` specs, properties & contracts, including L2 mid-air drop prevention) |
+| `T01` | Immutable `roarm_constitution.infal` `infal check` (`PROVED`) + `infal test` (`14/14` specs, properties & contracts, incl. L2 mid-air drop & swept-path guards) |
 | `T02` | First-time voice command (`"帮我拿起桌面上的杯子"`) -> 4-stage gate + Ed25519 sign + 12/12 MIT 943-LOC TCB -> lifts cup |
 | `T03` | Repeat command hits Ed25519 Signed Skill Vault (`0 ms` LLM, SHA-256 + TCB re-verified) |
 | `T04` | **Cross-object parameterized reuse**: `"帮我拿起桌面上的小水瓶"` reuses the exact same signed skill (`0 ms` LLM) on new coordinates |
@@ -33,6 +33,12 @@ python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/in
 | `T16` | **L1/L2 mid-air drop prevention + `MIDAIR_DROP_CRASH` contrast**: Gate 1 blocks raw `安全控制夹爪(..., 0)` after grasp; unguarded `Z=300` release triggers real `MIDAIR_DROP_CRASH` |
 | `T17` | **Separation-of-Powers + AI Constitution Co-Author + Human Sign-Off**: AI drafts L1/L2/L3 proposal (`PROVED` + `14/14` specs); unapproved apply blocked (`SEPARATION_OF_POWERS_BLOCKED`); human sign-off updates & Ed25519-signs constitution |
 | `T18` | **L1 behavioral toggle -> Skill Vault invalidation cascade**: Re-enabling `forbid_midair_drop` auto-scans `skills_vault/` and marks non-compliant legacy skills `invalidated: true` |
+| `T19` | **3D Swept-Path red-zone collision (`SWEPT_RED_ZONE_COLLISION`)**: Safe endpoints `(240,0,100) -> (240,-260,100)` cutting through red zone caught by simulator & L2 `校验航段无穿障安全` |
+| `T20` | **Low-altitude object knockover (`OBJECT_SWEEP_COLLISION`) vs high-arc transit**: `Z=185mm` clears cup (`0` crashes); low sweep `Z=60mm` flags knockover |
+| `T21` | **Hardware Chaos #1 — ESP32 `HTTP 500` bus fault**: Constitution traps `HARDWARE_BUS_ERROR:HTTP_500`, fires `故障兜底` `T:210` E-stop, recovers cleanly on next turn |
+| `T22` | **Hardware Chaos #2 — Mid-flight manual `T:210` E-stop**: Concurrent E-stop halts animation cleanly with zero deadlock and clean recovery |
+| `T23` | **Hardware Chaos #3 — 3-thread concurrent command contention**: Serialized safely via `exec_lock`; held-object wave & tabletop-release home cause `0` drops & `0` crashes |
+| `T24` | **Hardware Chaos #4 — Gripper slip / missing object ("抓空")**: Simulator preserves `held=False` without teleporting object (`0` crashes) |
 
 ## 3-Layer Safety Architecture (L1 Behavioral Rules / L2 Relational Invariants / L3 Hardware Calibration)
 

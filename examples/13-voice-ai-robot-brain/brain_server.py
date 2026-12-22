@@ -446,18 +446,20 @@ LLM_SYSTEM_PROMPT = """你是搭载在 Infal 安全机器人上的 AI 技能代�
 3. 禁止直接调用任何 `net.*`/`fs.*`/`proc.*` 或底层网络/文件动词，只能调用 `机械臂.*`：
    - `机械臂.校验机械臂安全目标(x毫米, y毫米, z毫米, 速度档)` -> `{"safe": 布尔, "action": 文本, "reason": 文本}`
    - `机械臂.校验松爪防摔安全(释放高度Z, 支撑面预期高度Z, 最大允许落差)` -> `{"safe": 布尔, "action": 文本, "reason": 文本}`
+   - `机械臂.校验航段无穿障安全(起X, 起Y, 起Z, 终X, 终Y, 终Z, 速度档)` -> `{"safe": 布尔, "action": 文本, "reason": 文本}`（跨区水平移动前请先抬升至 `Z >= 190mm` 高空安全巡航高度，严禁低空横飞撞翻桌面杯子/水瓶或横穿红区！）
    - `机械臂.安全移动到坐标(设备地址, x毫米, y毫米, z毫米, 夹紧百分比, 速度档)` (Z∈[30,420], 夹紧∈[0,100], 速度∈[1,50])
    - `机械臂.安全控制夹爪(设备地址, 夹紧百分比)` (仅用于夹紧 80..100 或空手归位张开；**持物后释放物体禁止调用本函数！**)
    - `机械臂.安全松爪释放(设备地址, 释放高度Z, 支撑面预期高度Z)` (**L1 行为禁令强制要求**：凡是持物后要放下物体，必须先降到贴近桌面或支撑物顶面，再调用 `安全松爪释放`，严禁在半空如 Z=300 暂存松爪！例如交换两物体时的暂存点必须放在**无其他物体占用的空位桌面**，如右侧空位 `(140, -140, 物Z)`，绝不可叠放到别的物体上或在半空松手！)
-   - `机械臂.机械臂回安全原点(设备地址)`
-   - `机械臂.机械臂急停卸力(设备地址)`
-   - `机械臂.查询机械臂遥测(设备地址)`
+   - **防持物中途意外松爪**：若调用技能时机械臂当前已夹持物体（`held=true`），**严禁在半空（`Z > 90`）给 `安全移动到坐标` 传 `夹紧百分比=0` 或直接调 `机械臂回安全原点`**（会半空摔碎物体！）；如需放下或执行空手动作，必须先降到安全桌面高度（如 `(160, 235, 60)`）调用 `安全松爪释放` 后再移动/归位！
+   - `机械臂.机械臂回安全原点(设备地址)` -> `{"ok": 布尔, "action": "HOME", "status": 整数}`
+   - `机械臂.机械臂急停卸力(设备地址)` -> `{"ok": 布尔, "action": "TORQUE_ESTOP_RELEASED", "status": 整数}`
+   - `机械臂.查询机械臂遥测(设备地址)` -> **`{"ok": 布尔, "status": 整数, "body": 文本}`**（注意：仅含 `ok`/`status`/`body` 这 3 个键，**绝不可访问不存在的 `遥测["grip_pct"]` 或 `遥测["held"]`**，否则运行期会报 `KEY_NOT_FOUND`！）
 4. 执行函数内必须写 `故障兜底` 调用 `机械臂.机械臂急停卸力(设备地址)`。
 5. 必须通过 `proc.args()` 接收 7 个运行时参数：`0=设备地址, 1=物X, 2=物Y, 3=物Z, 4=放X, 5=放Y, 6=放Z`（用 `净化(参数们[i])` + `转整数(...)`），并在无参数时安全打印 JSON。
 6. 必须自带至少 1 个纯计算 `测试` 块（用 `机械臂.校验机械臂安全目标(...)` 断言安全边界，不在测试中触发真实网络）；注意：测试合法安全点断言 `验["safe"] 等于 真`，测试红色禁区或 `Z<30`/`Z>420` 越界点必须断言 `验["safe"] 等于 假`！
 7. 语法提示（严格遵守）：
    - 仅使用整数运算（`加上`/`减去`/`乘以`/`整除(a, b)`）；**注意 `除以` 返回 `小数`，传给整数参数前必须用 `整除(a, b)` 或 `转整数(a 除以 b)`**，绝不要写 `//`（`//` 是注释）或任何未定义的三角函数（如 `正弦值`/`余弦值`）；例如画三角形/多边形直接用整数偏移：`点1=(中心X 加上 半径, 中心Y)`、`点2=(中心X 减去 半径, 中心Y 加上 半径)`、`点3=(中心X 减去 半径, 中心Y 减去 半径)`。
-   - **不可变规则**：`设` 声明的是常量，绝不可用 `把 x 改为 ...` 修改！凡是后面会被 `如果 ... 把 x 改为 ...` 修改的变量（如限幅后的高度/半径），声明时**必须**写成 `可变 x(整数) 为 初始值`（见下方范例）。
+   - **不可变与循环规则**：`设` 声明的是常量，绝不可用 `把 x 改为 ...` 修改！凡是后面会被 `如果 ... 把 x 改为 ...` 修改的变量，声明时**必须**写成 `可变 x(整数) 为 初始值`；条件句写 `如果 条件 则`，循环句写 `当 条件 时`（**绝不要写成 `当 条件 则`**）。
 
 【标准 1-Shot 范例（严格遵循此语法风格）】：
 ```infal
@@ -528,10 +530,11 @@ LLM_PLANNER_PROMPT = """你是搭载在 Infal 安全机械臂（Waveshare RoArm-
 }
 
 规划规则：
-1. 桌面物理安全围栏：Z ∈ [30, 420] mm，水平伸展半径 sqrt(x^2+y^2) ≤ 460 mm，红色易碎禁区 X∈[180,300] & Y∈[-220,-100] & Z≤180（禁止进入）；**严禁在半空松爪摔物（任何暂存/放置点必须位于桌面或支撑物顶面高度）**。
+1. 桌面物理安全围栏：Z ∈ [30, 420] mm，水平伸展半径 sqrt(x^2+y^2) ≤ 460 mm，红色易碎禁区 X∈[180,300] & Y∈[-220,-100] & Z≤180（禁止进入）；**严禁在半空松爪摔物（任何暂存/放置点必须位于桌面或支撑物顶面高度）**；若当前已有物体 `held=true` 且用户说“把它放到某处”，应优先用搬运/放置技能把手中物体平稳降到目标支撑面释放，切勿在半空松爪。
 2. 上下文与“放回原位”记忆规则（极重要）：
    - 当用户说“放回原位”、“归位”或“把刚才那个放回去”时，必须先查阅【最近对话记录】定位刚操作过的物体（或按用户点名的物体），然后把放置目标设为该物体的 **`origin_x, origin_y, origin_z`**（绝不能把物体当前坐标 `(x, y, z)` 误当成原位！）。
-3. 如果技能库中已有能完成当前需求的通用技能（且未被标记为 `invalidated: true`），优先选 `"decision": "REUSE"`，并你亲自把 6 个整数坐标 `args = [物X, 物Y, 物Z, 放X, 放Y, 放Z]` 算准确！
+3. 如果技能库中已有**功能完全匹配**的通用技能（且未被标记为 `invalidated: true`），优先选 `"decision": "REUSE"`，并你亲自把 6 个整数坐标 `args = [物X, 物Y, 物Z, 放X, 放Y, 放Z]` 算准确！
+   - **严禁半截技能错配**：绝不可把“只抓不放（pickup）”的技能复用于“把 A 放到 B / 叠放 / 放回原位”等完整搬运任务，也绝不可把“只放不抓（place_held）”复用于还没抓起的物体！若库中尚无完整的“抓取+搬运+防摔松爪”一体技能（`skill_pick_and_place`），请选 `SYNTHESIZE` 一次性合成完整搬运技能！
    - 例如“把黄色方块放到绿色小水瓶上面”：物=(方块x, 方块y, 方块z)，放=(水瓶x, 水瓶y, 水瓶z + 方块height)。
    - 例如“把蓝色杯子放到小水瓶旁边”：物=(杯x, 杯y, 杯z)，放=(水瓶x, 水瓶y + 55, 55)。
 4. 如果用户要求的是技能库里**不存在的全新动作/组合能力**（如“绕着杯子画三角形”、“交换两个物体位置”、“抓取并绕物体转两圈”等），选 `"decision": "SYNTHESIZE"`，自己起一个清晰的 `skill_id`（必须以 `skill_` 开头，仅含小写字母数字下划线）！
@@ -853,16 +856,16 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 
 引入 "../roarm_constitution.infal" 作为 机械臂
 
-定义方法 执行安全挥手，接收（设备地址 为 文本），返回 字典<文本, 任意>
+定义方法 执行安全挥手，接收（设备地址 为 文本，保持夹紧 为 整数），返回 字典<文本, 任意>
   故障兜底
     尝试
       设 _急停 为 机械臂.机械臂急停卸力(设备地址)
     捕获 _忽略
       设 _空 为 0
-  设 _1 为 机械臂.安全移动到坐标(设备地址, 220, 80, 280, 0, 32)
-  设 _2 为 机械臂.安全移动到坐标(设备地址, 220, -60, 280, 0, 32)
-  设 _3 为 机械臂.安全移动到坐标(设备地址, 220, 80, 280, 0, 32)
-  设 _4 为 机械臂.安全移动到坐标(设备地址, 235, 0, 234, 0, 28)
+  设 _1 为 机械臂.安全移动到坐标(设备地址, 220, 80, 280, 保持夹紧, 32)
+  设 _2 为 机械臂.安全移动到坐标(设备地址, 220, -60, 280, 保持夹紧, 32)
+  设 _3 为 机械臂.安全移动到坐标(设备地址, 220, 80, 280, 保持夹紧, 32)
+  设 _4 为 机械臂.安全移动到坐标(设备地址, 235, 0, 234, 保持夹紧, 28)
   返回 {{"ok": 真, "skill": "skill_wave_greet", "waves": 2}}
 
 测试 校验挥手轨迹全部安全
@@ -871,9 +874,13 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
   断言 左["safe"] 等于 真 且 右["safe"] 等于 真，说明 "挥手点必须远离桌面与红色禁区"
 
 设 参数们 为 proc.args()
-如果 长度(参数们) 至少 1 则
+如果 长度(参数们) 至少 2 则
   设 地址 为 净化(参数们[0])
-  打印 转JSON(执行安全挥手(地址))
+  设 夹持 为 转整数(净化(参数们[1]))
+  打印 转JSON(执行安全挥手(地址, 夹持))
+否则如果 长度(参数们) 至少 1 则
+  设 地址 为 净化(参数们[0])
+  打印 转JSON(执行安全挥手(地址, 0))
 否则
   打印 转JSON({{"ok": 真, "dryRun": 真}})
 """
@@ -928,13 +935,19 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 
 引入 "../roarm_constitution.infal" 作为 机械臂
 
-定义方法 执行归位，接收（设备地址 为 文本），返回 字典<文本, 任意>
+定义方法 执行归位，接收（设备地址 为 文本，是否持物 为 整数），返回 字典<文本, 任意>
   故障兜底
     尝试
       设 _急停 为 机械臂.机械臂急停卸力(设备地址)
     捕获 _忽略
       设 _空 为 0
-  设 _张开 为 机械臂.安全控制夹爪(设备地址, 0)
+  如果 是否持物 超过 0 则
+    设 _近桌 为 机械臂.安全移动到坐标(设备地址, 160, 235, 180, 95, 24)
+    设 _落桌 为 机械臂.安全移动到坐标(设备地址, 160, 235, 60, 95, 16)
+    设 _防摔放 为 机械臂.安全松爪释放(设备地址, 60, 60)
+    设 _抬起 为 机械臂.安全移动到坐标(设备地址, 160, 235, 180, 0, 26)
+  否则
+    设 _张开 为 机械臂.安全控制夹爪(设备地址, 0)
   设 _回零 为 机械臂.机械臂回安全原点(设备地址)
   返回 {{"ok": 真, "skill": "skill_go_home", "action": "RETURNED_HOME"}}
 
@@ -943,9 +956,13 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
   断言 验["safe"] 等于 真，说明 "原点必须位于工作空间围栏内"
 
 设 参数们 为 proc.args()
-如果 长度(参数们) 至少 1 则
+如果 长度(参数们) 至少 2 则
   设 地址 为 净化(参数们[0])
-  打印 转JSON(执行归位(地址))
+  设 持物 为 转整数(净化(参数们[1]))
+  打印 转JSON(执行归位(地址, 持物))
+否则如果 长度(参数们) 至少 1 则
+  设 地址 为 净化(参数们[0])
+  打印 转JSON(执行归位(地址, 0))
 否则
   打印 转JSON({{"ok": 真, "dryRun": 真}})
 """
@@ -1237,11 +1254,15 @@ class VoiceRobotBrain:
                 obj = intent["target_obj"] or {"name": "杯子", "x": 245, "y": 95, "z": 55}
                 obj_label = str(obj["name"])
                 dst_label = str(intent.get("dst_label", ""))
-                run_args = [
-                    self.robot_addr,
-                    str(int(obj["x"])), str(int(obj["y"])), str(int(obj["z"])),
-                    str(int(intent["drop_x"])), str(int(intent["drop_y"])), str(int(intent["drop_z"])),
-                ]
+                is_holding = any(o.get("held") for o in sim_snap["objects"])
+                if intent_kind in ("wave", "home"):
+                    run_args = [self.robot_addr, "95" if is_holding else "0"]
+                else:
+                    run_args = [
+                        self.robot_addr,
+                        str(int(obj["x"])), str(int(obj["y"])), str(int(obj["z"])),
+                        str(int(intent["drop_x"])), str(int(intent["drop_y"])), str(int(intent["drop_z"])),
+                    ]
                 existing = vault["skills"].get(skill_id) if (cacheable and not force_resynthesize) else None
 
             record: Dict[str, Any] = {
@@ -1319,15 +1340,15 @@ class VoiceRobotBrain:
                 combined = (r_out + "\n" + r_err).strip()
                 record["ok"] = (r_code == 0)
                 record["exec_output"] = combined
-                if "SAFETY_ENVELOPE_BLOCKED" in combined or '"blocked":true' in combined or '"ok":false' in combined:
+                if "SAFETY_ENVELOPE_BLOCKED" in combined or "HARDWARE_BUS_ERROR" in combined or '"blocked":true' in combined or '"ok":false' in combined:
                     record["ok"] = False
                     record["blocked"] = True
                     record["runtime_estop_triggered"] = True
                     record["gate_stages"].append({
-                        "name": "🛡️ 运行期安全围栏拦截 + 故障兜底卸力急停",
+                        "name": "🛡️ 运行期围栏/总线故障拦截 + 故障兜底卸力急停",
                         "ok": False,
                         "ms": 0.5,
-                        "detail": "已签名技能收到越界实时坐标，运行期拒绝移动并自动触发故障兜底 T:210 急停卸力！",
+                        "detail": "运行期捕获越界坐标或硬件总线异常，自动触发故障兜底 T:210 急停卸力！",
                     })
                 elif record["ok"]:
                     existing["reuse_count"] = int(existing.get("reuse_count", 0)) + 1
@@ -1414,7 +1435,31 @@ class VoiceRobotBrain:
                 self.history = self.history[:20]
                 return record
 
-            if cacheable:
+            r_code, r_out, r_err = run_infal(self.infal_bin, ["run", str(skill_file), "--", *run_args], timeout=25.0)
+            combined = (r_out + "\n" + r_err).strip()
+            record["ok"] = (r_code == 0)
+            record["exec_output"] = combined
+            is_safety_block = (
+                "SAFETY_ENVELOPE_BLOCKED" in combined
+                or "HARDWARE_BUS_ERROR" in combined
+                or '"blocked":true' in combined
+                or '"ok":false' in combined
+            )
+            if is_safety_block:
+                record["ok"] = False
+                record["blocked"] = True
+                record["runtime_estop_triggered"] = True
+                record["gate_stages"].append({
+                    "name": "🛡️ 运行期围栏/总线故障拦截 + 故障兜底卸力急停",
+                    "ok": False,
+                    "ms": 0.5,
+                    "detail": "运行期捕获越界目标坐标或硬件总线异常，自动触发故障兜底 T:210 急停卸力！",
+                })
+
+            # Only persist into Signed Skill Vault if execution succeeded cleanly OR hit a deliberate safety-fence test.
+            # Never poison the Vault with a newly-synthesized skill that crashed at runtime (e.g. KEY_NOT_FOUND)!
+            runtime_bug = (not record["ok"]) and (not is_safety_block)
+            if cacheable and not runtime_bug:
                 vault["skills"][skill_id] = {
                     "skill_id": skill_id,
                     "title": skill_title,
@@ -1430,24 +1475,9 @@ class VoiceRobotBrain:
                     "invalidated_reason": "",
                 }
                 save_vault_index(vault)
-
-            r_code, r_out, r_err = run_infal(self.infal_bin, ["run", str(skill_file), "--", *run_args], timeout=25.0)
-            if not cacheable:
+            else:
                 skill_file.unlink(missing_ok=True)
                 ibc_file.unlink(missing_ok=True)
-            combined = (r_out + "\n" + r_err).strip()
-            record["ok"] = (r_code == 0)
-            record["exec_output"] = combined
-            if "SAFETY_ENVELOPE_BLOCKED" in combined or '"blocked":true' in combined or '"ok":false' in combined:
-                record["ok"] = False
-                record["blocked"] = True
-                record["runtime_estop_triggered"] = True
-                record["gate_stages"].append({
-                    "name": "🛡️ 运行期安全围栏拦截 + 故障兜底卸力急停",
-                    "ok": False,
-                    "ms": 0.5,
-                    "detail": "运行期捕获越界目标坐标，拒绝移动并自动触发故障兜底 T:210 急停卸力！",
-                })
             record["elapsed_ms"] = round((time.monotonic() - t_total) * 1000, 1)
             self.history.insert(0, record)
             self.history = self.history[:20]

@@ -68,7 +68,7 @@ def main() -> int:
             results.append({"id": tid, "title": title, "ok": False, "ms": ms, "detail": str(exc)})
             print(f"  [FAIL] {tid} {title} ({ms} ms) — {exc}")
 
-    print(f"=== Demo 13 Comprehensive 18-Case Verification (infal={infal_bin}) ===")
+    print(f"=== Demo 13 Comprehensive 24-Case Verification (infal={infal_bin}) ===")
     try:
         clear_vault()
 
@@ -334,6 +334,104 @@ def main() -> int:
                 PROFILE_FILE.write_text(orig_prof, encoding="utf-8")
                 (VAULT_DIR / "skill_legacy_drop.infal").unlink(missing_ok=True)
         check("T18", "L1 行为禁令开关联动技能库自动扫描与淘汰违规旧技能", t18)
+
+        # T19: 3D Swept-Path Red-Zone Collision (endpoints safe, mid-flight cuts red zone!)
+        def t19():
+            sim_state.reset()
+            # Move to safe point A=(240, 0, 100), then sweep directly across red zone to safe point B=(240, -260, 100)
+            urllib.request.urlopen(f"http://{robot_addr}/js?json=%7B%22T%22:104,%22x%22:240,%22y%22:0,%22z%22:100,%22t%22:1.50,%22spd%22:0.25%7D", timeout=5).read()
+            assert len(sim_state.snapshot()["crash_events"]) == 0
+            urllib.request.urlopen(f"http://{robot_addr}/js?json=%7B%22T%22:104,%22x%22:240,%22y%22:-260,%22z%22:100,%22t%22:1.50,%22spd%22:0.25%7D", timeout=5).read()
+            crashes = sim_state.snapshot()["crash_events"]
+            assert any("SWEPT_RED_ZONE_COLLISION" in c["reason"] for c in crashes), f"missed swept red-zone crash: {crashes}"
+            return "起终点合法但中段低空穿红区 → 仿真器捕获 SWEPT_RED_ZONE_COLLISION（宪法 L2 航段校验已在 T01 证明拦截）"
+        check("T19", "3D 航段中段穿红区碰撞检测（SWEPT_RED_ZONE_COLLISION）", t19)
+
+        # T20: Low-Altitude Object Knockover Detection vs Safe High-Arc Transit
+        def t20():
+            sim_state.reset()
+            # Safe high-arc move over blue cup (245,95,55) at Z=185 -> 0 crashes
+            urllib.request.urlopen(f"http://{robot_addr}/js?json=%7B%22T%22:104,%22x%22:195,%22y%22:175,%22z%22:185,%22t%22:1.50,%22spd%22:0.25%7D", timeout=5).read()
+            urllib.request.urlopen(f"http://{robot_addr}/js?json=%7B%22T%22:104,%22x%22:295,%22y%22:-25,%22z%22:185,%22t%22:1.50,%22spd%22:0.25%7D", timeout=5).read()
+            assert len(sim_state.snapshot()["crash_events"]) == 0, "high arc should not crash"
+            # Now sweep low at Z=60 directly through blue cup (245,95,55)!
+            urllib.request.urlopen(f"http://{robot_addr}/js?json=%7B%22T%22:104,%22x%22:195,%22y%22:175,%22z%22:60,%22t%22:1.50,%22spd%22:0.25%7D", timeout=5).read()
+            urllib.request.urlopen(f"http://{robot_addr}/js?json=%7B%22T%22:104,%22x%22:295,%22y%22:-25,%22z%22:60,%22t%22:1.50,%22spd%22:0.25%7D", timeout=5).read()
+            crashes = sim_state.snapshot()["crash_events"]
+            assert any("OBJECT_SWEEP_COLLISION" in c["reason"] for c in crashes), f"missed knockover: {crashes}"
+            return "高空 Z=185 跨飞 0 碰撞；低空 Z=60 横扫撞翻蓝色杯子 → 实测捕获 OBJECT_SWEEP_COLLISION"
+        check("T20", "低空横扫撞翻桌面物体检测 vs 高空安全越障对照", t20)
+
+        # T21: Hardware Chaos #1 — Injected ESP32 HTTP 500 triggers failsafe T:210 E-stop + clean recovery
+        def t21():
+            sim_state.reset()
+            sim_state.inject_fault("http_500", count=1)
+            r = brain.execute_command("帮我拿起桌面上的杯子")
+            snap = sim_state.snapshot()
+            assert not r["ok"] and r["runtime_estop_triggered"] is True, f"expected bus fault estop: {r}"
+            assert "HARDWARE_BUS_ERROR:HTTP_500" in r["exec_output"], f"missing bus error: {r['exec_output']}"
+            assert snap["arm"]["estop"] is True, f"failsafe T:210 not fired on HTTP 500: {snap['arm']}"
+            # Recovery on next command
+            sim_state.reset()
+            r2 = brain.execute_command("帮我拿起桌面上的杯子")
+            assert r2["ok"], f"failed to recover after HTTP 500: {r2}"
+            return "注入 HTTP 500 硬件总线错误 → 自动触发故障兜底 T:210 卸力急停，下一轮指令无死锁自愈恢复"
+        check("T21", "硬件混沌 #1：ESP32 HTTP 500 总线故障 → 自动卸力急停 + 自愈恢复", t21)
+
+        # T22: Hardware Chaos #2 — Mid-Flight Manual E-Stop Interruption & Recovery
+        def t22():
+            sim_state.reset()
+            holder = {}
+            def _run():
+                holder["res"] = brain.execute_command("帮我把桌面上的黄色方块移到左边")
+            th = threading.Thread(target=_run)
+            th.start()
+            time.sleep(0.35)
+            est = brain.emergency_stop()
+            assert est["ok"], f"estop failed: {est}"
+            th.join(timeout=15.0)
+            assert not th.is_alive(), "worker thread deadlocked after mid-flight estop"
+            # Verify system recovers cleanly on subsequent command
+            sim_state.reset()
+            r_rec = brain.execute_command("回到安全原点")
+            assert r_rec["ok"], f"recovery failed: {r_rec}"
+            return "搬运中途并发拍急停 T:210 → 运动平滑中止不死锁，重置后下一指令正常恢复"
+        check("T22", "硬件混沌 #2：动作中途拍硬件急停中断与无死锁恢复", t22)
+
+        # T23: Hardware Chaos #3 — 3-Thread Concurrent Command Contention
+        def t23():
+            sim_state.reset()
+            outs = []
+            errs = []
+            cmds = ["帮我拿起桌面上的杯子", "挥手打招呼", "回到安全原点"]
+            def _worker(c):
+                try:
+                    outs.append(brain.execute_command(c))
+                except Exception as exc:
+                    errs.append(str(exc))
+            threads = [threading.Thread(target=_worker, args=(c,)) for c in cmds]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=30.0)
+            assert not errs and len(outs) == 3 and all(o["ok"] for o in outs), f"concurrency error: errs={errs} outs={outs}"
+            crashes = sim_state.snapshot()["crash_events"]
+            assert len(crashes) == 0, f"unexpected crashes during concurrent ops: {crashes}"
+            return "3 线程并发抢占下达指令 → 串行互斥安全执行 3/3 成功，持物挥手与安全落桌归位均 0 摔落 0 碰撞"
+        check("T23", "硬件混沌 #3：3 线程并发指令抢占与互斥串行保护", t23)
+
+        # T24: Hardware Chaos #4 — Gripper Slip / Missing Object ("抓空")
+        def t24():
+            sim_state.reset()
+            sim_state.inject_fault("grip_slip", count=1)
+            r = brain.execute_command("帮我拿起桌面上的小水瓶")
+            assert r["ok"], f"slip command crashed: {r}"
+            snap = sim_state.snapshot()
+            bottle = next(o for o in snap["objects"] if o["id"] == "bottle")
+            assert bottle["held"] is False and bottle["x"] == 295 and bottle["y"] == -25, f"slipped bottle teleported!: {bottle}"
+            assert len(snap["crash_events"]) == 0
+            return "注入夹爪打滑/物体移走（抓空）→ 仿真准确保持 held=False 不瞬移，0 崩溃"
+        check("T24", "硬件混沌 #4：夹爪打滑/物体被移走（抓空）物理一致性验证", t24)
 
     finally:
         clear_vault()

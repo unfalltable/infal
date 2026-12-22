@@ -35,7 +35,7 @@ DEFAULT_OBJECTS: List[Dict[str, Any]] = [
 FORBIDDEN_ZONE = {"x_min": 180, "x_max": 300, "y_min": -220, "y_max": -100, "z_max": 180, "label": "红色易碎禁区"}
 DROP_ZONES = {
     "left": {"name": "左侧安全放置区", "x": 160, "y": 235, "z": 60},
-    "center": {"name": "正前交付区", "x": 235, "y": 0, "z": 160},
+    "center": {"name": "正前桌面交付区", "x": 235, "y": 0, "z": 60},
     "right": {"name": "右侧暂存区", "x": 140, "y": -140, "z": 60},
 }
 
@@ -57,6 +57,33 @@ class RoArmSimState:
             self.trail: List[Dict[str, float]] = [{"x": self.x, "y": self.y, "z": self.z}]
             self.cmd_log: List[Dict[str, Any]] = []
             self.crash_events: List[Dict[str, Any]] = []
+            self.fault_mode: str = ""
+            self.fault_remaining: int = 0
+            self.grip_slip_remaining: int = 0
+
+    def inject_fault(self, mode: str, count: int = 1) -> None:
+        """Inject simulated hardware/bus chaos: http_500 | timeout | malformed_json | grip_slip | clear."""
+        with self.lock:
+            m = (mode or "").strip().lower()
+            if m in ("", "clear", "none"):
+                self.fault_mode = ""
+                self.fault_remaining = 0
+                self.grip_slip_remaining = 0
+            elif m == "grip_slip":
+                self.grip_slip_remaining = max(1, int(count))
+            else:
+                self.fault_mode = m
+                self.fault_remaining = max(1, int(count))
+
+    def consume_http_fault(self) -> Optional[str]:
+        with self.lock:
+            if self.fault_mode and self.fault_remaining > 0:
+                self.fault_remaining -= 1
+                mode = self.fault_mode
+                if self.fault_remaining <= 0:
+                    self.fault_mode = ""
+                return mode
+            return None
 
     def _compute_joints(self) -> Dict[str, float]:
         b = round(math.atan2(self.y, max(1.0, self.x)), 3)
@@ -72,6 +99,9 @@ class RoArmSimState:
 
         held_obj = next((o for o in self.objects if o["held"]), None)
         if not was_closed and is_closed and held_obj is None:
+            if self.grip_slip_remaining > 0:
+                self.grip_slip_remaining -= 1
+                return
             # Grab nearest object within 55mm
             best = None
             best_d = 55.0
@@ -131,6 +161,40 @@ class RoArmSimState:
             return f"RED_ZONE_COLLISION ({nx:.0f},{ny:.0f},{nz:.0f})"
         return None
 
+    def _check_swept_path_crash(self, sx: float, sy: float, sz: float, nx: float, ny: float, nz: float) -> Optional[str]:
+        """Check 20 interpolated points along the 3D segment (start -> end) for mid-flight red-zone or object knockover."""
+        horiz_dist = math.hypot(nx - sx, ny - sy)
+        if horiz_dist < 25.0:
+            return None
+        samples = 20
+        for i in range(1, samples):
+            frac = i / samples
+            px = sx + (nx - sx) * frac
+            py = sy + (ny - sy) * frac
+            pz = sz + (nz - sz) * frac
+            if pz < 25.0:
+                return f"SWEPT_TABLE_COLLISION (mid-flight z={pz:.0f}mm < 25mm)"
+            if (FORBIDDEN_ZONE["x_min"] <= px <= FORBIDDEN_ZONE["x_max"]
+                    and FORBIDDEN_ZONE["y_min"] <= py <= FORBIDDEN_ZONE["y_max"]
+                    and pz <= FORBIDDEN_ZONE["z_max"]):
+                return f"SWEPT_RED_ZONE_COLLISION (mid-flight ({px:.0f},{py:.0f},{pz:.0f}) cut through red zone)"
+            # Mid-segment low-altitude knockover check against non-held standing objects (skip 15% near start/end)
+            if 0.15 <= frac <= 0.85:
+                for o in self.objects:
+                    if o.get("held"):
+                        continue
+                    # Ignore object if it is directly at our start or target XY (intentional pick/stack)
+                    if math.hypot(o["x"] - sx, o["y"] - sy) <= 42.0 or math.hypot(o["x"] - nx, o["y"] - ny) <= 42.0:
+                        continue
+                    o_top = float(o["z"]) + 20.0
+                    o_rad = float(o.get("radius", 22)) + 10.0
+                    if math.hypot(px - o["x"], py - o["y"]) <= o_rad and pz <= o_top:
+                        return (
+                            f"OBJECT_SWEEP_COLLISION (低空横飞 ({px:.0f},{py:.0f},{pz:.0f}) 撞翻桌面物体 {o['name']} "
+                            f"({o['x']},{o['y']},Z={o['z']}))"
+                        )
+        return None
+
     def handle_json_cmd(self, cmd: Dict[str, Any]) -> Dict[str, Any]:
         t_code = int(cmd.get("T", 0))
         with self.lock:
@@ -180,7 +244,7 @@ class RoArmSimState:
                 ny = float(cmd.get("y", self.y))
                 nz = float(cmd.get("z", self.z))
                 nt = float(cmd.get("t", self.t))
-                crash = self._check_physical_crash(nx, ny, nz)
+                crash = self._check_physical_crash(nx, ny, nz) or self._check_swept_path_crash(self.x, self.y, self.z, nx, ny, nz)
                 if crash:
                     self.crash_events.append({"time": now_str, "reason": crash, "cmd": cmd})
                 self._animate_to(nx, ny, nz, nt)
@@ -200,6 +264,8 @@ class RoArmSimState:
         sx, sy, sz = self.x, self.y, self.z
         steps = 10
         for i in range(1, steps + 1):
+            if self.estop_active:
+                return
             frac = i / steps
             self.x = sx + (nx - sx) * frac
             self.y = sy + (ny - sy) * frac
@@ -213,6 +279,8 @@ class RoArmSimState:
                 time.sleep(0.025)
             finally:
                 self.lock.acquire()
+            if self.estop_active:
+                return
         self._update_grip(nt)
         self._sync_held()
 
@@ -265,6 +333,22 @@ def make_sim_server(state: RoArmSimState, host: str = "127.0.0.1", port: int = 1
         def do_GET(self) -> None:
             parsed = urllib.parse.urlparse(self.path)
             if parsed.path == "/js":
+                fault = state.consume_http_fault()
+                if fault == "http_500":
+                    self._send_json(500, {"ok": False, "error": "INJECTED_HARDWARE_BUS_500"})
+                    return
+                if fault == "malformed_json":
+                    raw = b"{corrupt_esp32_frame"
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(raw)))
+                    self.end_headers()
+                    self.wfile.write(raw)
+                    return
+                if fault == "timeout":
+                    time.sleep(3.5)
+                    self._send_json(504, {"ok": False, "error": "INJECTED_WIFI_TIMEOUT"})
+                    return
                 qs = urllib.parse.parse_qs(parsed.query)
                 jstr = (qs.get("json") or [""])[0]
                 try:
@@ -297,6 +381,10 @@ def make_sim_server(state: RoArmSimState, host: str = "127.0.0.1", port: int = 1
             if parsed.path == "/sim/move_object":
                 ok = state.move_object(str(body.get("id", "")), float(body.get("x", 240)), float(body.get("y", 90)))
                 self._send_json(200, {"ok": ok, "state": state.snapshot()})
+                return
+            if parsed.path == "/sim/fault":
+                state.inject_fault(str(body.get("mode", "")), int(body.get("count", 1)))
+                self._send_json(200, {"ok": True, "mode": body.get("mode", "")})
                 return
             self._send_json(404, {"ok": False, "error": "not found"})
 
