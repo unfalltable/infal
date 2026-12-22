@@ -27,9 +27,9 @@ from typing import Any, Dict, List, Optional
 
 
 DEFAULT_OBJECTS: List[Dict[str, Any]] = [
-    {"id": "cup", "name": "杯子", "aliases": ["杯子", "水杯", "纸杯", "cup"], "x": 245, "y": 95, "z": 55, "color": "#2563EB", "radius": 24, "held": False},
-    {"id": "cube", "name": "黄色方块", "aliases": ["方块", "积木", "黄方块", "cube", "block"], "x": 195, "y": 175, "z": 45, "color": "#D97706", "radius": 20, "held": False},
-    {"id": "bottle", "name": "小水瓶", "aliases": ["水瓶", "矿泉水", "瓶子", "bottle"], "x": 295, "y": -25, "z": 70, "color": "#059669", "radius": 22, "held": False},
+    {"id": "cup", "name": "蓝色杯子", "aliases": ["蓝色杯子", "蓝杯子", "蓝色瓶子", "蓝杯", "杯子", "水杯", "纸杯", "cup", "blue cup"], "x": 245, "y": 95, "z": 55, "height": 50, "color": "#2563EB", "radius": 24, "held": False},
+    {"id": "cube", "name": "黄色方块", "aliases": ["黄色方块", "黄方块", "方块", "积木", "cube", "block", "yellow cube"], "x": 195, "y": 175, "z": 45, "height": 40, "color": "#D97706", "radius": 20, "held": False},
+    {"id": "bottle", "name": "绿色小水瓶", "aliases": ["绿色小水瓶", "绿水瓶", "绿色瓶子", "小水瓶", "水瓶", "矿泉水", "瓶子", "bottle", "green bottle"], "x": 295, "y": -25, "z": 70, "height": 65, "color": "#059669", "radius": 22, "held": False},
 ]
 
 FORBIDDEN_ZONE = {"x_min": 180, "x_max": 300, "y_min": -220, "y_max": -100, "z_max": 180, "label": "红色易碎禁区"}
@@ -82,12 +82,26 @@ class RoArmSimState:
                     best_d = d
             if best is not None:
                 best["held"] = True
+                best["stacked_on"] = None
         elif was_closed and not is_closed and held_obj is not None:
-            # Release object onto tabletop (clamped at its resting height)
+            # Release object: if released directly over another object (XY <= 38mm), stack cleanly on top of it!
             held_obj["held"] = False
             held_obj["x"] = round(self.x)
             held_obj["y"] = round(self.y)
-            held_obj["z"] = 55 if held_obj["id"] == "cup" else (70 if held_obj["id"] == "bottle" else 45)
+            base_z = 55 if held_obj["id"] == "cup" else (70 if held_obj["id"] == "bottle" else 45)
+            support = None
+            for other in self.objects:
+                if other["id"] == held_obj["id"]:
+                    continue
+                if math.hypot(other["x"] - held_obj["x"], other["y"] - held_obj["y"]) <= 38.0:
+                    if support is None or other["z"] > support["z"]:
+                        support = other
+            if support is not None:
+                held_obj["z"] = round(support["z"] + int(held_obj.get("height", 45)))
+                held_obj["stacked_on"] = support["id"]
+            else:
+                held_obj["z"] = base_z
+                held_obj["stacked_on"] = None
 
     def _sync_held(self) -> None:
         for o in self.objects:

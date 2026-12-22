@@ -265,13 +265,18 @@ function renderSim(sim) {
     ctx.stroke();
   }
 
-  // Objects
-  for (const o of sim.objects) {
+  // Objects (draw bottom objects first so stacked objects clearly sit on top!)
+  const sortedObjs = [...sim.objects].sort((a, b) => a.z - b.z);
+  for (const o of sortedObjs) {
+    const rPx = o.radius * scale * (o.stacked_on ? 0.56 : 0.72);
     ctx.fillStyle = o.color;
-    ctx.beginPath(); ctx.arc(toX(o.x), toY(o.y), o.radius * scale * 0.72, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = o.held ? '#FDE047' : '#fff'; ctx.lineWidth = o.held ? 2.5 : 1; ctx.stroke();
+    ctx.beginPath(); ctx.arc(toX(o.x), toY(o.y), rPx, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = o.held ? '#FDE047' : (o.stacked_on ? '#FEF08A' : '#fff');
+    ctx.lineWidth = (o.held || o.stacked_on) ? 2.5 : 1; ctx.stroke();
     ctx.fillStyle = '#F8FAFC'; ctx.font = '11px sans-serif';
-    ctx.fillText(o.name, toX(o.x) - 14, toY(o.y) - 14);
+    const lbl = o.stacked_on ? `${o.name}(叠放 Z=${o.z})` : o.name;
+    const yOff = o.stacked_on ? -22 : -13;
+    ctx.fillText(lbl, toX(o.x) - 22, toY(o.y) + yOff);
   }
 
   // Arm link & end-effector
@@ -281,7 +286,7 @@ function renderSim(sim) {
   ctx.fillStyle = arm.grip_pct >= 60 ? '#F59E0B' : '#10B981';
   ctx.beginPath(); ctx.arc(toX(arm.x), toY(arm.y), 8, 0, Math.PI * 2); ctx.fill();
 
-  // Side view Z height canvas
+  // Side view Z height canvas (also plot objects at their real radial distance & Z height so stacking is clearly visible!)
   const sc = document.getElementById('sideCanvas');
   const sctx = sc.getContext('2d');
   sctx.clearRect(0, 0, sc.width, sc.height);
@@ -293,6 +298,13 @@ function renderSim(sim) {
   sctx.beginPath(); sctx.moveTo(0, zToY(30)); sctx.lineTo(sc.width, zToY(30)); sctx.stroke(); sctx.setLineDash([]);
   sctx.fillStyle = '#FCA5A5'; sctx.font = '10.5px monospace';
   sctx.fillText('Z=30mm 防砸桌硬红线 (禁入)', 10, zToY(30) + 14);
+  for (const o of sortedObjs) {
+    const ox = 40 + (Math.hypot(o.x, o.y) / 480) * 330;
+    const oy = zToY(o.z);
+    sctx.fillStyle = o.color;
+    sctx.fillRect(ox - 6, oy - 6, 12, 12);
+    sctx.strokeStyle = '#fff'; sctx.lineWidth = 1; sctx.strokeRect(ox - 6, oy - 6, 12, 12);
+  }
   const rDist = Math.hypot(arm.x, arm.y);
   const ex = 40 + (rDist / 480) * 330, ey = zToY(arm.z);
   sctx.strokeStyle = '#E2E8F0'; sctx.lineWidth = 5;

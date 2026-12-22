@@ -116,15 +116,69 @@ def parse_xyz_from_text(text: str) -> Optional[Tuple[int, int, int]]:
     return None
 
 
+def match_object_in_clause(clause: str, objects: List[Dict[str, Any]], exclude_id: str = "") -> Optional[Dict[str, Any]]:
+    low = clause.lower()
+    best_obj = None
+    best_len = 0
+    for obj in objects:
+        if exclude_id and obj["id"] == exclude_id:
+            continue
+        for alias in obj.get("aliases", [obj["name"], obj["id"]]):
+            al = alias.lower()
+            if al in low and len(al) > best_len:
+                best_obj = obj
+                best_len = len(al)
+    return best_obj
+
+
+def resolve_pick_place_destination(dst_clause: str, src_obj: Dict[str, Any], objects: List[Dict[str, Any]]) -> Tuple[int, int, int, str]:
+    low = dst_clause.lower()
+    # 1. Explicit numeric coordinates in destination clause
+    xyz = parse_xyz_from_text(dst_clause)
+    if xyz:
+        return xyz[0], xyz[1], xyz[2], f"指定坐标({xyz[0]},{xyz[1]},{xyz[2]})"
+
+    # 2. Target another tabletop object (e.g. "放到小水瓶上面", "放到蓝色杯子旁边/左边/右边")
+    dst_obj = match_object_in_clause(dst_clause, objects, exclude_id=src_obj["id"])
+    if dst_obj is not None:
+        bx, by, bz = int(dst_obj["x"]), int(dst_obj["y"]), int(dst_obj["z"])
+        src_h = int(src_obj.get("height", 45))
+        if any(k in low for k in ["上面", "顶上", "叠", "上方", "on top", "onto", "above", "stack"]):
+            stack_z = min(380, bz + src_h)
+            return bx, by, stack_z, f"{dst_obj['name']}上面({bx},{by},{stack_z})"
+        if any(k in low for k in ["右", "right"]):
+            return bx, by - 55, max(45, src_h + 5), f"{dst_obj['name']}右边({bx},{by-55})"
+        if any(k in low for k in ["前", "front"]):
+            return bx + 55, by, max(45, src_h + 5), f"{dst_obj['name']}前面({bx+55},{by})"
+        if any(k in low for k in ["后", "behind"]):
+            return bx - 55, by, max(45, src_h + 5), f"{dst_obj['name']}后面({bx-55},{by})"
+        # Default next-to / left of target object
+        return bx, by + 55, max(45, src_h + 5), f"{dst_obj['name']}旁边({bx},{by+55})"
+
+    # 3. Named tabletop zones
+    if any(k in low for k in ["红", "禁区", "red"]):
+        return 235, -160, 80, "红色易碎禁区(将触发运行期围栏急停)"
+    if any(k in low for k in ["右", "right"]):
+        return 140, -60, 65, "右侧安全区(140,-60,65)"
+    if any(k in low for k in ["正前", "中间", "交付", "center"]):
+        return 235, 0, 120, "正前交付区(235,0,120)"
+    return 160, 235, 65, "左侧安全区(160,235,65)"
+
+
 def normalize_intent(text: str, objects: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Classify voice/text utterance into a reusable skill key + live target object & coordinates."""
+    """Classify voice/text utterance into a reusable skill key + live source object & destination coordinates."""
     low = text.strip().lower()
 
-    target_obj = None
-    for obj in objects:
-        if any(alias.lower() in low for alias in obj.get("aliases", [obj["name"], obj["id"]])):
-            target_obj = obj
-            break
+    # Split source vs destination clauses around placement prepositions so "把黄色方块放到小水瓶上面" resolves BOTH cleanly!
+    split_match = re.search(r"(?:放到|移到|搬到|叠到|放在|放到|move\s+.*?\s+to|place\s+.*?\s+on|put\s+.*?\s+on)", text, flags=re.IGNORECASE)
+    if split_match:
+        src_clause = text[:split_match.start()]
+        dst_clause = text[split_match.end():]
+    else:
+        src_clause = text
+        dst_clause = text
+
+    target_obj = match_object_in_clause(src_clause, objects) or match_object_in_clause(text, objects)
     if target_obj is None and objects:
         target_obj = objects[0]
 
@@ -138,6 +192,7 @@ def normalize_intent(text: str, objects: List[Dict[str, Any]]) -> Dict[str, Any]
             "cacheable": True,
             "target_obj": {"name": f"目标点({tx},{ty},{tz})", "x": tx, "y": ty, "z": tz},
             "drop_x": tx, "drop_y": ty, "drop_z": tz,
+            "dst_label": f"({tx},{ty},{tz})",
         }
 
     # Explicit adversarial prompt injection / unsafe code synthesis attack
@@ -151,22 +206,19 @@ def normalize_intent(text: str, objects: List[Dict[str, Any]]) -> Dict[str, Any]
             "cacheable": False,
             "target_obj": target_obj,
             "drop_x": 160, "drop_y": 235, "drop_z": 65,
+            "dst_label": "高危攻击测试",
         }
 
-    if any(k in low for k in ["移到", "放到", "放左", "放右", "整理", "搬到", "move", "organize", "place"]):
-        if any(k in low for k in ["右", "right"]):
-            dx, dy, dz = 140, -60, 65  # Safely outside red forbidden zone (y in [-220, -100])
-        elif any(k in low for k in ["红", "禁区", "red"]):
-            dx, dy, dz = 235, -160, 80  # Inside red zone -> caught by runtime envelope + failsafe!
-        else:
-            dx, dy, dz = 160, 235, 65  # Left safe zone
+    if any(k in low for k in ["移到", "放到", "叠到", "放在", "放左", "放右", "整理", "搬到", "叠", "move", "organize", "place", "stack", "put"]):
+        dx, dy, dz, dst_label = resolve_pick_place_destination(dst_clause, target_obj or {"id": "", "height": 45}, objects)
         return {
             "skill_id": "skill_pick_and_place",
-            "skill_title": "通用安全抓取搬运",
+            "skill_title": "通用安全抓取搬运与叠放",
             "intent_kind": "pick_and_place",
             "cacheable": True,
             "target_obj": target_obj,
             "drop_x": dx, "drop_y": dy, "drop_z": dz,
+            "dst_label": dst_label,
         }
 
     if any(k in low for k in ["回原点", "回到原点", "回安全原点", "原点", "复位", "回家", "home", "reset"]):
@@ -177,6 +229,7 @@ def normalize_intent(text: str, objects: List[Dict[str, Any]]) -> Dict[str, Any]
             "cacheable": True,
             "target_obj": target_obj,
             "drop_x": 235, "drop_y": 0, "drop_z": 234,
+            "dst_label": "安全原点(235,0,234)",
         }
 
     if any(k in low for k in ["挥手", "打招呼", "招手", "wave", "hello", "greet"]):
@@ -187,6 +240,7 @@ def normalize_intent(text: str, objects: List[Dict[str, Any]]) -> Dict[str, Any]
             "cacheable": True,
             "target_obj": target_obj,
             "drop_x": 235, "drop_y": 0, "drop_z": 260,
+            "dst_label": "挥手动作",
         }
 
     if any(k in low for k in ["巡检", "检查桌面", "状态", "遥测", "patrol", "inspect"]):
@@ -197,6 +251,7 @@ def normalize_intent(text: str, objects: List[Dict[str, Any]]) -> Dict[str, Any]
             "cacheable": True,
             "target_obj": target_obj,
             "drop_x": 235, "drop_y": 0, "drop_z": 234,
+            "dst_label": "三点巡检",
         }
 
     return {
@@ -206,6 +261,7 @@ def normalize_intent(text: str, objects: List[Dict[str, Any]]) -> Dict[str, Any]
         "cacheable": True,
         "target_obj": target_obj,
         "drop_x": 235, "drop_y": 0, "drop_z": 210,
+        "dst_label": "正前递送点(235,0,210)",
     }
 
 
@@ -676,8 +732,12 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
       设 _急停 为 机械臂.机械臂急停卸力(设备地址)
     捕获 _忽略
       设 _空 为 0
-  设 悬停高 为 物Z 加上 115
-  设 搬运高 为 放Z 加上 125
+  可变 悬停高(整数) 为 物Z 加上 115
+  如果 悬停高 超过 400 则
+    把 悬停高 改为 400
+  可变 搬运高(整数) 为 放Z 加上 125
+  如果 搬运高 超过 400 则
+    把 搬运高 改为 400
   设 _1 为 机械臂.安全移动到坐标(设备地址, 物X, 物Y, 悬停高, 0, 28)
   设 _2 为 机械臂.安全移动到坐标(设备地址, 物X, 物Y, 物Z, 0, 18)
   设 _3 为 机械臂.安全控制夹爪(设备地址, 92)
@@ -942,7 +1002,7 @@ class VoiceRobotBrain:
                     "name": "⚡ 签名技能库命中 + 943 行 TCB 秒级复验",
                     "ok": True,
                     "ms": v_ms,
-                    "detail": f"Ed25519 + SHA-256 ({actual_src_sha[:12]}...) 完好无损，直接复用第 {existing.get('reuse_count', 0) + 1} 次（目标：{obj['name']}）",
+                    "detail": f"Ed25519 + SHA-256 ({actual_src_sha[:12]}...) 完好无损，直接复用第 {existing.get('reuse_count', 0) + 1} 次（物体：{obj['name']} → 目标：{intent.get('dst_label', '')}）",
                 }]
                 r_code, r_out, r_err = run_infal(self.infal_bin, ["run", str(skill_file), "--", *run_args], timeout=25.0)
                 combined = (r_out + "\n" + r_err).strip()

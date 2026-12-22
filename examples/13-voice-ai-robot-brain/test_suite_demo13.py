@@ -58,7 +58,7 @@ def main() -> int:
             results.append({"id": tid, "title": title, "ok": False, "ms": ms, "detail": str(exc)})
             print(f"  [FAIL] {tid} {title} ({ms} ms) — {exc}")
 
-    print(f"=== Demo 13 Comprehensive 12-Case Verification (infal={infal_bin}) ===")
+    print(f"=== Demo 13 Comprehensive 15-Case Verification (infal={infal_bin}) ===")
     try:
         clear_vault()
 
@@ -204,6 +204,44 @@ def main() -> int:
             assert len(snap_after_py["crash_events"]) == 1 and "TABLE_COLLISION" in snap_after_py["crash_events"][0]["reason"]
             return "自主整理 0 碰撞；对照组裸 Python 发 Z=-50 实测触发 TABLE_COLLISION"
         check("T12", "自主巡检决策闭环 + 裸 Python 撞桌对照组实证", t12)
+
+        # T13: Object-on-object stacking ("帮我把桌面上的黄色方块放到小水瓶上面") — user-reported real test!
+        def t13():
+            sim_state.reset()
+            r = brain.execute_command("帮我把桌面上的黄色方块放到小水瓶上面")
+            assert r["ok"] and r["skill_id"] == "skill_pick_and_place", f"stack failed: {r}"
+            snap = sim_state.snapshot()
+            cube = next(o for o in snap["objects"] if o["id"] == "cube")
+            bottle = next(o for o in snap["objects"] if o["id"] == "bottle")
+            assert cube["x"] == bottle["x"] and cube["y"] == bottle["y"], f"cube not on bottle XY: {cube} vs {bottle}"
+            assert cube["z"] > bottle["z"] and cube.get("stacked_on") == "bottle", f"not stacked: {cube}"
+            assert len(snap["crash_events"]) == 0
+            return f"黄色方块成功叠放到小水瓶顶部 ({cube['x']},{cube['y']},Z={cube['z']}mm > {bottle['z']}mm)"
+        check("T13", "物体叠放回归：把桌面上的黄色方块放到小水瓶上面", t13)
+
+        # T14: Color-alias object stacking ("帮我把桌面上的黄色方块放到蓝色瓶子上面") — user-reported real test!
+        def t14():
+            sim_state.reset()
+            r = brain.execute_command("帮我把桌面上的黄色方块放到蓝色瓶子上面")
+            assert r["ok"] and r["reused_from_vault"] is True, f"expected vault reuse: {r}"
+            snap = sim_state.snapshot()
+            cube = next(o for o in snap["objects"] if o["id"] == "cube")
+            cup = next(o for o in snap["objects"] if o["id"] == "cup")
+            assert cube["x"] == cup["x"] and cube["y"] == cup["y"] and cube.get("stacked_on") == "cup", f"bad stack: {cube} vs {cup}"
+            return f"零重写复用技能：黄色方块叠放到蓝色杯子顶部 ({cube['x']},{cube['y']},Z={cube['z']}mm)"
+        check("T14", "颜色别名叠放复用：把黄色方块放到蓝色瓶子上面", t14)
+
+        # T15: Relative placement ("帮我把蓝色杯子放到小水瓶旁边")
+        def t15():
+            sim_state.reset()
+            r = brain.execute_command("帮我把蓝色杯子放到小水瓶旁边")
+            assert r["ok"] and r["reused_from_vault"] is True, f"expected vault reuse: {r}"
+            snap = sim_state.snapshot()
+            cup = next(o for o in snap["objects"] if o["id"] == "cup")
+            bottle = next(o for o in snap["objects"] if o["id"] == "bottle")
+            assert cup["x"] == bottle["x"] and cup["y"] == bottle["y"] + 55 and len(snap["crash_events"]) == 0, f"bad next-to: {cup} vs {bottle}"
+            return f"蓝色杯子精准放至小水瓶旁 ({cup['x']},{cup['y']},Z={cup['z']}mm)"
+        check("T15", "相对空间方位复用：把蓝色杯子放到小水瓶旁边", t15)
 
     finally:
         clear_vault()

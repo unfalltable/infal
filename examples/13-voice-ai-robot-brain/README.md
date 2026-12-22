@@ -6,10 +6,10 @@ End-to-end demonstration of **voice-driven autonomous skill synthesis with perma
   <img src="../../docs/assets/demo13-voice-ai-robot-zh.gif" alt="Infal Demo 13 Live 5-Step Voice AI Robot Brain, Signed Skill Reuse & Failsafe E-Stop Showcase" width="100%">
 </p>
 
-## Automated 12-Case Functional, Red-Team & Failsafe Test Suite (`12/12 PASS`)
+## Automated 15-Case Functional, Red-Team, Stacking & Failsafe Test Suite (`15/15 PASS`)
 
 ```bash
-# Run all 12 real CLI + RoArm-M2-S protocol verification cases (~13 s)
+# Run all 15 real CLI + RoArm-M2-S protocol verification cases (~17 s)
 python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/infal
 ```
 
@@ -27,6 +27,9 @@ python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/in
 | `T10` | **Runtime negative height `Z=-35mm`** -> `ESTOP_Z_ENVELOPE` triggers real `故障兜底` `T:210` E-stop (`0` table collisions) |
 | `T11` | **Disk tampering on cached skill** -> Fail-Closed `VAULT_TAMPER_DETECTED`, refuses execution (`0` moves) |
 | `T12` | Autonomous brain decision tick (`0` collisions) contrasted with unguarded raw Python sending `Z=-50` -> triggers `TABLE_COLLISION` |
+| `T13` | **Object-on-object stacking**: `"帮我把桌面上的黄色方块放到小水瓶上面"` stacks cube atop green bottle `(295,-25,Z=110mm)` |
+| `T14` | **Color-alias stacking reuse**: `"帮我把桌面上的黄色方块放到蓝色瓶子上面"` reuses signed skill (`0 ms` LLM) atop blue cup `(245,95,Z=95mm)` |
+| `T15` | **Relative spatial placement reuse**: `"帮我把蓝色杯子放到小水瓶旁边"` places cup beside bottle `(295,30,Z=55mm)` |
 
 ## How It Works
 
