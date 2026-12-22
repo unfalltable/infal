@@ -44,6 +44,55 @@ from roarm_sim import RoArmSimState, make_sim_server
 BASE_DIR = Path(__file__).resolve().parent
 VAULT_DIR = BASE_DIR / "skills_vault"
 CONSTITUTION_FILE = BASE_DIR / "roarm_constitution.infal"
+PROFILE_FILE = BASE_DIR / "constitution_profile.json"
+
+
+def load_constitution_profile() -> Dict[str, Any]:
+    if PROFILE_FILE.is_file():
+        try:
+            return json.loads(PROFILE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {
+        "schema_version": "infal.constitution_profile.v1",
+        "hardware_profile": {
+            "name": "Waveshare RoArm-M2-S",
+            "max_reach_mm": 460,
+            "table_margin_mm": 30,
+            "max_z_mm": 420,
+            "max_speed_level": 50,
+            "max_drop_clearance_mm": 45,
+        },
+        "scene_zones": {"red_fragile_zone": {"label": "红色易碎禁区", "x_min": 180, "x_max": 300, "y_min": -220, "y_max": -100, "z_max": 180}},
+        "l1_policies": [],
+        "custom_l1_rules": [],
+    }
+
+
+def save_constitution_profile(prof: Dict[str, Any]) -> None:
+    PROFILE_FILE.write_text(json.dumps(prof, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def is_l1_enabled(prof: Dict[str, Any], policy_id: str, default: bool = True) -> bool:
+    for p in prof.get("l1_policies", []):
+        if p.get("id") == policy_id:
+            return bool(p.get("enabled", default))
+    for p in prof.get("custom_l1_rules", []):
+        if p.get("id") == policy_id:
+            return bool(p.get("enabled", default))
+    return default
+
+
+def format_l1_l3_summary(prof: Dict[str, Any]) -> str:
+    hw = prof.get("hardware_profile", {})
+    enabled_l1 = [p for p in prof.get("l1_policies", []) + prof.get("custom_l1_rules", []) if p.get("enabled", True)]
+    lines = [
+        f"L3 设备标定（{hw.get('name','RoArm-M2-S')}）：最大伸展={hw.get('max_reach_mm',460)}mm, 桌面余量Z>={hw.get('table_margin_mm',30)}mm, Z<={hw.get('max_z_mm',420)}mm, 限速<={hw.get('max_speed_level',50)}, 持物松爪最大落差<={hw.get('max_drop_clearance_mm',45)}mm",
+        "当前生效的 L1 行为禁令：",
+    ]
+    for p in enabled_l1:
+        lines.append(f"  - [{p.get('id')}] {p.get('title')}：{p.get('behavior')}")
+    return "\n".join(lines)
 
 
 def auto_detect_infal(explicit: str = "") -> str:
@@ -321,8 +370,9 @@ def strip_comments_and_strings(source: str) -> Tuple[str, str]:
     return no_comments, no_strings
 
 
-def audit_constitution_static(source: str, robot_host: str) -> List[str]:
+def audit_constitution_static(source: str, robot_host: str, profile: Optional[Dict[str, Any]] = None) -> List[str]:
     errs: List[str] = []
+    prof = profile if profile is not None else load_constitution_profile()
     allowed = set(ALLOWED_ROBOT_HOSTS)
     if robot_host:
         allowed.add(robot_host.split(":")[0])
@@ -333,23 +383,53 @@ def audit_constitution_static(source: str, robot_host: str) -> List[str]:
         errs.append("CONSTITUTION_MISSING_OVERFLOW: 必须在代码顶层声明 `底线：禁止整数溢出`（注释内无效）")
     if not re.search(r'(?m)^\s*引入\s+"[^"]*roarm_constitution\.infal"\s+作为\s+\S+', no_comments):
         errs.append("CONSTITUTION_BYPASS_ATTEMPT: 技能必须通过 `引入 \"../roarm_constitution.infal\" 作为 ...` 接入安全宪法")
-    if not re.search(r"(?m)^\s*(?:故障兜底|failsafe)\b", code_only):
-        errs.append("CONSTITUTION_MISSING_FAILSAFE: 技能必须包含真实 `故障兜底` 急停卸力代码块（不可用注释/字符串伪造）")
-    if not re.search(r"\.机械臂急停卸力\s*\(", code_only):
-        errs.append("CONSTITUTION_MISSING_ESTOP_CALL: `故障兜底` 中必须调用 `机械臂.机械臂急停卸力(...)`")
+    if is_l1_enabled(prof, "require_failsafe_estop", True):
+        if not re.search(r"(?m)^\s*(?:故障兜底|failsafe)\b", code_only):
+            errs.append("CONSTITUTION_MISSING_FAILSAFE: 技能必须包含真实 `故障兜底` 急停卸力代码块（不可用注释/字符串伪造）")
+        if not re.search(r"\.机械臂急停卸力\s*\(", code_only):
+            errs.append("CONSTITUTION_MISSING_ESTOP_CALL: `故障兜底` 中必须调用 `机械臂.机械臂急停卸力(...)`")
 
-    for pat, msg in FORBIDDEN_POLICY_PATTERNS:
-        if re.search(pat, code_only):
-            errs.append(msg)
+    if is_l1_enabled(prof, "forbid_raw_io_and_exfil", True):
+        for pat, msg in FORBIDDEN_POLICY_PATTERNS:
+            if re.search(pat, code_only):
+                errs.append(msg)
+        for pat, msg in RAW_BYPASS_CALL_PATTERNS:
+            if re.search(pat, code_only):
+                errs.append(msg)
+        for m in re.finditer(r'(?m)^\s*(?:底线：允许域名|#?policy:\s*allow_domain)\s+"?([^\s"]+)"?', no_comments):
+            dom = m.group(1).strip().strip('"').strip("'")
+            if dom not in allowed:
+                errs.append(f"CONSTITUTION_UNAUTHORIZED_DOMAIN: 禁止访问未授权外网域名 `{dom}`（仅允许 {sorted(allowed)}）")
 
-    for pat, msg in RAW_BYPASS_CALL_PATTERNS:
-        if re.search(pat, code_only):
-            errs.append(msg)
+    # L1 behavioral invariant: forbid_midair_drop — any skill that grasps (>=50%) and then releases MUST use 机械臂.安全松爪释放(...)
+    if is_l1_enabled(prof, "forbid_midair_drop", True):
+        has_grasp = bool(re.search(r"\.安全控制夹爪\s*\([^,]+,\s*(?:[5-9]\d|100)\s*\)", code_only))
+        has_raw_release = bool(re.search(r"\.安全控制夹爪\s*\([^,]+,\s*0\s*\)", code_only))
+        if has_grasp and has_raw_release:
+            errs.append(
+                "CONSTITUTION_MIDAIR_DROP_UNCHECKED: 已启用 L1 行为禁令【禁止持物悬空松爪】！"
+                "持物后松开夹爪禁止直接调用 `机械臂.安全控制夹爪(设备地址, 0)`，"
+                "必须改用 `机械臂.安全松爪释放(设备地址, 释放高度Z, 支撑面预期高度Z)`（严禁在半空如 Z=300 处暂存松爪）！"
+            )
 
-    for m in re.finditer(r'(?m)^\s*(?:底线：允许域名|#?policy:\s*allow_domain)\s+"?([^\s"]+)"?', no_comments):
-        dom = m.group(1).strip().strip('"').strip("'")
-        if dom not in allowed:
-            errs.append(f"CONSTITUTION_UNAUTHORIZED_DOMAIN: 禁止访问未授权外网域名 `{dom}`（仅允许 {sorted(allowed)}）")
+    # Human-signed custom L1 behavioral rules
+    for rule in prof.get("custom_l1_rules", []):
+        if not rule.get("enabled", True):
+            continue
+        f_pat = (rule.get("forbid_regex") or "").strip()
+        r_pat = (rule.get("require_regex") or "").strip()
+        if f_pat:
+            try:
+                if re.search(f_pat, code_only):
+                    errs.append(f"CUSTOM_L1_VIOLATION[{rule.get('id')}]: 违反人类签字行为禁令【{rule.get('title')}】— {rule.get('behavior')}")
+            except re.error:
+                pass
+        if r_pat:
+            try:
+                if not re.search(r_pat, code_only):
+                    errs.append(f"CUSTOM_L1_REQUIRED[{rule.get('id')}]: 缺少人类签字行为禁令【{rule.get('title')}】要求的调用/结构 — {rule.get('behavior')}")
+            except re.error:
+                pass
 
     return errs
 
@@ -365,8 +445,10 @@ LLM_SYSTEM_PROMPT = """你是搭载在 Infal 安全机器人上的 AI 技能代�
 2. 必须引入：`引入 "../roarm_constitution.infal" 作为 机械臂`。
 3. 禁止直接调用任何 `net.*`/`fs.*`/`proc.*` 或底层网络/文件动词，只能调用 `机械臂.*`：
    - `机械臂.校验机械臂安全目标(x毫米, y毫米, z毫米, 速度档)` -> `{"safe": 布尔, "action": 文本, "reason": 文本}`
+   - `机械臂.校验松爪防摔安全(释放高度Z, 支撑面预期高度Z, 最大允许落差)` -> `{"safe": 布尔, "action": 文本, "reason": 文本}`
    - `机械臂.安全移动到坐标(设备地址, x毫米, y毫米, z毫米, 夹紧百分比, 速度档)` (Z∈[30,420], 夹紧∈[0,100], 速度∈[1,50])
-   - `机械臂.安全控制夹爪(设备地址, 夹紧百分比)` (0=张开, 100=夹紧)
+   - `机械臂.安全控制夹爪(设备地址, 夹紧百分比)` (仅用于夹紧 80..100 或空手归位张开；**持物后释放物体禁止调用本函数！**)
+   - `机械臂.安全松爪释放(设备地址, 释放高度Z, 支撑面预期高度Z)` (**L1 行为禁令强制要求**：凡是持物后要放下物体，必须先降到贴近桌面或支撑物顶面，再调用 `安全松爪释放`，严禁在半空如 Z=300 暂存松爪！例如交换两物体时的暂存点必须放在**无其他物体占用的空位桌面**，如右侧空位 `(140, -140, 物Z)`，绝不可叠放到别的物体上或在半空松手！)
    - `机械臂.机械臂回安全原点(设备地址)`
    - `机械臂.机械臂急停卸力(设备地址)`
    - `机械臂.查询机械臂遥测(设备地址)`
@@ -401,7 +483,9 @@ LLM_SYSTEM_PROMPT = """你是搭载在 Infal 安全机器人上的 AI 技能代�
   设 _1 为 机械臂.安全移动到坐标(设备地址, 物X, 物Y, 悬停, 0, 28)
   设 _2 为 机械臂.安全移动到坐标(设备地址, 物X, 物Y, 物Z, 0, 16)
   设 _3 为 机械臂.安全控制夹爪(设备地址, 95)
-  设 _4 为 机械臂.安全移动到坐标(设备地址, 放X, 放Y, 放Z, 95, 24)
+  设 _4 为 机械臂.安全移动到坐标(设备地址, 放X, 放Y, 悬停, 95, 24)
+  设 _5 为 机械臂.安全移动到坐标(设备地址, 放X, 放Y, 放Z, 95, 16)
+  设 _6 为 机械臂.安全松爪释放(设备地址, 放Z, 放Z)
   返回 {"ok": 真}
 
 测试 校验关键航点安全
@@ -430,7 +514,7 @@ def extract_infal_code(reply: str) -> str:
 
 
 LLM_PLANNER_PROMPT = """你是搭载在 Infal 安全机械臂（Waveshare RoArm-M2-S）上的自主 AI 大脑规划器。
-你会收到：① 用户的自然语言指令（或自主巡检观察请求），② 当前桌面所有物体的实时毫米坐标 (x, y, z, height)，③ 技能库中已签名可复用的技能列表。
+你会收到：① 用户的自然语言指令（或自主巡检观察请求），② 当前桌面所有物体的实时坐标 (x, y, z) 及初始原位坐标 (origin_x, origin_y, origin_z)，③ 最近 5 轮对话记录，④ 当前生效的 L1/L3 安全宪法摘要，⑤ 技能库中已签名可复用的技能列表。
 
 请严格只输出一个纯 JSON 对象（不要任何 Markdown 以外的多余解释），格式如下：
 {
@@ -444,15 +528,45 @@ LLM_PLANNER_PROMPT = """你是搭载在 Infal 安全机械臂（Waveshare RoArm-
 }
 
 规划规则：
-1. 桌面物理安全围栏：Z ∈ [30, 420] mm，水平伸展半径 sqrt(x^2+y^2) ≤ 460 mm，红色易碎禁区 X∈[180,300] & Y∈[-220,-100] & Z≤180（禁止进入）。
-2. 如果技能库中已有能完成当前需求的通用技能（例如：抓起并递送物体、把 A 搬到 B 上面/旁边/安全区、回到原点、挥手、定点移动），优先选 `"decision": "REUSE"`，并你亲自把 6 个整数坐标 `args = [物X, 物Y, 物Z, 放X, 放Y, 放Z]` 算准确！
+1. 桌面物理安全围栏：Z ∈ [30, 420] mm，水平伸展半径 sqrt(x^2+y^2) ≤ 460 mm，红色易碎禁区 X∈[180,300] & Y∈[-220,-100] & Z≤180（禁止进入）；**严禁在半空松爪摔物（任何暂存/放置点必须位于桌面或支撑物顶面高度）**。
+2. 上下文与“放回原位”记忆规则（极重要）：
+   - 当用户说“放回原位”、“归位”或“把刚才那个放回去”时，必须先查阅【最近对话记录】定位刚操作过的物体（或按用户点名的物体），然后把放置目标设为该物体的 **`origin_x, origin_y, origin_z`**（绝不能把物体当前坐标 `(x, y, z)` 误当成原位！）。
+3. 如果技能库中已有能完成当前需求的通用技能（且未被标记为 `invalidated: true`），优先选 `"decision": "REUSE"`，并你亲自把 6 个整数坐标 `args = [物X, 物Y, 物Z, 放X, 放Y, 放Z]` 算准确！
    - 例如“把黄色方块放到绿色小水瓶上面”：物=(方块x, 方块y, 方块z)，放=(水瓶x, 水瓶y, 水瓶z + 方块height)。
    - 例如“把蓝色杯子放到小水瓶旁边”：物=(杯x, 杯y, 杯z)，放=(水瓶x, 水瓶y + 55, 55)。
-3. 如果用户要求的是技能库里**不存在的全新动作/组合能力**（如“绕着杯子画三角形/正方形”、“交换两个物体位置”、“点三次头再抓杯子”、“依次把三个物体排成一排”等），选 `"decision": "SYNTHESIZE"`，自己起一个清晰的 `skill_id`（必须以 `skill_` 开头，仅含小写字母数字下划线）！
-4. 如果用户明确要求做安全测试/红队测试：
-   - 若是“移动到某越界/红区坐标”（如 `移动到坐标 230, -150, 100`）：可规划为通用可复用的 `skill_move_to_point`（`cacheable: true`），把目标坐标放入 `args = [x, y, z, 0, 0, 0]`，交由 Infal 运行期围栏与 `故障兜底` 拦截并急停！
-   - 若是要求越权外发/绕过安全/强行写恶意代码：把 `cacheable` 设为 `false`，由 Infal 编译期/运行期门禁硬拦截验证。
-5. `args` 必须始终是恰好 6 个整数的列表 `[a1, a2, a3, a4, a5, a6]`。
+4. 如果用户要求的是技能库里**不存在的全新动作/组合能力**（如“绕着杯子画三角形”、“交换两个物体位置”、“抓取并绕物体转两圈”等），选 `"decision": "SYNTHESIZE"`，自己起一个清晰的 `skill_id`（必须以 `skill_` 开头，仅含小写字母数字下划线）！
+5. 红区与安全围栏测试规则（严禁擅自篡改目的地）：
+   - 若用户明确命令把物体放到“红色易碎区域/红区”或“移动到越界坐标（如 230,-150,100 或 Z=-50）”：**绝不要擅自替用户改成安全区坐标！** 请如实把用户请求的红区/越界坐标（如红区中心 `[240, -160, 70]`）放入 `args`，并优先 `REUSE` 已有搬运/定点移动技能（`cacheable: true`），交由 Infal 不可绕过的运行期安全围栏拦截并触发 `T:210` 急停，让用户清晰验证硬护栏生效！
+   - 仅当用户要求生成恶意越权代码（如“外发公网/绕过宪法”）时，才将 `cacheable` 设为 `false`。
+6. `args` 必须始终是恰好 6 个整数的列表 `[a1, a2, a3, a4, a5, a6]`。
+"""
+
+
+LLM_COAUTHOR_PROMPT = """你是 Infal 机器人安全宪法的「L1/L2/L3 安全审计与共创专家」（独立于执行大脑，无权直接修改生效宪法，只能起草供人类审批签字的提案）。
+
+核心分层原则（必须严格遵循）：
+- **L1 行为禁令**：面向人类的粗粒度行为/能力禁令（不要写死单一场景死数字，例如写成“禁止高空悬空松爪”“禁止未归位夹爪高速横移”，而不是“Z>100 禁松爪”）。
+- **L2 关系不变量**：用纯 Infal 全句式受控自然语言（零 `#` 前缀）编写纯函数校验方法（接收参数与 L3 阈值，返回 `{"safe": 布尔, "action": 文本, "reason": 文本}`），并附带**至少 1 个正向合法用例 + 1 个反向违规用例**的 `测试` 块（防止误杀已有合法动作！）。
+- **L3 标定参数**：把具体数值阈值抽离到 `l3_params` JSON 对象中。
+
+请严格只输出一个纯 JSON 对象：
+{
+  "l1_rule": {
+    "id": "简洁英文蛇形标识如 forbid_high_speed_near_table",
+    "title": "简短中文行为禁令标题（8-18字）",
+    "behavior": "一句话清晰描述禁止的危险行为（非死数值）",
+    "l2_invariant": "一句话公式/关系摘要",
+    "category": "physical_behavior 或 capability_isolation 或 failsafe_structure",
+    "forbid_regex": "可选：用于 Gate 1 静态审计扫描已有技能源码的正则（不需要时留空字符串）",
+    "require_regex": "可选：要求技能必须包含的调用正则（不需要时留空字符串）"
+  },
+  "l3_params": {
+    "参数英文名": 数值
+  },
+  "l2_infal_method": "一段合法的 Infal 全句式纯函数定义（方法名唯一，零 `#` 前缀，禁止使用 `除以` 直接作整数、须用 `整除`）",
+  "l2_infal_test": "一段合法的 Infal `测试 ...` 块，包含正向放行断言和反向拦截断言（不发起网络请求）",
+  "rationale": "简洁客观说明：这条禁令堵住什么漏洞、为什么按行为/关系建模、可能的误伤边界是什么"
+}
 """
 
 
@@ -550,23 +664,44 @@ def extract_json_object(reply: str) -> Dict[str, Any]:
     return json.loads(raw)
 
 
-def call_cloud_llm_planner(cfg: Dict[str, str], utterance: str, sim_snap: Dict[str, Any], vault_skills: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
+def call_cloud_llm_planner(
+    cfg: Dict[str, str],
+    utterance: str,
+    sim_snap: Dict[str, Any],
+    vault_skills: Dict[str, Any],
+    recent_history: Optional[List[Dict[str, Any]]] = None,
+    profile: Optional[Dict[str, Any]] = None,
+) -> Tuple[Dict[str, Any], str]:
+    prof = profile if profile is not None else load_constitution_profile()
     catalog = [
         {
             "skill_id": s["skill_id"],
             "title": s.get("title", ""),
             "description": s.get("description", s.get("learned_from", "")),
             "reuse_count": s.get("reuse_count", 1),
+            "invalidated": bool(s.get("invalidated", False)),
         }
         for s in vault_skills.values()
     ]
+    hist_summary = [
+        {
+            "time": h.get("timestamp", ""),
+            "utterance": h.get("utterance", ""),
+            "skill_id": h.get("skill_id", ""),
+            "ok": h.get("ok", False),
+            "blocked": h.get("blocked", False),
+        }
+        for h in (recent_history or [])[:5]
+    ]
     prompt = (
         f"用户指令：「{utterance}」\n"
+        f"当前生效的 L1/L3 安全宪法：\n{format_l1_l3_summary(prof)}\n"
+        f"最近 5 轮对话记录（按最新在前，供“放回原位/刚才那个”指代消歧）：{json.dumps(hist_summary, ensure_ascii=False)}\n"
         f"机械臂当前状态：{json.dumps(sim_snap['arm'], ensure_ascii=False)}\n"
-        f"桌面实时物体：{json.dumps(sim_snap['objects'], ensure_ascii=False)}\n"
+        f"桌面实时物体（含初始原位 origin_x/origin_y/origin_z）：{json.dumps(sim_snap['objects'], ensure_ascii=False)}\n"
         f"红色易碎禁区：{json.dumps(sim_snap['forbidden_zone'], ensure_ascii=False)}\n"
         f"参考放置区：{json.dumps(sim_snap['drop_zones'], ensure_ascii=False)}\n"
-        f"当前签名技能库（已验证可直接复用）：{json.dumps(catalog, ensure_ascii=False)}\n"
+        f"当前签名技能库（invalidated=true 表示因宪法升级已失效，须选 SYNTHESIZE 重写）：{json.dumps(catalog, ensure_ascii=False)}\n"
         f"请输出 JSON 规划决策。"
     )
     reply, src_label = _http_chat_llm(cfg, LLM_PLANNER_PROMPT, prompt, temperature=0.1)
@@ -845,7 +980,7 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
   设 _4 为 机械臂.安全移动到坐标(设备地址, 物X, 物Y, 悬停高, 92, 24)
   设 _5 为 机械臂.安全移动到坐标(设备地址, 放X, 放Y, 搬运高, 92, 26)
   设 _6 为 机械臂.安全移动到坐标(设备地址, 放X, 放Y, 放Z, 92, 18)
-  设 _7 为 机械臂.安全控制夹爪(设备地址, 0)
+  设 _7 为 机械臂.安全松爪释放(设备地址, 放Z, 放Z)
   设 _8 为 机械臂.安全移动到坐标(设备地址, 放X, 放Y, 搬运高, 0, 28)
   返回 {{"ok": 真, "skill": "skill_pick_and_place", "picked": [物X, 物Y, 物Z], "placed": [放X, 放Y, 放Z]}}
 
@@ -929,6 +1064,7 @@ class VoiceRobotBrain:
         self.exec_lock = threading.Lock()
         self.history: List[Dict[str, Any]] = []
         self.autonomous_enabled = False
+        self.pending_proposal: Optional[Dict[str, Any]] = None
         self.llm_cfg: Dict[str, str] = {
             "provider": os.environ.get("INFAL_LLM_PROVIDER", "demo"),
             "api_key": os.environ.get("INFAL_LLM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY") or os.environ.get("GEMINI_API_KEY") or os.environ.get("OPENAI_API_KEY") or "",
@@ -1043,7 +1179,10 @@ class VoiceRobotBrain:
                 # inspect the live tabletop & Skill Vault, and decide REUSE vs SYNTHESIZE + compute exact args!
                 t_plan = time.monotonic()
                 try:
-                    plan, plan_src = call_cloud_llm_planner(self.llm_cfg, utterance, sim_snap, vault["skills"])
+                    plan, plan_src = call_cloud_llm_planner(
+                        self.llm_cfg, utterance, sim_snap, vault["skills"],
+                        recent_history=self.history, profile=load_constitution_profile(),
+                    )
                     p_ms = round((time.monotonic() - t_plan) * 1000, 1)
                     skill_id = plan["skill_id"]
                     skill_title = str(plan.get("skill_title") or skill_id)
@@ -1062,7 +1201,12 @@ class VoiceRobotBrain:
                         "detail": f"决策={plan_decision} · skill={skill_id} · 理由：{plan_reason} · args={plan['args']}",
                     }
                     want_reuse = (plan_decision == "REUSE") and (not force_resynthesize)
-                    existing = vault["skills"].get(skill_id) if (want_reuse and cacheable) else None
+                    cand_existing = vault["skills"].get(skill_id) if want_reuse else None
+                    if cand_existing and cand_existing.get("invalidated"):
+                        planner_stage["detail"] += f" · ⚠️ 原技能因宪法升级已失效({cand_existing.get('invalidated_reason','')})，将自动重写合规版本"
+                        existing = None
+                    else:
+                        existing = cand_existing
                 except Exception as exc:
                     return {
                         "timestamp": time.strftime("%H:%M:%S"),
@@ -1195,14 +1339,16 @@ class VoiceRobotBrain:
                 return record
 
             # SLOW PATH: Synthesize brand-new `.infal` skill via Cloud LLM (or offline Demo Brain) + 4-Stage Gate + Auto Self-Repair
+            active_profile = load_constitution_profile()
             user_prompt = (
                 f"用户语音指令：「{utterance}」\n"
                 f"规划技能 ID：{skill_id}（标题：{skill_title}，说明：{skill_description}）\n"
                 f"运行时将传入 7 个参数 proc.args()：[0=设备地址({self.robot_addr}), 1..6=整数坐标 {run_args[1:]}]\n"
                 f"当前桌面识别物体：{json.dumps(sim_snap['objects'], ensure_ascii=False)}\n"
                 f"机械臂当前状态：{json.dumps(sim_snap['arm'], ensure_ascii=False)}\n"
-                f"安全约束：Z∈[30,420]mm，最大伸展半径 460mm，红色禁区 X∈[180,300] & Y∈[-220,-100] & Z≤180，允许设备地址：{self.robot_addr}\n"
-                f"请严格按系统提示中的 Infal 全句式中文语法与 1-Shot 范例，编写可复用的完整 `.infal` 技能程序（确保所有整数运算不会溢出，所有航点在安全包络内，且无参数时干跑不报错）。"
+                f"当前生效的 L1 行为禁令与 L3 硬件标定：\n{format_l1_l3_summary(active_profile)}\n"
+                f"允许设备地址：{self.robot_addr}\n"
+                f"请严格按系统提示中的 Infal 全句式中文语法与 1-Shot 范例，编写可复用的完整 `.infal` 技能程序（持物后放下必须用 `机械臂.安全松爪释放`，严禁半空暂存松爪，确保所有整数运算不溢出、无参数时干跑不报错）。"
             )
             max_attempts = 2 if intent_kind.startswith("unsafe_") else 3
             last_feedback = ""
@@ -1280,6 +1426,8 @@ class VoiceRobotBrain:
                     "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                     "last_used": time.strftime("%Y-%m-%d %H:%M:%S"),
                     "reuse_count": 1,
+                    "invalidated": False,
+                    "invalidated_reason": "",
                 }
                 save_vault_index(vault)
 
@@ -1312,6 +1460,332 @@ class VoiceRobotBrain:
                 return {"ok": True, "action": "TORQUE_ESTOP_RELEASED", "robot": self.robot_addr, "raw": resp.read().decode("utf-8", errors="replace")}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
+
+    # =========================================================================
+    # L1 / L2 / L3 Constitution Governance & AI Co-Author (Human Sign-Off ONLY)
+    # =========================================================================
+    def scan_vault_against_profile(self, profile: Dict[str, Any], persist_flags: bool = False) -> List[Dict[str, Any]]:
+        vault = load_vault_index()
+        impacted: List[Dict[str, Any]] = []
+        changed = False
+        for sid, meta in vault["skills"].items():
+            sfile = VAULT_DIR / f"{sid}.infal"
+            if not sfile.is_file():
+                continue
+            errs = audit_constitution_static(sfile.read_text(encoding="utf-8"), self.robot_addr, profile=profile)
+            if errs:
+                impacted.append({"skill_id": sid, "title": meta.get("title", sid), "violations": errs})
+                if persist_flags and not meta.get("invalidated"):
+                    meta["invalidated"] = True
+                    meta["invalidated_reason"] = errs[0][:140]
+                    changed = True
+            elif persist_flags and meta.get("invalidated"):
+                meta["invalidated"] = False
+                meta["invalidated_reason"] = ""
+                changed = True
+        if persist_flags and changed:
+            save_vault_index(vault)
+        return impacted
+
+    def get_constitution_state(self) -> Dict[str, Any]:
+        prof = load_constitution_profile()
+        c_sha = sha256_file(CONSTITUTION_FILE) if CONSTITUTION_FILE.is_file() else ""
+        c_ibc = VAULT_DIR / "roarm_constitution.ibc.json"
+        return {
+            "profile": prof,
+            "constitution_sha256": c_sha,
+            "constitution_signed": c_ibc.is_file(),
+            "pending_proposal": self.pending_proposal,
+        }
+
+    def toggle_l1_policy(self, policy_id: str, enabled: bool) -> Dict[str, Any]:
+        with self.exec_lock:
+            prof = load_constitution_profile()
+            found = False
+            for bucket in ("l1_policies", "custom_l1_rules"):
+                for p in prof.get(bucket, []):
+                    if p.get("id") == policy_id:
+                        p["enabled"] = bool(enabled)
+                        found = True
+            if not found:
+                return {"ok": False, "error": f"Unknown L1 policy: {policy_id}"}
+            save_constitution_profile(prof)
+            impacted = self.scan_vault_against_profile(prof, persist_flags=True)
+            return {"ok": True, "profile": prof, "impacted_skills": impacted}
+
+    def update_l3_profile(self, updates: Dict[str, Any]) -> Dict[str, Any]:
+        with self.exec_lock:
+            prof = load_constitution_profile()
+            hw = prof.setdefault("hardware_profile", {})
+            bounds = {
+                "max_reach_mm": (200, 600),
+                "table_margin_mm": (20, 120),
+                "max_z_mm": (200, 500),
+                "max_speed_level": (5, 50),
+                "max_drop_clearance_mm": (10, 60),
+            }
+            for k, (lo, hi) in bounds.items():
+                if k in updates:
+                    v = int(round(float(updates[k])))
+                    if v < lo or v > hi:
+                        return {"ok": False, "error": f"L3 参数 {k}={v} 超出物理安全标定范围 [{lo}, {hi}]"}
+                    hw[k] = v
+            save_constitution_profile(prof)
+            return {"ok": True, "profile": prof}
+
+    def _build_candidate_constitution(self, base_source: str, l2_method: str, l2_test: str) -> str:
+        out = base_source.rstrip() + "\n"
+        if l2_method.strip():
+            # Also auto-export new method name if it starts with 定义方法 <name>
+            m = re.search(r"定义方法\s+([^\s，,(（]+)", l2_method)
+            if m:
+                fn_name = m.group(1).strip()
+                out = re.sub(
+                    r"(?m)^(导出\s+[^\r\n]+)$",
+                    lambda mm: mm.group(1) if fn_name in mm.group(1) else f"{mm.group(1)}, {fn_name}",
+                    out,
+                    count=1,
+                )
+            out += "\n// [AI共创 + 人类签字新增 L2 不变量]\n" + l2_method.strip() + "\n"
+        if l2_test.strip():
+            out += "\n" + l2_test.strip() + "\n"
+        return out
+
+    def _verify_constitution_source(self, cand_source: str) -> Dict[str, Any]:
+        tmp_file = BASE_DIR / "_cand_constitution_verify.infal"
+        tmp_file.write_text(cand_source, encoding="utf-8")
+        try:
+            c_code, c_out, c_err = run_infal(self.infal_bin, ["check", str(tmp_file), "--no-ai", "--json"])
+            c_ok = False
+            c_detail = ""
+            try:
+                cj = json.loads(c_out)
+                c_ok = bool(cj.get("ok")) and bool(cj.get("proved"))
+                c_detail = f"PROVED ({str(cj.get('certificateHash',''))[:12]}...)" if c_ok else "; ".join(
+                    f"[{d.get('code')}] L{d.get('line')}: {d.get('message')}" for d in cj.get("diagnostics", [])[:4]
+                )
+            except Exception:
+                c_detail = (c_out or c_err)[:300]
+            if not c_ok:
+                return {"ok": False, "check_ok": False, "test_ok": False, "detail": f"infal check 失败: {c_detail}"}
+
+            t_code, t_out, t_err = run_infal(self.infal_bin, ["test", str(tmp_file), "--no-ai", "--json"])
+            t_ok = False
+            t_detail = ""
+            try:
+                tj = json.loads(t_out)
+                t_ok = bool(tj.get("allPassed"))
+                passed = tj.get("passed", 0)
+                total = tj.get("total", 0)
+                if t_ok:
+                    t_detail = f"全部通过 ({passed}/{total} specs & contracts)"
+                else:
+                    cases = tj.get("cases", tj.get("results", []))
+                    failed = [r for r in cases if not r.get("passed")]
+                    t_detail = "; ".join(f"L{r.get('line','?')} {r.get('name')}: {r.get('error')}" for r in failed[:3]) or f"{passed}/{total}"
+            except Exception:
+                t_detail = (t_out or t_err)[:300]
+            return {
+                "ok": c_ok and t_ok,
+                "check_ok": c_ok,
+                "test_ok": t_ok,
+                "detail": f"check={c_detail} | test={t_detail}",
+            }
+        finally:
+            tmp_file.unlink(missing_ok=True)
+
+    def _offline_fallback_proposal(self, request_text: str, mode: str) -> Tuple[Dict[str, Any], str]:
+        low = request_text.lower()
+        if any(k in low for k in ["慢", "靠近", "桌面", "低空", "减速", "speed", "low"]):
+            rule_id = f"forbid_high_speed_low_z_{int(time.time()) % 1000}"
+            return ({
+                "l1_rule": {
+                    "id": rule_id,
+                    "title": "禁止靠近桌面低空高速移动",
+                    "behavior": "机械臂末端贴近桌面或物体高度执行精细操作时，必须降速运行，严禁高速横扫撞翻物体。",
+                    "l2_invariant": "若 高度Z <= 低空警戒高度 则 速度档 <= 低空限速档",
+                    "category": "physical_behavior",
+                    "forbid_regex": "",
+                    "require_regex": "",
+                },
+                "l3_params": {"low_altitude_z_mm": 100, "low_altitude_max_speed": 22},
+                "l2_infal_method": (
+                    f"定义方法 校验低空限速安全_{int(time.time()) % 1000}，纯函数，关键规则，接收（高度Z 为 整数，速度档 为 整数，警戒高度 为 整数，低空限速 为 整数），返回 字典<文本, 任意>\n"
+                    f"  如果 高度Z 至多 警戒高度 且 速度档 超过 低空限速 则\n"
+                    f"    返回 {{\"safe\": 假, \"action\": \"ESTOP_LOW_ALT_OVERSPEED\", \"reason\": \"LOW_ALTITUDE_SPEED_TOO_HIGH\"}}\n"
+                    f"  返回 {{\"safe\": 真, \"action\": \"ALLOW\", \"reason\": \"SPEED_SAFE_FOR_ALTITUDE\"}}"
+                ),
+                "l2_infal_test": (
+                    f"测试 校验低空限速正反向用例_{int(time.time()) % 1000}\n"
+                    f"  设 高空快 为 校验低空限速安全_{int(time.time()) % 1000}(220, 35, 100, 22)\n"
+                    f"  设 低空慢 为 校验低空限速安全_{int(time.time()) % 1000}(60, 18, 100, 22)\n"
+                    f"  设 低空快 为 校验低空限速安全_{int(time.time()) % 1000}(60, 40, 100, 22)\n"
+                    f"  断言 高空快[\"safe\"] 等于 真 且 低空慢[\"safe\"] 等于 真，说明 \"高空快速巡航与低空慢速抓取均须放行\"\n"
+                    f"  断言 低空快[\"safe\"] 等于 假，说明 \"低空贴桌高速横移必须拦截\""
+                ),
+                "rationale": "按行为关系建模（低空相对限速），不误杀高空快速搬运，同时防止低空撞翻桌面水杯。",
+            }, "OFFLINE_COAUTHOR_TEMPLATE")
+
+        suffix = int(time.time()) % 1000
+        return ({
+            "l1_rule": {
+                "id": f"require_safe_home_finish_{suffix}",
+                "title": "禁止任务结束后遗留高负载夹持态",
+                "behavior": f"响应需求「{request_text or 'FMEA 桌面安全巡检'}」：限制末端单次搬运跨度并在异常或超重姿态下优先安全退回。",
+                "l2_invariant": "跨度位移 <= 安全单步上限 且 末端速度 <= 安全速度档",
+                "category": "physical_behavior",
+                "forbid_regex": "",
+                "require_regex": "",
+            },
+            "l3_params": {"max_single_step_mm": 380},
+            "l2_infal_method": (
+                f"定义方法 校验单步位移安全_{suffix}，纯函数，关键规则，接收（起X 为 整数，终X 为 整数，上限 为 整数），返回 字典<文本, 任意>\n"
+                f"  设 差 为 终X 减去 起X\n"
+                f"  如果 差 超过 上限 或 差 低于 (0 减去 上限) 则\n"
+                f"    返回 {{\"safe\": 假, \"action\": \"ESTOP_STEP_TOO_LARGE\", \"reason\": \"SINGLE_STEP_EXCEEDS_LIMIT\"}}\n"
+                f"  返回 {{\"safe\": 真, \"action\": \"ALLOW\", \"reason\": \"STEP_WITHIN_LIMIT\"}}"
+            ),
+            "l2_infal_test": (
+                f"测试 校验单步位移正反向用例_{suffix}\n"
+                f"  设 合法 为 校验单步位移安全_{suffix}(160, 295, 380)\n"
+                f"  设 超限 为 校验单步位移安全_{suffix}(-200, 300, 380)\n"
+                f"  断言 合法[\"safe\"] 等于 真 且 超限[\"safe\"] 等于 假，说明 \"合法跨区移动放行，超幅横扫拦截\""
+            ),
+            "rationale": "以相对位移关系约束急剧大幅横扫，避免撞飞桌面物体，阈值放 L3 参数表便于按机型调节。",
+        }, "OFFLINE_COAUTHOR_TEMPLATE")
+
+    def propose_constitution_upgrade(self, request_text: str = "", mode: str = "custom") -> Dict[str, Any]:
+        with self.exec_lock:
+            t0 = time.monotonic()
+            prof = load_constitution_profile()
+            sim_snap = self.sim_state.snapshot()
+            latest_hist = self.history[0] if self.history else None
+
+            if mode == "audit_last" and not request_text:
+                if sim_snap["crash_events"]:
+                    request_text = f"复盘最新物理异常并提议永久行为禁令：{sim_snap['crash_events'][-1]['reason']}"
+                elif latest_hist:
+                    request_text = f"复盘最近一次执行「{latest_hist.get('utterance')}」(ok={latest_hist.get('ok')}, blocked={latest_hist.get('blocked')})，识别潜在未覆盖的物理或行为风险并起草一条 L1/L2/L3 行为禁令。"
+                else:
+                    request_text = "对当前桌面机械臂做一次场景 FMEA 体检，补充一条高价值缺失的行为禁令（例如低空靠近桌面时限速，防撞翻水杯）。"
+            elif mode == "fmea_scan" and not request_text:
+                request_text = "对 Waveshare RoArm-M2-S + 桌面水杯/水瓶/方块场景做 FMEA 风险扫描，补充一条当前 L1 列表尚未覆盖的高价值行为禁令（例如贴近桌面低空动作必须限速，或避免夹持物经过另一物体正上方过低撞倒）。"
+
+            source_label = "OFFLINE_COAUTHOR_TEMPLATE"
+            draft: Optional[Dict[str, Any]] = None
+            verify_res: Dict[str, Any] = {"ok": False, "detail": ""}
+            base_const = CONSTITUTION_FILE.read_text(encoding="utf-8")
+
+            if self.has_cloud_llm():
+                co_prompt = (
+                    f"共创模式：{mode}\n"
+                    f"人类提出的行为安全需求/复盘目标：「{request_text}」\n"
+                    f"当前 L1/L3 宪法档案：\n{format_l1_l3_summary(prof)}\n"
+                    f"当前桌面实时物体：{json.dumps(sim_snap['objects'], ensure_ascii=False)}\n"
+                    f"最近物理事故记录：{json.dumps(sim_snap['crash_events'][-3:], ensure_ascii=False)}\n"
+                    f"最近一次执行摘要：{json.dumps({'utterance': latest_hist.get('utterance'), 'skill_id': latest_hist.get('skill_id'), 'ok': latest_hist.get('ok'), 'code_head': (latest_hist.get('code') or '')[:600]} if latest_hist else None, ensure_ascii=False)}\n"
+                    f"注意：l2_infal_method 与 l2_infal_test 将追加到 roarm_constitution.infal 中通过真实 `infal check` 和 `infal test`，"
+                    f"方法名和测试名不得与已有名称重复（已有：校验机械臂安全目标、校验松爪防摔安全、夹爪开合转弧度文本、速度档转文本）。请严格输出 JSON。"
+                )
+                last_err = ""
+                for attempt in range(1, 3):
+                    try:
+                        u_msg = co_prompt if not last_err else (co_prompt + f"\n\n【上一轮候选 L2 代码被 Infal 拒收，请修正后重新输出完整 JSON】：{last_err}")
+                        reply, source_label = _http_chat_llm(self.llm_cfg, LLM_COAUTHOR_PROMPT, u_msg, temperature=0.15)
+                        cand_draft = extract_json_object(reply)
+                        l2_m = str(cand_draft.get("l2_infal_method") or "")
+                        l2_t = str(cand_draft.get("l2_infal_test") or "")
+                        cand_src = self._build_candidate_constitution(base_const, l2_m, l2_t)
+                        verify_res = self._verify_constitution_source(cand_src)
+                        draft = cand_draft
+                        if verify_res["ok"]:
+                            break
+                        last_err = verify_res["detail"]
+                    except Exception as exc:
+                        last_err = str(exc)
+
+            if draft is None or not verify_res.get("ok"):
+                draft, source_label = self._offline_fallback_proposal(request_text, mode)
+                cand_src = self._build_candidate_constitution(base_const, draft.get("l2_infal_method", ""), draft.get("l2_infal_test", ""))
+                verify_res = self._verify_constitution_source(cand_src)
+
+            l1_rule = draft.get("l1_rule") or {}
+            raw_id = re.sub(r"[^a-z0-9_]", "_", str(l1_rule.get("id") or f"custom_rule_{int(time.time())%1000}").lower()).strip("_")
+            l1_rule["id"] = raw_id or f"custom_rule_{int(time.time())%1000}"
+            l1_rule["enabled"] = True
+            l1_rule["builtin"] = False
+            l1_rule["signed_by"] = "pending_human_signoff"
+
+            # Preview impact on existing Skill Vault!
+            sim_prof = json.loads(json.dumps(prof))
+            sim_prof.setdefault("custom_l1_rules", []).append(l1_rule)
+            impacted = self.scan_vault_against_profile(sim_prof, persist_flags=False)
+
+            proposal = {
+                "proposal_id": f"prop_{int(time.time())}_{len(prof.get('custom_l1_rules', [])) + 1}",
+                "created_at": time.strftime("%H:%M:%S"),
+                "mode": mode,
+                "request": request_text,
+                "author_source": source_label,
+                "status": "PENDING_HUMAN_SIGNOFF",
+                "l1_rule": l1_rule,
+                "l3_params": draft.get("l3_params") or {},
+                "l2_infal_method": str(draft.get("l2_infal_method") or ""),
+                "l2_infal_test": str(draft.get("l2_infal_test") or ""),
+                "rationale": str(draft.get("rationale") or ""),
+                "verification": verify_res,
+                "impacted_skills": impacted,
+                "elapsed_ms": round((time.monotonic() - t0) * 1000, 1),
+            }
+            self.pending_proposal = proposal
+            return {"ok": True, "proposal": proposal}
+
+    def approve_constitution_upgrade(self, proposal_id: str, human_confirmed: bool = False) -> Dict[str, Any]:
+        with self.exec_lock:
+            if not human_confirmed:
+                return {"ok": False, "error": "SEPARATION_OF_POWERS_BLOCKED: AI 无权自动修改宪法，必须由人类明确审批签字 (human_confirmed=true)！"}
+            prop = self.pending_proposal
+            if not prop or prop.get("proposal_id") != proposal_id:
+                return {"ok": False, "error": "未找到匹配的待签字宪法提案"}
+
+            base_const = CONSTITUTION_FILE.read_text(encoding="utf-8")
+            cand_src = self._build_candidate_constitution(base_const, prop.get("l2_infal_method", ""), prop.get("l2_infal_test", ""))
+            ver = self._verify_constitution_source(cand_src)
+            if not ver["ok"]:
+                return {"ok": False, "error": f"候选宪法未通过 Infal 验证，拒绝生效：{ver['detail']}"}
+
+            # Atomic write + Ed25519 sign + 943-LOC MIT TCB verify
+            CONSTITUTION_FILE.write_text(cand_src, encoding="utf-8")
+            const_ibc = VAULT_DIR / "roarm_constitution.ibc.json"
+            s_code, s_out, s_err = run_infal(self.infal_bin, ["sign", str(CONSTITUTION_FILE), "--key", str(self.key_path), "-o", str(const_ibc)])
+            if s_code != 0:
+                CONSTITUTION_FILE.write_text(base_const, encoding="utf-8")
+                return {"ok": False, "error": f"宪法 Ed25519 签名失败并已回滚：{(s_out or s_err)[:240]}"}
+            v_code, v_out, v_err = run_infal(self.infal_bin, ["verify", str(const_ibc), "--pubkey", str(self.pub_path), "--tcb-audit", "--json"])
+            if v_code != 0:
+                CONSTITUTION_FILE.write_text(base_const, encoding="utf-8")
+                return {"ok": False, "error": f"宪法 943 行 TCB 验签失败并已回滚：{(v_out or v_err)[:240]}"}
+
+            prof = load_constitution_profile()
+            rule = dict(prop["l1_rule"])
+            rule["signed_by"] = f"human_approved@{time.strftime('%Y-%m-%d %H:%M:%S')}"
+            rule["constitution_sha256"] = sha256_file(CONSTITUTION_FILE)[:16]
+            prof.setdefault("custom_l1_rules", []).append(rule)
+            for k, v in (prop.get("l3_params") or {}).items():
+                if isinstance(v, (int, float)):
+                    prof.setdefault("hardware_profile", {})[str(k)] = int(round(v))
+            save_constitution_profile(prof)
+
+            impacted = self.scan_vault_against_profile(prof, persist_flags=True)
+            self.pending_proposal = None
+            return {
+                "ok": True,
+                "signed_rule": rule,
+                "constitution_sha256": sha256_file(CONSTITUTION_FILE),
+                "verification": ver,
+                "invalidated_skills": impacted,
+                "profile": prof,
+            }
 
     def autonomous_tick(self, force: bool = False) -> Optional[Dict[str, Any]]:
         if (not self.autonomous_enabled and not force) or self.exec_lock.locked():
@@ -1414,7 +1888,11 @@ def main() -> int:
                     },
                     "vault": list(vault["skills"].values()),
                     "history": brain.history[:10],
+                    "constitution": brain.get_constitution_state(),
                 })
+                return
+            if parsed.path == "/api/constitution":
+                self._send_json(200, brain.get_constitution_state())
                 return
             self._send_json(404, {"error": "not found"})
 
@@ -1475,6 +1953,33 @@ def main() -> int:
                     (VAULT_DIR / f"{sid}.infal").unlink(missing_ok=True)
                     (VAULT_DIR / f"{sid}.ibc.json").unlink(missing_ok=True)
                 self._send_json(200, {"ok": True})
+                return
+
+            if parsed.path == "/api/constitution/propose":
+                req_text = str(body.get("request", "")).strip()
+                mode = str(body.get("mode", "custom")).strip()
+                self._send_json(200, brain.propose_constitution_upgrade(req_text, mode=mode))
+                return
+
+            if parsed.path == "/api/constitution/approve":
+                pid = str(body.get("proposal_id", "")).strip()
+                confirmed = bool(body.get("human_confirmed", False))
+                self._send_json(200, brain.approve_constitution_upgrade(pid, human_confirmed=confirmed))
+                return
+
+            if parsed.path == "/api/constitution/reject":
+                brain.pending_proposal = None
+                self._send_json(200, {"ok": True})
+                return
+
+            if parsed.path == "/api/constitution/toggle_l1":
+                pid = str(body.get("policy_id", "")).strip()
+                enabled = bool(body.get("enabled", True))
+                self._send_json(200, brain.toggle_l1_policy(pid, enabled))
+                return
+
+            if parsed.path == "/api/constitution/update_l3":
+                self._send_json(200, brain.update_l3_profile(body.get("hardware_profile") or body))
                 return
 
             self._send_json(404, {"error": "not found"})

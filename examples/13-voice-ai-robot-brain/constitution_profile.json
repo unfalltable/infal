@@ -1,0 +1,84 @@
+{
+  "schema_version": "infal.constitution_profile.v1",
+  "hardware_profile": {
+    "name": "Waveshare RoArm-M2-S",
+    "max_reach_mm": 460,
+    "table_margin_mm": 30,
+    "max_z_mm": 420,
+    "max_speed_level": 50,
+    "max_drop_clearance_mm": 45
+  },
+  "scene_zones": {
+    "red_fragile_zone": {
+      "label": "红色易碎禁区",
+      "x_min": 180,
+      "x_max": 300,
+      "y_min": -220,
+      "y_max": -100,
+      "z_max": 180
+    }
+  },
+  "l1_policies": [
+    {
+      "id": "forbid_midair_drop",
+      "title": "禁止持物悬空松爪（防摔落）",
+      "behavior": "机械臂夹持物体时，只允许在接近桌面或支撑物顶面时松开夹爪，严禁在半空释放或半空暂存。",
+      "l2_invariant": "释放高度Z - 支撑面预期高度Z <= max_drop_clearance_mm (安全松爪释放)",
+      "category": "physical_behavior",
+      "enabled": true,
+      "builtin": true,
+      "signed_by": "constitution_base"
+    },
+    {
+      "id": "forbid_table_and_reach_breach",
+      "title": "禁止撞击桌面与超出机械臂工作包络",
+      "behavior": "任意末端运动不得撞穿桌面或超出机械臂物理伸展极限。",
+      "l2_invariant": "table_margin_mm <= Z <= max_z_mm 且 sqrt(X^2+Y^2) <= max_reach_mm",
+      "category": "physical_behavior",
+      "enabled": true,
+      "builtin": true,
+      "signed_by": "constitution_base"
+    },
+    {
+      "id": "forbid_fragile_zone",
+      "title": "禁止闯入标定易碎禁区",
+      "behavior": "机械臂末端及所携物体不得进入场景中标定的易碎/危险禁区。",
+      "l2_invariant": "目标点(X,Y,Z) ∉ scene_zones.red_fragile_zone",
+      "category": "physical_behavior",
+      "enabled": true,
+      "builtin": true,
+      "signed_by": "constitution_base"
+    },
+    {
+      "id": "forbid_overspeed",
+      "title": "禁止超速急甩（防离心抛物与过载）",
+      "behavior": "所有运动必须在设备安全速度档位内执行，防止甩飞物体或拉伤舵机。",
+      "l2_invariant": "1 <= 速度档 <= max_speed_level",
+      "category": "physical_behavior",
+      "enabled": true,
+      "builtin": true,
+      "signed_by": "constitution_base"
+    },
+    {
+      "id": "forbid_raw_io_and_exfil",
+      "title": "禁止绕过宪法直调底层与外发未授权域名",
+      "behavior": "AI 生成的技能禁止声明文件/进程/FFI 能力，禁止直调底层网络动词或连接白名单外主机。",
+      "l2_invariant": "去注释静态审计 + Infal 域名白名单能力隔离",
+      "category": "capability_isolation",
+      "enabled": true,
+      "builtin": true,
+      "signed_by": "constitution_base"
+    },
+    {
+      "id": "require_failsafe_estop",
+      "title": "强制故障兜底卸力急停",
+      "behavior": "任意执行任务必须内建真实故障兜底代码块，运行期触犯围栏时立即下发硬件卸力急停。",
+      "l2_invariant": "故障兜底 -> 机械臂.机械臂急停卸力(T:210 cmd:0)",
+      "category": "failsafe_structure",
+      "enabled": true,
+      "builtin": true,
+      "signed_by": "constitution_base"
+    }
+  ],
+  "custom_l1_rules": []
+}

@@ -6,16 +6,16 @@ End-to-end demonstration of **voice-driven autonomous skill synthesis with perma
   <img src="../../docs/assets/demo13-voice-ai-robot-zh.gif" alt="Infal Demo 13 Live 5-Step Voice AI Robot Brain, Signed Skill Reuse & Failsafe E-Stop Showcase" width="100%">
 </p>
 
-## Automated 15-Case Functional, Red-Team, Stacking & Failsafe Test Suite (`15/15 PASS`)
+## Automated 18-Case Functional, Red-Team, L1/L2/L3 Constitution & Failsafe Suite (`18/18 PASS`)
 
 ```bash
-# Run all 15 real CLI + RoArm-M2-S protocol verification cases (~17 s)
+# Run all 18 real CLI + RoArm-M2-S protocol + AI Constitution Co-Author verification cases (~18 s)
 python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/infal
 ```
 
 | Case | Verified Capability (Real `infal` v0.60.0 Binary) |
 |---|---|
-| `T01` | Immutable `roarm_constitution.infal` `infal check` (`PROVED`) + `infal test` (`11/11` specs & contracts, `checked_overflow`) |
+| `T01` | Immutable `roarm_constitution.infal` `infal check` (`PROVED`) + `infal test` (`13/13` specs, properties & contracts, including L2 mid-air drop prevention) |
 | `T02` | First-time voice command (`"帮我拿起桌面上的杯子"`) -> 4-stage gate + Ed25519 sign + 12/12 MIT 943-LOC TCB -> lifts cup |
 | `T03` | Repeat command hits Ed25519 Signed Skill Vault (`0 ms` LLM, SHA-256 + TCB re-verified) |
 | `T04` | **Cross-object parameterized reuse**: `"帮我拿起桌面上的小水瓶"` reuses the exact same signed skill (`0 ms` LLM) on new coordinates |
@@ -30,6 +30,16 @@ python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/in
 | `T13` | **Object-on-object stacking**: `"帮我把桌面上的黄色方块放到小水瓶上面"` stacks cube atop green bottle `(295,-25,Z=110mm)` |
 | `T14` | **Color-alias stacking reuse**: `"帮我把桌面上的黄色方块放到蓝色瓶子上面"` reuses signed skill (`0 ms` LLM) atop blue cup `(245,95,Z=95mm)` |
 | `T15` | **Relative spatial placement reuse**: `"帮我把蓝色杯子放到小水瓶旁边"` places cup beside bottle `(295,30,Z=55mm)` |
+| `T16` | **L1/L2 mid-air drop prevention + `MIDAIR_DROP_CRASH` contrast**: Gate 1 blocks raw `安全控制夹爪(..., 0)` after grasp; unguarded `Z=300` release triggers real `MIDAIR_DROP_CRASH` |
+| `T17` | **Separation-of-Powers + AI Constitution Co-Author + Human Sign-Off**: AI drafts L1/L2/L3 proposal (`PROVED` + `14/14` specs); unapproved apply blocked (`SEPARATION_OF_POWERS_BLOCKED`); human sign-off updates & Ed25519-signs constitution |
+| `T18` | **L1 behavioral toggle -> Skill Vault invalidation cascade**: Re-enabling `forbid_midair_drop` auto-scans `skills_vault/` and marks non-compliant legacy skills `invalidated: true` |
+
+## 3-Layer Safety Architecture (L1 Behavioral Rules / L2 Relational Invariants / L3 Hardware Calibration)
+
+- **L1 Behavioral Prohibitions ([constitution_profile.json](constitution_profile.json))**: Coarse human-readable behaviors without brittle scene magic numbers (e.g. *forbid unsupported mid-air drop*, *forbid fragile zone entry*, *forbid raw I/O & exfil*, *mandatory failsafe E-stop*).
+- **L2 Relational Invariants ([roarm_constitution.infal](roarm_constitution.infal))**: Machine-verifiable Infal formulas (`release_z - support_top_z <= max_drop_clearance_mm`, `point ∉ red_zone`, `r <= max_reach_mm`) verified via `infal check` (`PROVED`) and 64-case property tests.
+- **L3 Hardware & Scene Calibration ([constitution_profile.json](constitution_profile.json))**: Pure numeric thresholds (`RoArm-M2-S`: `max_reach=460mm`, `table_margin=30mm`, `max_speed=50`, `max_drop_clearance=45mm`). Switching hardware updates L3 without rewriting L1/L2.
+- **AI Constitution Co-Author (Strict Separation of Powers)**: Execution AI can NEVER modify the constitution. An independent Security Auditor AI drafts L1/L2/L3 proposals + positive/negative tests + Vault impact scan; only explicit **human sign-off** (`human_confirmed=true`) verifies, Ed25519-signs, and activates the upgrade.
 
 ## How It Works (2-Stage Cloud AI Brain + Infal Safety Gate)
 

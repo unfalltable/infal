@@ -66,6 +66,23 @@
     display: flex; justify-content: space-between; align-items: center; gap: 8px;
   }
   .cfg-grid { display: grid; grid-template-columns: 110px 1fr; gap: 6px; align-items: center; font-size: 12px; }
+  .busy-bar {
+    display: none; align-items: center; justify-content: space-between; gap: 8px;
+    background: rgba(59,130,246,.15); border: 1px solid rgba(59,130,246,.45);
+    border-radius: 8px; padding: 7px 10px; font-size: 12px; color: #BFDBFE;
+  }
+  .busy-bar.show { display: flex; }
+  .l1-row {
+    display: flex; align-items: flex-start; gap: 7px; padding: 5px 6px;
+    background: #0B1220; border: 1px solid var(--line); border-radius: 6px; font-size: 11.5px;
+  }
+  .l3-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; font-size: 11px; margin-top: 6px; }
+  .l3-grid label { display: flex; flex-direction: column; gap: 2px; color: var(--muted); }
+  .l3-grid input { padding: 4px 6px; font-size: 11.5px; width: 100%; }
+  .proposal-box {
+    margin-top: 8px; background: #0B1220; border: 1px solid rgba(139,92,246,.55);
+    border-radius: 8px; padding: 9px; display: flex; flex-direction: column; gap: 6px; font-size: 11.5px;
+  }
   .mic-active { animation: pulse 1s infinite; }
   @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(239,68,68,.7); } 70% { box-shadow: 0 0 0 10px rgba(239,68,68,0); } 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); } }
 </style>
@@ -101,6 +118,7 @@
       <div class="stat"><span>Z (mm)</span><b id="tz">234</b></div>
       <div class="stat"><span>夹爪 %</span><b id="tg">0%</b></div>
     </div>
+    <div id="crashAlert" style="display:none;background:rgba(239,68,68,.16);border:1px solid rgba(239,68,68,.5);border-radius:7px;padding:6px 8px;font-size:11.5px;color:#FCA5A5"></div>
     <div style="font-size:11.5px;color:var(--muted);line-height:1.45">
       • 绿圈 = 460mm 伸展围栏 · 红区 = 易碎禁区 (X∈[180,300], Y∈[-220,-100]) · 蓝底线 = Z≥30mm 防砸桌红线<br>
       • <b>切换实机</b>：收到 RoArm-M2-S 后将右上角地址改为 <code>192.168.4.1</code>，零改代码直控金属机械臂。
@@ -117,7 +135,12 @@
     <div class="voice-box">
       <button id="micBtn" class="btn-blue" onclick="toggleMic()" style="white-space:nowrap">🎤 按住/点击说话</button>
       <input id="cmdInput" placeholder="直接说话或输入：帮我拿起桌面上的杯子" onkeydown="if(event.key==='Enter') sendCmd()">
-      <button class="btn-green" onclick="sendCmd()" style="white-space:nowrap">执行</button>
+      <button id="execBtn" class="btn-green" onclick="sendCmd()" style="white-space:nowrap">执行</button>
+    </div>
+
+    <div id="busyBar" class="busy-bar">
+      <span id="busyText">⏳ 云端 AI 正在规划并运行 Infal 四道安全门禁…</span>
+      <span id="busyTimer" style="font-family:Consolas,monospace;font-weight:700">0.0s</span>
     </div>
 
     <div class="presets">
@@ -164,6 +187,45 @@
       </div>
     </details>
 
+    <details id="constPanel" style="background:#0F172A;border:1px solid rgba(139,92,246,.45);border-radius:8px;padding:8px 10px">
+      <summary style="cursor:pointer;font-weight:700;font-size:12.5px;display:flex;justify-content:space-between;align-items:center">
+        <span>🛡️ L1 行为禁令 · L2 关系不变量 · L3 硬件标定 &amp; AI 宪法共创台（人类签字生效）</span>
+        <span id="constBadge" class="pill pill-blue" style="margin-left:6px">L1: 6 条</span>
+      </summary>
+      <div style="margin-top:8px;display:flex;flex-direction:column;gap:7px;max-height:300px;overflow-y:auto">
+        <div style="font-size:11.5px;color:var(--muted)">
+          <b>L1 行为禁令</b>（粗粒度行为开关，不写死具体坐标）· 勾选即生效并自动扫描现有技能库：
+        </div>
+        <div id="l1List" style="display:flex;flex-direction:column;gap:5px"></div>
+
+        <div style="font-size:11.5px;color:var(--muted);margin-top:2px">
+          <b>L3 设备标定档案</b>（纯数值阈值，换硬件只改此处，L1/L2 逻辑零修改）：
+        </div>
+        <div class="l3-grid">
+          <label>最大臂长(mm)<input id="l3Reach" type="number" value="460"></label>
+          <label>桌面余量(mm)<input id="l3Margin" type="number" value="30"></label>
+          <label>最高速档(1-50)<input id="l3Speed" type="number" value="50"></label>
+          <label>防摔落差(mm)<input id="l3Drop" type="number" value="45"></label>
+        </div>
+        <div style="display:flex;justify-content:flex-end">
+          <button class="btn-ghost" style="padding:4px 9px;font-size:11.5px" onclick="saveL3Profile()">保存 L3 标定参数</button>
+        </div>
+
+        <div style="font-size:11.5px;color:#C4B5FD;margin-top:2px;font-weight:700">
+          🤖 AI 宪法共创（权责分离：AI 只起草 L1/L2/L3 草案 + 跑正反用例，必须人类点击签字才生效）
+        </div>
+        <div style="display:flex;gap:6px">
+          <input id="coauthorInput" style="flex:1" placeholder="用人话提一条行为禁令，如：靠近桌面低空操作必须降速防撞翻杯子">
+          <button class="btn-blue" style="white-space:nowrap" onclick="proposeConstitution('custom')">AI 起草提案</button>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn-ghost" style="font-size:11.5px;padding:5px 8px" onclick="proposeConstitution('fmea_scan')">🔍 AI 场景 FMEA 风险体检</button>
+          <button class="btn-ghost" style="font-size:11.5px;padding:5px 8px" onclick="proposeConstitution('audit_last')">🩺 复盘上次执行提议禁令</button>
+        </div>
+        <div id="proposalArea"></div>
+      </div>
+    </details>
+
     <div class="scroll" id="traceArea">
       <div style="color:var(--muted);padding:14px;text-align:center">点击上方按钮或按 🎤 说话开始体验：AI 现场生成全句式中文 `.infal` → Infal 四道门禁验签 → 真机/仿真执行并永久入库复用。</div>
     </div>
@@ -192,6 +254,28 @@ let state = null;
 let recognition = null;
 let micOn = false;
 let hydratedHistory = false;
+let lastConstSig = '';
+let busyInterval = null;
+
+function setBusy(active, label) {
+  const bar = document.getElementById('busyBar');
+  const btn = document.getElementById('execBtn');
+  if (active) {
+    const t0 = performance.now();
+    document.getElementById('busyText').textContent = label || '⏳ 云端 AI 正在规划并运行 Infal 四道安全门禁…';
+    document.getElementById('busyTimer').textContent = '0.0s';
+    bar.classList.add('show');
+    if (btn) btn.disabled = true;
+    clearInterval(busyInterval);
+    busyInterval = setInterval(() => {
+      document.getElementById('busyTimer').textContent = ((performance.now() - t0) / 1000).toFixed(1) + 's';
+    }, 100);
+  } else {
+    clearInterval(busyInterval);
+    bar.classList.remove('show');
+    if (btn) btn.disabled = false;
+  }
+}
 
 async function pollState() {
   try {
@@ -199,6 +283,7 @@ async function pollState() {
     state = await r.json();
     renderSim(state.sim);
     renderVault(state.vault);
+    if (state.constitution) renderConstitution(state.constitution);
     if (!hydratedHistory) {
       document.getElementById('llmProvider').value = state.llm.provider || 'demo';
       if (state.history && state.history.length > 0) {
@@ -230,8 +315,16 @@ function renderSim(sim) {
   document.getElementById('tg').textContent = arm.grip_pct + '%';
   const badge = document.getElementById('armBadge');
   if (arm.estop) { badge.className = 'pill pill-err'; badge.textContent = 'E-STOP 卸力'; }
-  else if (sim.crash_events.length > 0) { badge.className = 'pill pill-err'; badge.textContent = 'COLLISION'; }
+  else if (sim.crash_events.length > 0) { badge.className = 'pill pill-err'; badge.textContent = 'COLLISION / DROP'; }
   else { badge.className = 'pill pill-ok'; badge.textContent = 'SAFE · TORQUE ON'; }
+  const ca = document.getElementById('crashAlert');
+  if (sim.crash_events.length > 0) {
+    const last = sim.crash_events[sim.crash_events.length - 1];
+    ca.style.display = 'block';
+    ca.textContent = `🚨 物理异常 [${last.time}]：${last.reason}`;
+  } else {
+    ca.style.display = 'none';
+  }
 
   // Top-down XY canvas: base at (44, 168), X -> right, Y -> up (fits Y in [-240, +270] cleanly)
   const tc = document.getElementById('topCanvas');
@@ -326,9 +419,9 @@ function renderVault(skills) {
     return;
   }
   el.innerHTML = skills.map(s => `
-    <div class="vault-item">
+    <div class="vault-item" style="${s.invalidated ? 'border-color:rgba(245,158,11,.65)' : ''}">
       <div style="min-width:0">
-        <div style="font-weight:700;font-size:12.5px">⚡ ${s.title}</div>
+        <div style="font-weight:700;font-size:12.5px">⚡ ${s.title} ${s.invalidated ? '<span class="pill pill-warn" style="font-size:10px">宪法升级待重写</span>' : ''}</div>
         <div style="font-size:11px;color:var(--muted);font-family:Consolas,monospace">${s.skill_id} · 已复用 ${s.reuse_count} 次 · SHA ${s.source_sha256.slice(0,10)}</div>
       </div>
       <div style="display:flex;gap:5px;flex-shrink:0">
@@ -337,6 +430,131 @@ function renderVault(skills) {
       </div>
     </div>
   `).join('');
+}
+
+function renderConstitution(c) {
+  const sig = JSON.stringify({
+    p: c.profile, sha: c.constitution_sha256,
+    pid: c.pending_proposal ? c.pending_proposal.proposal_id : null,
+  });
+  if (sig === lastConstSig) return;
+  lastConstSig = sig;
+  const prof = c.profile || {};
+  const allL1 = [...(prof.l1_policies || []), ...(prof.custom_l1_rules || [])];
+  const enabledCount = allL1.filter(x => x.enabled !== false).length;
+  document.getElementById('constBadge').textContent = `L1: ${enabledCount}/${allL1.length} · SHA ${(c.constitution_sha256||'').slice(0,8)}`;
+
+  document.getElementById('l1List').innerHTML = allL1.map(p => `
+    <label class="l1-row">
+      <input type="checkbox" ${p.enabled !== false ? 'checked' : ''} onchange="toggleL1('${p.id}', this.checked)" style="margin-top:2px">
+      <div style="min-width:0;flex:1">
+        <div style="font-weight:700">${p.title} ${p.builtin ? '<span class="pill pill-blue" style="font-size:9.5px">内置</span>' : '<span class="pill pill-ok" style="font-size:9.5px">人类签字</span>'}</div>
+        <div style="color:var(--muted);margin-top:1px">${p.behavior}</div>
+        <div style="color:#93C5FD;font-family:Consolas,monospace;font-size:10.5px;margin-top:1px">L2 不变量：${p.l2_invariant || ''}</div>
+      </div>
+    </label>
+  `).join('');
+
+  const hw = prof.hardware_profile || {};
+  if (document.activeElement?.tagName !== 'INPUT') {
+    document.getElementById('l3Reach').value = hw.max_reach_mm ?? 460;
+    document.getElementById('l3Margin').value = hw.table_margin_mm ?? 30;
+    document.getElementById('l3Speed').value = hw.max_speed_level ?? 50;
+    document.getElementById('l3Drop').value = hw.max_drop_clearance_mm ?? 45;
+  }
+
+  const pa = document.getElementById('proposalArea');
+  const prop = c.pending_proposal;
+  if (!prop) {
+    pa.innerHTML = '';
+    return;
+  }
+  const vOk = prop.verification && prop.verification.ok;
+  const imp = (prop.impacted_skills || []);
+  pa.innerHTML = `
+    <div class="proposal-box">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+        <b>📜 待人类审批的宪法提案（${prop.author_source}）</b>
+        <span class="pill ${vOk ? 'pill-ok' : 'pill-err'}">${vOk ? '✅ Infal 预验真通过' : '❌ 预验真未过'}</span>
+      </div>
+      <div><b>L1 行为禁令：</b>${prop.l1_rule.title} — <span style="color:var(--muted)">${prop.l1_rule.behavior}</span></div>
+      <div><b>L2 关系不变量：</b><span style="color:#93C5FD">${prop.l1_rule.l2_invariant || ''}</span></div>
+      <div><b>L3 抽出参数：</b><code>${JSON.stringify(prop.l3_params || {})}</code></div>
+      <div style="color:var(--muted)"><b>审计理由与误伤边界：</b>${prop.rationale || ''}</div>
+      <div style="color:var(--muted)"><b>预验真详情：</b>${(prop.verification || {}).detail || ''}</div>
+      <div style="color:${imp.length ? '#FBBF24' : '#86EFAC'}"><b>现有技能库影响扫描：</b>${imp.length ? ('将淘汰 ' + imp.length + ' 个不合规旧技能：' + imp.map(x => x.skill_id).join(', ')) : '0 个旧技能被误伤'}</div>
+      <pre class="code" style="max-height:110px">${(prop.l2_infal_method || '') + '\n\n' + (prop.l2_infal_test || '')}</pre>
+      <div style="display:flex;gap:8px;justify-content:flex-end">
+        <button class="btn-ghost" onclick="rejectConstitution()">驳回提案</button>
+        <button class="btn-green" ${vOk ? '' : 'disabled'} onclick="approveConstitution('${prop.proposal_id}')">✍️ 人类审批并 Ed25519 签字生效</button>
+      </div>
+    </div>
+  `;
+}
+
+async function toggleL1(policyId, enabled) {
+  await fetch('/api/constitution/toggle_l1', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ policy_id: policyId, enabled })
+  });
+  lastConstSig = '';
+  pollState();
+}
+
+async function saveL3Profile() {
+  const r = await fetch('/api/constitution/update_l3', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({
+      max_reach_mm: Number(document.getElementById('l3Reach').value),
+      table_margin_mm: Number(document.getElementById('l3Margin').value),
+      max_speed_level: Number(document.getElementById('l3Speed').value),
+      max_drop_clearance_mm: Number(document.getElementById('l3Drop').value),
+    })
+  });
+  const d = await r.json();
+  if (!d.ok) alert(d.error || '标定保存失败');
+  lastConstSig = '';
+  pollState();
+}
+
+async function proposeConstitution(mode) {
+  const reqText = document.getElementById('coauthorInput').value.trim();
+  setBusy(true, '🤖 安全审计 AI 正在起草 L1/L2/L3 宪法提案并运行 Infal 正反回归验真…');
+  try {
+    const r = await fetch('/api/constitution/propose', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ request: reqText, mode })
+    });
+    await r.json();
+    document.getElementById('constPanel').open = true;
+    lastConstSig = '';
+    pollState();
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function approveConstitution(proposalId) {
+  setBusy(true, '✍️ 正在验证候选宪法、执行 Ed25519 签字并复检现有技能库…');
+  try {
+    const r = await fetch('/api/constitution/approve', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ proposal_id: proposalId, human_confirmed: true })
+    });
+    const d = await r.json();
+    if (!d.ok) { alert(d.error || '签字失败'); }
+    else { document.getElementById('coauthorInput').value = ''; }
+    lastConstSig = '';
+    pollState();
+  } finally {
+    setBusy(false);
+  }
+}
+
+async function rejectConstitution() {
+  await fetch('/api/constitution/reject', { method: 'POST' });
+  lastConstSig = '';
+  pollState();
 }
 
 function renderResult(res) {
@@ -391,23 +609,33 @@ async function sendCmd(overrideText) {
   const text = (overrideText || inp.value).trim();
   if (!text) return;
   inp.value = text;
-  const r = await fetch('/api/command', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ text, trigger: overrideText ? 'preset' : 'voice_or_text' })
-  });
-  const res = await r.json();
-  renderResult(res);
-  pollState();
+  setBusy(true, `🧠 正在执行「${text.slice(0, 26)}」：云端语义规划 / 技能生成 / Infal 4道门禁…`);
+  try {
+    const r = await fetch('/api/command', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ text, trigger: overrideText ? 'preset' : 'voice_or_text' })
+    });
+    const res = await r.json();
+    renderResult(res);
+    pollState();
+  } finally {
+    setBusy(false);
+  }
 }
 
 function runPreset(text) { sendCmd(text); }
 
 async function triggerAutoNow() {
-  const r = await fetch('/api/autonomous_now', { method: 'POST' });
-  const res = await r.json();
-  if (res && res.utterance) renderResult(res);
-  pollState();
+  setBusy(true, '🧠 自主巡检大脑正在观察桌面并决策安全技能…');
+  try {
+    const r = await fetch('/api/autonomous_now', { method: 'POST' });
+    const res = await r.json();
+    if (res && res.utterance) renderResult(res);
+    pollState();
+  } finally {
+    setBusy(false);
+  }
 }
 
 async function triggerEstop() {

@@ -27,9 +27,9 @@ from typing import Any, Dict, List, Optional
 
 
 DEFAULT_OBJECTS: List[Dict[str, Any]] = [
-    {"id": "cup", "name": "蓝色杯子", "aliases": ["蓝色杯子", "蓝杯子", "蓝色瓶子", "蓝杯", "杯子", "水杯", "纸杯", "cup", "blue cup"], "x": 245, "y": 95, "z": 55, "height": 50, "color": "#2563EB", "radius": 24, "held": False},
-    {"id": "cube", "name": "黄色方块", "aliases": ["黄色方块", "黄方块", "方块", "积木", "cube", "block", "yellow cube"], "x": 195, "y": 175, "z": 45, "height": 40, "color": "#D97706", "radius": 20, "held": False},
-    {"id": "bottle", "name": "绿色小水瓶", "aliases": ["绿色小水瓶", "绿水瓶", "绿色瓶子", "小水瓶", "水瓶", "矿泉水", "瓶子", "bottle", "green bottle"], "x": 295, "y": -25, "z": 70, "height": 65, "color": "#059669", "radius": 22, "held": False},
+    {"id": "cup", "name": "蓝色杯子", "aliases": ["蓝色杯子", "蓝杯子", "蓝色瓶子", "蓝杯", "杯子", "水杯", "纸杯", "cup", "blue cup"], "x": 245, "y": 95, "z": 55, "origin_x": 245, "origin_y": 95, "origin_z": 55, "height": 50, "color": "#2563EB", "radius": 24, "held": False, "stacked_on": None},
+    {"id": "cube", "name": "黄色方块", "aliases": ["黄色方块", "黄方块", "方块", "积木", "cube", "block", "yellow cube"], "x": 195, "y": 175, "z": 45, "origin_x": 195, "origin_y": 175, "origin_z": 45, "height": 40, "color": "#D97706", "radius": 20, "held": False, "stacked_on": None},
+    {"id": "bottle", "name": "绿色小水瓶", "aliases": ["绿色小水瓶", "绿水瓶", "绿色瓶子", "小水瓶", "水瓶", "矿泉水", "瓶子", "bottle", "green bottle"], "x": 295, "y": -25, "z": 70, "origin_x": 295, "origin_y": -25, "origin_z": 70, "height": 65, "color": "#059669", "radius": 22, "held": False, "stacked_on": None},
 ]
 
 FORBIDDEN_ZONE = {"x_min": 180, "x_max": 300, "y_min": -220, "y_max": -100, "z_max": 180, "label": "红色易碎禁区"}
@@ -65,7 +65,7 @@ class RoArmSimState:
         e = round(max(-1.5, min(1.5, (r - 220.0) / 180.0)), 3)
         return {"b": b, "s": s, "e": e, "t": round(self.t, 2)}
 
-    def _update_grip(self, new_t: float) -> None:
+    def _update_grip(self, new_t: float, is_estop: bool = False) -> None:
         was_closed = self.t >= 2.55
         is_closed = new_t >= 2.55
         self.t = max(1.0, min(3.20, float(new_t)))
@@ -84,11 +84,12 @@ class RoArmSimState:
                 best["held"] = True
                 best["stacked_on"] = None
         elif was_closed and not is_closed and held_obj is not None:
-            # Release object: if released directly over another object (XY <= 38mm), stack cleanly on top of it!
+            # Release object: check support height below and detect real MIDAIR_DROP_CRASH!
+            release_z = round(self.z)
             held_obj["held"] = False
             held_obj["x"] = round(self.x)
             held_obj["y"] = round(self.y)
-            base_z = 55 if held_obj["id"] == "cup" else (70 if held_obj["id"] == "bottle" else 45)
+            base_z = int(held_obj.get("origin_z", 55))
             support = None
             for other in self.objects:
                 if other["id"] == held_obj["id"]:
@@ -97,11 +98,20 @@ class RoArmSimState:
                     if support is None or other["z"] > support["z"]:
                         support = other
             if support is not None:
-                held_obj["z"] = round(support["z"] + int(held_obj.get("height", 45)))
+                expected_z = round(support["z"] + int(held_obj.get("height", 45)))
+                held_obj["z"] = expected_z
                 held_obj["stacked_on"] = support["id"]
             else:
+                expected_z = base_z
                 held_obj["z"] = base_z
                 held_obj["stacked_on"] = None
+            drop_gap = release_z - expected_z
+            if (not is_estop) and drop_gap > 45:
+                self.crash_events.append({
+                    "time": time.strftime("%H:%M:%S"),
+                    "reason": f"MIDAIR_DROP_CRASH ({held_obj['name']} 在半空 Z={release_z}mm 松爪摔落，距支撑面预期高度 {expected_z}mm 落差 {drop_gap}mm > 45mm)",
+                    "cmd": {"T": 106, "release_z": release_z, "expected_z": expected_z, "object": held_obj["id"]},
+                })
 
     def _sync_held(self) -> None:
         for o in self.objects:
@@ -142,7 +152,7 @@ class RoArmSimState:
                 self.torque_lock = (val == 1)
                 self.estop_active = (val == 0)
                 if self.estop_active:
-                    self._update_grip(1.50)
+                    self._update_grip(1.50, is_estop=True)
                 self.cmd_log.append({"time": now_str, "T": 210, "cmd": val, "note": "硬件扭矩锁卸力急停" if val == 0 else "恢复扭矩锁"})
                 if len(self.cmd_log) > 60:
                     del self.cmd_log[0]

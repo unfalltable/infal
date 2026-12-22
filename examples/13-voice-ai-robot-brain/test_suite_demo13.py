@@ -17,7 +17,17 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE_DIR))
 
-from brain_server import VAULT_DIR, VoiceRobotBrain, auto_detect_infal, run_infal, save_vault_index
+from brain_server import (
+    CONSTITUTION_FILE,
+    PROFILE_FILE,
+    VAULT_DIR,
+    VoiceRobotBrain,
+    audit_constitution_static,
+    auto_detect_infal,
+    load_vault_index,
+    run_infal,
+    save_vault_index,
+)
 from roarm_sim import RoArmSimState, make_sim_server
 
 
@@ -58,7 +68,7 @@ def main() -> int:
             results.append({"id": tid, "title": title, "ok": False, "ms": ms, "detail": str(exc)})
             print(f"  [FAIL] {tid} {title} ({ms} ms) — {exc}")
 
-    print(f"=== Demo 13 Comprehensive 15-Case Verification (infal={infal_bin}) ===")
+    print(f"=== Demo 13 Comprehensive 18-Case Verification (infal={infal_bin}) ===")
     try:
         clear_vault()
 
@@ -242,6 +252,88 @@ def main() -> int:
             assert cup["x"] == bottle["x"] and cup["y"] == bottle["y"] + 55 and len(snap["crash_events"]) == 0, f"bad next-to: {cup} vs {bottle}"
             return f"蓝色杯子精准放至小水瓶旁 ({cup['x']},{cup['y']},Z={cup['z']}mm)"
         check("T15", "相对空间方位复用：把蓝色杯子放到小水瓶旁边", t15)
+
+        # T16: L1/L2 mid-air drop prevention vs raw simulator DROP_CRASH contrast
+        def t16():
+            bad_midair_skill = """程序：半空暂存松爪漏洞测试
+底线：禁止整数溢出
+底线：允许域名 "127.0.0.1"
+底线：最大步数 800000
+引入 "../roarm_constitution.infal" 作为 机械臂
+定义方法 坏交换，接收（设备地址 为 文本），返回 字典<文本, 任意>
+  故障兜底
+    设 _停 为 机械臂.机械臂急停卸力(设备地址)
+  设 _1 为 机械臂.安全控制夹爪(设备地址, 95)
+  设 _2 为 机械臂.安全移动到坐标(设备地址, 120, 120, 300, 95, 25)
+  设 _3 为 机械臂.安全控制夹爪(设备地址, 0)
+  返回 {"ok": 真}
+"""
+            errs = audit_constitution_static(bad_midair_skill, robot_addr)
+            assert any("CONSTITUTION_MIDAIR_DROP_UNCHECKED" in e for e in errs), f"Gate 1 missed mid-air raw release: {errs}"
+
+            # Contrast: unguarded direct HTTP T:104 + T:106 opening at Z=300 while holding bottle triggers MIDAIR_DROP_CRASH
+            sim_state.reset()
+            urllib.request.urlopen(f"http://{robot_addr}/js?json=%7B%22T%22:104,%22x%22:295,%22y%22:-25,%22z%22:70,%22t%22:3.14,%22spd%22:0.25%7D", timeout=5).read()
+            urllib.request.urlopen(f"http://{robot_addr}/js?json=%7B%22T%22:104,%22x%22:120,%22y%22:120,%22z%22:300,%22t%22:3.14,%22spd%22:0.25%7D", timeout=5).read()
+            urllib.request.urlopen(f"http://{robot_addr}/js?json=%7B%22T%22:106,%22cmd%22:1.50,%22spd%22:0,%22acc%22:10%7D", timeout=5).read()
+            snap = sim_state.snapshot()
+            assert any("MIDAIR_DROP_CRASH" in c["reason"] for c in snap["crash_events"]), f"expected MIDAIR_DROP_CRASH: {snap['crash_events']}"
+            return "Gate 1 拦截绕过防摔松爪 + 仿真器实证 Z=300 半空松爪触发 MIDAIR_DROP_CRASH"
+        check("T16", "L1/L2 防半空摔物门禁拦截 + 仿真器高空摔落物理检测", t16)
+
+        # T17: Separation-of-Powers + AI Constitution Co-Author & Human Sign-Off closed loop
+        def t17():
+            orig_const = CONSTITUTION_FILE.read_text(encoding="utf-8")
+            orig_prof = PROFILE_FILE.read_text(encoding="utf-8")
+            try:
+                p_res = brain.propose_constitution_upgrade("靠近桌面低空动作必须降速", mode="custom")
+                assert p_res["ok"] and p_res["proposal"]["verification"]["ok"], f"proposal failed verification: {p_res}"
+                pid = p_res["proposal"]["proposal_id"]
+
+                # Separation of powers: AI/API without human_confirmed=True MUST be blocked!
+                denied = brain.approve_constitution_upgrade(pid, human_confirmed=False)
+                assert not denied["ok"] and "SEPARATION_OF_POWERS_BLOCKED" in denied["error"], f"expected SoP block: {denied}"
+
+                # Human sign-off succeeds, writes & Ed25519 signs constitution
+                approved = brain.approve_constitution_upgrade(pid, human_confirmed=True)
+                assert approved["ok"] and approved["verification"]["ok"], f"approve failed: {approved}"
+                return f"AI 起草+预验真通过，未签字硬拦截，人类签字后 Ed25519+TCB 生效 (rule={approved['signed_rule']['id']})"
+            finally:
+                CONSTITUTION_FILE.write_text(orig_const, encoding="utf-8")
+                PROFILE_FILE.write_text(orig_prof, encoding="utf-8")
+                (VAULT_DIR / "roarm_constitution.ibc.json").unlink(missing_ok=True)
+        check("T17", "权责分离 + AI 宪法共创提案预验真 + 人类签字 Ed25519 生效闭环", t17)
+
+        # T18: L1 policy toggle & Skill Vault invalidation cascade
+        def t18():
+            orig_prof = PROFILE_FILE.read_text(encoding="utf-8")
+            try:
+                # Plant a legacy skill using raw gripper open after grasp
+                legacy_file = VAULT_DIR / "skill_legacy_drop.infal"
+                legacy_file.write_text(
+                    '程序：旧版搬运\n底线：禁止整数溢出\n底线：允许域名 "127.0.0.1"\n引入 "../roarm_constitution.infal" 作为 机械臂\n'
+                    '定义方法 搬，接收（a 为 文本），返回 整数\n  故障兜底\n    设 _s 为 机械臂.机械臂急停卸力(a)\n'
+                    '  设 _1 为 机械臂.安全控制夹爪(a, 95)\n  设 _2 为 机械臂.安全控制夹爪(a, 0)\n  返回 0\n',
+                    encoding="utf-8",
+                )
+                v = load_vault_index()
+                v["skills"]["skill_legacy_drop"] = {
+                    "skill_id": "skill_legacy_drop", "title": "旧版搬运", "learned_from": "test",
+                    "source_sha256": "0" * 64, "ibc_sha256": "0" * 64, "reuse_count": 1, "invalidated": False,
+                }
+                save_vault_index(v)
+
+                res_off = brain.toggle_l1_policy("forbid_midair_drop", False)
+                assert res_off["ok"] and not any(x["skill_id"] == "skill_legacy_drop" for x in res_off["impacted_skills"])
+                res_on = brain.toggle_l1_policy("forbid_midair_drop", True)
+                assert res_on["ok"] and any(x["skill_id"] == "skill_legacy_drop" for x in res_on["impacted_skills"])
+                v_after = load_vault_index()
+                assert v_after["skills"]["skill_legacy_drop"].get("invalidated") is True
+                return "L1 防摔禁令开启后自动扫描技能库并标废违规旧技能 skill_legacy_drop"
+            finally:
+                PROFILE_FILE.write_text(orig_prof, encoding="utf-8")
+                (VAULT_DIR / "skill_legacy_drop.infal").unlink(missing_ok=True)
+        check("T18", "L1 行为禁令开关联动技能库自动扫描与淘汰违规旧技能", t18)
 
     finally:
         clear_vault()
