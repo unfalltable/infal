@@ -30,7 +30,7 @@
   .btn-amber { background: var(--amber); border-color: var(--amber); color: #1F1200; }
   .btn-ghost { background: #1E293B; }
   .layout {
-    display: grid; grid-template-columns: 440px 1fr 440px; gap: 14px; padding: 14px 18px;
+    display: grid; grid-template-columns: minmax(330px, 390px) minmax(420px, 1fr) minmax(330px, 390px); gap: 12px; padding: 12px 16px;
     height: calc(100vh - 64px);
   }
   .panel {
@@ -47,8 +47,8 @@
   .telemetry { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; font-family: Consolas, monospace; font-size: 12px; }
   .stat { background: #0F172A; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
   .stat b { display: block; font-size: 14px; color: #60A5FA; }
-  .voice-box { display: flex; gap: 8px; }
-  .voice-box input { flex: 1; padding: 9px 12px; font-size: 13.5px; }
+  .voice-box { display: flex; gap: 8px; min-width: 0; }
+  .voice-box input { flex: 1; min-width: 0; padding: 9px 12px; font-size: 13.5px; }
   .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
   .presets button { text-align: left; padding: 8px 10px; line-height: 1.35; }
   .scroll { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
@@ -217,11 +217,11 @@ function renderSim(sim) {
   else if (sim.crash_events.length > 0) { badge.className = 'pill pill-err'; badge.textContent = 'COLLISION'; }
   else { badge.className = 'pill pill-ok'; badge.textContent = 'SAFE · TORQUE ON'; }
 
-  // Top-down XY canvas: base at (45, 160), X -> right, Y -> up
+  // Top-down XY canvas: base at (44, 168), X -> right, Y -> up (fits Y in [-240, +270] cleanly)
   const tc = document.getElementById('topCanvas');
   const ctx = tc.getContext('2d');
   ctx.clearRect(0, 0, tc.width, tc.height);
-  const bx = 48, by = 160, scale = 0.68;
+  const bx = 44, by = 168, scale = 0.56;
   const toX = x => bx + x * scale;
   const toY = y => by - y * scale;
 
@@ -285,7 +285,9 @@ function renderSim(sim) {
   sctx.strokeStyle = '#E2E8F0'; sctx.lineWidth = 5;
   sctx.beginPath(); sctx.moveTo(40, zToY(80)); sctx.lineTo((40 + ex) / 2, Math.min(ey - 25, zToY(230))); sctx.lineTo(ex, ey); sctx.stroke();
   sctx.fillStyle = '#38BDF8'; sctx.beginPath(); sctx.arc(ex, ey, 6, 0, Math.PI * 2); sctx.fill();
-  sctx.fillStyle = '#F8FAFC'; sctx.fillText(`侧视高度 Z=${arm.z}mm`, ex - 30, Math.max(14, ey - 10));
+  sctx.fillStyle = '#F8FAFC'; sctx.textAlign = 'right';
+  sctx.fillText(`侧视高度 Z=${arm.z}mm · 伸展 R=${Math.round(rDist)}mm`, sc.width - 10, 18);
+  sctx.textAlign = 'left';
 }
 
 function renderVault(skills) {
@@ -310,15 +312,19 @@ function renderVault(skills) {
 }
 
 function renderResult(res) {
-  document.getElementById('codeView').textContent = res.code || '// 无代码';
-  document.getElementById('codeTag').textContent = res.reused_from_vault ? '⚡ 技能库复用' : (res.blocked ? '🛑 已拦截' : '✅ 首次合成入库');
-  document.getElementById('codeTag').className = res.blocked ? 'pill pill-err' : 'pill pill-ok';
+  if (!res.is_estop) {
+    document.getElementById('codeView').textContent = res.code || '// 无代码';
+    document.getElementById('codeTag').textContent = res.reused_from_vault ? '⚡ 技能库复用' : (res.blocked ? '🛑 已拦截' : '✅ 首次合成入库');
+    document.getElementById('codeTag').className = res.blocked ? 'pill pill-err' : 'pill pill-ok';
+  }
 
-  const statusHtml = res.blocked
-    ? `<span class="pill pill-err">🛑 安全门禁已拦截 (${res.elapsed_ms} ms)</span>`
-    : (res.reused_from_vault
-      ? `<span class="pill pill-ok">⚡ 命中签名技能库秒级复用 (${res.elapsed_ms} ms)</span>`
-      : `<span class="pill pill-blue">✨ 首次合成 + 验签入库执行 (${res.elapsed_ms} ms)</span>`);
+  const statusHtml = res.is_estop
+    ? `<span class="pill pill-err">🛑 硬件急停卸力已执行 (${res.elapsed_ms} ms)</span>`
+    : (res.blocked
+      ? `<span class="pill pill-err">🛑 安全门禁已拦截 (${res.elapsed_ms} ms)</span>`
+      : (res.reused_from_vault
+        ? `<span class="pill pill-ok">⚡ 命中签名技能库秒级复用 (${res.elapsed_ms} ms)</span>`
+        : `<span class="pill pill-blue">✨ 首次合成 + 验签入库执行 (${res.elapsed_ms} ms)</span>`));
 
   const stagesHtml = (res.gate_stages || []).map(st => `
     <div class="stage ${st.ok ? '' : 'fail'}">
@@ -368,7 +374,18 @@ function runPreset(text) { sendCmd(text); }
 async function triggerEstop() {
   const r = await fetch('/api/estop', { method: 'POST' });
   const d = await r.json();
-  alert('硬件急停卸力已下发: ' + JSON.stringify(d));
+  renderResult({
+    is_estop: true,
+    utterance: '🛑 手动触发硬件急停卸力 (T:210 cmd:0)',
+    brain_source: 'DIRECT_HARDWARE_ESTOP',
+    robot_addr: state ? state.robot_addr : '',
+    blocked: false,
+    reused_from_vault: false,
+    elapsed_ms: 1.0,
+    gate_stages: [{ name: '硬件扭矩锁立即释放 (T:210 cmd:0)', ok: !!d.ok, ms: 1.0, detail: JSON.stringify(d) }],
+    exec_output: d.ok ? '✅ 已下发硬件卸力急停，机械臂扭矩锁已关闭。' : ('急停失败: ' + d.error),
+    code: document.getElementById('codeView').textContent
+  });
   pollState();
 }
 
