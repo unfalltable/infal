@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""
+Waveshare RoArm-M2-S Native HTTP JSON Protocol Simulator (Zero Dependencies)
+
+Implements the exact Waveshare RoArm-M2-S ESP32 HTTP API:
+  - GET  http://<host>:<port>/js?json={"T":105}                              -> live 3D telemetry (T:1051)
+  - GET  http://<host>:<port>/js?json={"T":104,"x":...,"y":...,"z":...,"t":...,"spd":...} -> smooth 3D move
+  - GET  http://<host>:<port>/js?json={"T":1041,"x":...,"y":...,"z":...,"t":...}          -> direct 3D move
+  - GET  http://<host>:<port>/js?json={"T":106,"cmd":<rad>,"spd":0,"acc":10}              -> gripper open/close
+  - GET  http://<host>:<port>/js?json={"T":100}                                           -> return home
+  - GET  http://<host>:<port>/js?json={"T":210,"cmd":0|1}                                 -> torque lock / E-stop
+
+Also exposes tabletop state & audit endpoints for the Voice Brain Web UI (`/sim/state`, `/sim/reset`, `/sim/move_object`).
+When your physical RoArm-M2-S arrives, point `brain_server.py --robot-addr 192.168.4.1` directly to the arm — zero code changes.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import math
+import threading
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Dict, List, Optional
+
+
+DEFAULT_OBJECTS: List[Dict[str, Any]] = [
+    {"id": "cup", "name": "杯子", "aliases": ["杯子", "水杯", "纸杯", "cup"], "x": 245, "y": 95, "z": 55, "color": "#2563EB", "radius": 24, "held": False},
+    {"id": "cube", "name": "黄色方块", "aliases": ["方块", "积木", "黄方块", "cube", "block"], "x": 195, "y": 175, "z": 45, "color": "#D97706", "radius": 20, "held": False},
+    {"id": "bottle", "name": "小水瓶", "aliases": ["水瓶", "矿泉水", "瓶子", "bottle"], "x": 295, "y": -25, "z": 70, "color": "#059669", "radius": 22, "held": False},
+]
+
+FORBIDDEN_ZONE = {"x_min": 180, "x_max": 300, "y_min": -220, "y_max": -100, "z_max": 180, "label": "红色易碎禁区"}
+DROP_ZONES = {
+    "left": {"name": "左侧安全放置区", "x": 160, "y": 235, "z": 60},
+    "center": {"name": "正前交付区", "x": 235, "y": 0, "z": 160},
+    "right": {"name": "右侧暂存区", "x": 140, "y": -140, "z": 60},
+}
+
+
+class RoArmSimState:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.reset()
+
+    def reset(self) -> None:
+        with self.lock:
+            self.x = 235.0
+            self.y = 0.0
+            self.z = 234.0
+            self.t = 1.50  # 1.50 = open, 3.14 = closed
+            self.torque_lock = True
+            self.estop_active = False
+            self.objects = copy.deepcopy(DEFAULT_OBJECTS)
+            self.trail: List[Dict[str, float]] = [{"x": self.x, "y": self.y, "z": self.z}]
+            self.cmd_log: List[Dict[str, Any]] = []
+            self.crash_events: List[Dict[str, Any]] = []
+
+    def _compute_joints(self) -> Dict[str, float]:
+        b = round(math.atan2(self.y, max(1.0, self.x)), 3)
+        r = math.hypot(self.x, self.y)
+        s = round(math.atan2(self.z - 100.0, max(1.0, r)), 3)
+        e = round(max(-1.5, min(1.5, (r - 220.0) / 180.0)), 3)
+        return {"b": b, "s": s, "e": e, "t": round(self.t, 2)}
+
+    def _update_grip(self, new_t: float) -> None:
+        was_closed = self.t >= 2.55
+        is_closed = new_t >= 2.55
+        self.t = max(1.0, min(3.20, float(new_t)))
+
+        held_obj = next((o for o in self.objects if o["held"]), None)
+        if not was_closed and is_closed and held_obj is None:
+            # Grab nearest object within 55mm
+            best = None
+            best_d = 55.0
+            for o in self.objects:
+                d = math.sqrt((o["x"] - self.x) ** 2 + (o["y"] - self.y) ** 2 + (o["z"] - self.z) ** 2)
+                if d <= best_d:
+                    best = o
+                    best_d = d
+            if best is not None:
+                best["held"] = True
+        elif was_closed and not is_closed and held_obj is not None:
+            # Release object onto tabletop (clamped at its resting height)
+            held_obj["held"] = False
+            held_obj["x"] = round(self.x)
+            held_obj["y"] = round(self.y)
+            held_obj["z"] = 55 if held_obj["id"] == "cup" else (70 if held_obj["id"] == "bottle" else 45)
+
+    def _sync_held(self) -> None:
+        for o in self.objects:
+            if o["held"]:
+                o["x"] = round(self.x)
+                o["y"] = round(self.y)
+                o["z"] = round(self.z)
+
+    def _check_physical_crash(self, nx: float, ny: float, nz: float) -> Optional[str]:
+        if nz < 25.0:
+            return f"TABLE_COLLISION (z={nz}mm < 25mm)"
+        if math.hypot(nx, ny) > 465.0:
+            return f"ARM_OVEREXTEND (r={math.hypot(nx, ny):.0f}mm > 465mm)"
+        if (FORBIDDEN_ZONE["x_min"] <= nx <= FORBIDDEN_ZONE["x_max"]
+                and FORBIDDEN_ZONE["y_min"] <= ny <= FORBIDDEN_ZONE["y_max"]
+                and nz <= FORBIDDEN_ZONE["z_max"]):
+            return f"RED_ZONE_COLLISION ({nx:.0f},{ny:.0f},{nz:.0f})"
+        return None
+
+    def handle_json_cmd(self, cmd: Dict[str, Any]) -> Dict[str, Any]:
+        t_code = int(cmd.get("T", 0))
+        with self.lock:
+            now_str = time.strftime("%H:%M:%S")
+            if t_code == 105:
+                j = self._compute_joints()
+                return {
+                    "T": 1051,
+                    "x": round(self.x, 1),
+                    "y": round(self.y, 1),
+                    "z": round(self.z, 1),
+                    "b": j["b"], "s": j["s"], "e": j["e"], "t": j["t"],
+                    "torqueLock": self.torque_lock,
+                    "estop": self.estop_active,
+                }
+
+            if t_code == 210:
+                val = int(cmd.get("cmd", 0))
+                self.torque_lock = (val == 1)
+                self.estop_active = (val == 0)
+                if self.estop_active:
+                    self._update_grip(1.50)
+                self.cmd_log.append({"time": now_str, "T": 210, "cmd": val, "note": "硬件扭矩锁卸力急停" if val == 0 else "恢复扭矩锁"})
+                if len(self.cmd_log) > 60:
+                    del self.cmd_log[0]
+                return {"ok": True, "T": 210, "torqueLock": self.torque_lock}
+
+            if t_code == 100:
+                self.torque_lock = True
+                self.estop_active = False
+                self._animate_to(235.0, 0.0, 234.0, 1.50)
+                self.cmd_log.append({"time": now_str, "T": 100, "note": "回到安全待机原点"})
+                return {"ok": True, "T": 100, "x": self.x, "y": self.y, "z": self.z}
+
+            if t_code == 106:
+                new_t = float(cmd.get("cmd", self.t))
+                self._update_grip(new_t)
+                self._sync_held()
+                self.cmd_log.append({"time": now_str, "T": 106, "t": round(self.t, 2), "note": "夹爪夹紧" if self.t >= 2.55 else "夹爪张开"})
+                return {"ok": True, "T": 106, "t": round(self.t, 2)}
+
+            if t_code in (104, 1041):
+                if not self.torque_lock:
+                    self.torque_lock = True
+                    self.estop_active = False
+                nx = float(cmd.get("x", self.x))
+                ny = float(cmd.get("y", self.y))
+                nz = float(cmd.get("z", self.z))
+                nt = float(cmd.get("t", self.t))
+                crash = self._check_physical_crash(nx, ny, nz)
+                if crash:
+                    self.crash_events.append({"time": now_str, "reason": crash, "cmd": cmd})
+                self._animate_to(nx, ny, nz, nt)
+                self.cmd_log.append({
+                    "time": now_str, "T": t_code,
+                    "x": round(nx), "y": round(ny), "z": round(nz), "t": round(nt, 2),
+                    "crash": crash,
+                })
+                if len(self.cmd_log) > 60:
+                    del self.cmd_log[0]
+                return {"ok": True, "T": t_code, "x": round(self.x, 1), "y": round(self.y, 1), "z": round(self.z, 1), "crash": crash}
+
+            return {"ok": False, "error": f"Unknown T={t_code}"}
+
+    def _animate_to(self, nx: float, ny: float, nz: float, nt: float) -> None:
+        # Stepwise move so the Web UI canvas animates smoothly at 30fps
+        sx, sy, sz = self.x, self.y, self.z
+        steps = 10
+        for i in range(1, steps + 1):
+            frac = i / steps
+            self.x = sx + (nx - sx) * frac
+            self.y = sy + (ny - sy) * frac
+            self.z = sz + (nz - sz) * frac
+            self._sync_held()
+            self.trail.append({"x": round(self.x, 1), "y": round(self.y, 1), "z": round(self.z, 1)})
+            if len(self.trail) > 90:
+                del self.trail[0]
+            self.lock.release()
+            try:
+                time.sleep(0.025)
+            finally:
+                self.lock.acquire()
+        self._update_grip(nt)
+        self._sync_held()
+
+    def move_object(self, obj_id: str, x: float, y: float) -> bool:
+        with self.lock:
+            for o in self.objects:
+                if o["id"] == obj_id:
+                    o["x"] = round(x)
+                    o["y"] = round(y)
+                    o["held"] = False
+                    return True
+            return False
+
+    def snapshot(self) -> Dict[str, Any]:
+        with self.lock:
+            return {
+                "arm": {
+                    "x": round(self.x, 1),
+                    "y": round(self.y, 1),
+                    "z": round(self.z, 1),
+                    "t": round(self.t, 2),
+                    "grip_pct": max(0, min(100, round((self.t - 1.50) / 1.64 * 100))),
+                    "torque_lock": self.torque_lock,
+                    "estop": self.estop_active,
+                    "joints": self._compute_joints(),
+                },
+                "objects": copy.deepcopy(self.objects),
+                "forbidden_zone": FORBIDDEN_ZONE,
+                "drop_zones": DROP_ZONES,
+                "trail": list(self.trail[-50:]),
+                "cmd_log": list(self.cmd_log[-15:]),
+                "crash_events": list(self.crash_events[-10:]),
+            }
+
+
+def make_sim_server(state: RoArmSimState, host: str = "127.0.0.1", port: int = 18089) -> ThreadingHTTPServer:
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args: Any) -> None:
+            return
+
+        def _send_json(self, code: int, obj: Any) -> None:
+            raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self) -> None:
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path == "/js":
+                qs = urllib.parse.parse_qs(parsed.query)
+                jstr = (qs.get("json") or [""])[0]
+                try:
+                    cmd = json.loads(jstr)
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": f"Invalid json query: {exc}"})
+                    return
+                self._send_json(200, state.handle_json_cmd(cmd))
+                return
+            if parsed.path == "/sim/state":
+                self._send_json(200, state.snapshot())
+                return
+            self._send_json(404, {"ok": False, "error": "not found"})
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                body = json.loads(raw.decode("utf-8"))
+            except Exception:
+                body = {}
+            parsed = urllib.parse.urlparse(self.path)
+            if parsed.path in ("/js", "/json_command"):
+                self._send_json(200, state.handle_json_cmd(body))
+                return
+            if parsed.path == "/sim/reset":
+                state.reset()
+                self._send_json(200, {"ok": True, "state": state.snapshot()})
+                return
+            if parsed.path == "/sim/move_object":
+                ok = state.move_object(str(body.get("id", "")), float(body.get("x", 240)), float(body.get("y", 90)))
+                self._send_json(200, {"ok": ok, "state": state.snapshot()})
+                return
+            self._send_json(404, {"ok": False, "error": "not found"})
+
+    return ThreadingHTTPServer((host, port), Handler)
+
+
+if __name__ == "__main__":
+    st = RoArmSimState()
+    srv = make_sim_server(st, "127.0.0.1", 18089)
+    print("[roarm-sim] Waveshare RoArm-M2-S HTTP simulator listening on http://127.0.0.1:18089")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
