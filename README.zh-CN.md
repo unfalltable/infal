@@ -156,7 +156,11 @@ infal new my-app                # 一键创建可验证 .infal 工程
 python scripts/run-demos.py --infal /path/to/infal
 ```
 
-脚本会在你本机现场跑通 12 组对照实验（跨模块自然语言需求+DB/HTTP 校验、反弱测试变异门禁、5 层深目录跨文件补丁回滚、零参数 `infal.mcp.json` 与编译期 `TAINT_LEAK` 污点防火墙、项目级需求宪法冻结与 6 类漂移拦截、`infal caps wrap-py` 一键包装现有 Python 库防 SQL 注入、V2.1 实时 MCP 协同消歧双态门禁、`v0.58.0` 生产签名保险箱 + `infal shadow` 影子流量拦截回归 + 原子秒级回滚、`09-python-strict-subset` Python 3 严格子集全链路、**`10-full-sentence-cnl` 全句式无 `#` 自然语言与 10 大统一官方套件验真**、**`11-opc-order-and-control-hub` 一号标杆 OPC 中枢** 以及 **`12-robotics-closed-loop-sim` 二号标杆 50 Hz 机器人闭环物理仿真**；并可直接运行 `infal studio examples/08-production-vault-and-studio/pricing_v1.infal --port 4330 --traffic examples/08-production-vault-and-studio/traffic.json` 体验零代码交付验收台）。
+脚本会在你本机现场跑通 12 组对照实验（跨模块自然语言需求+DB/HTTP 校验、反弱测试变异门禁、5 层深目录跨文件补丁回滚、零参数 `infal.mcp.json` 与编译期 `TAINT_LEAK` 污点防火墙、项目级需求宪法冻结与 6 类漂移拦截、`infal caps wrap-py` 一键包装现有 Python 库防 SQL 注入、V2.1 实时 MCP 协同消歧双态门禁、`v0.58.0` 生产签名保险箱 + `infal shadow` 影子流量拦截回归 + 原子秒级回滚、`09-python-strict-subset` Python 3 严格子集全链路、**`10-full-sentence-cnl` 全句式无 `#` 自然语言与 10 大统一官方套件验真**、**`11-opc-order-and-control-hub` 一号标杆 OPC 中枢** 以及 **`12-robotics-closed-loop-sim` 二号标杆 50 Hz 机器人闭环物理仿真 + `hil_bridge.py` Linux SocketCAN `vcan0` 实测**）；另新增交互式示范 **[`13-voice-ai-robot-brain`](examples/13-voice-ai-robot-brain/README.md)**（小爱式语音 AI 大脑 + 云端大模型现场生成 `.infal` + Ed25519 签名技能库跨物体 0ms 复用 + 红队伪造/磁盘篡改/运行期故障兜底急停拦截 + `RoArm-M2-S` 原生 HTTP 直控，附 12 项全自动红队回归测试 `test_suite_demo13.py` **`12/12` 全通**）。
+
+<p align="center">
+  <img src="docs/assets/demo13-voice-ai-robot-zh.gif" alt="Infal Demo 13 语音 AI 大脑、签名技能库复用与故障兜底急停 5 步实机演示动图" width="100%">
+</p>
 
 ---
 

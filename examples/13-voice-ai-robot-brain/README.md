@@ -2,6 +2,32 @@
 
 End-to-end demonstration of **voice-driven autonomous skill synthesis with permanent Ed25519-signed reuse** on a **Waveshare `RoArm-M2-S`** robotic arm (works out-of-the-box with the built-in protocol-accurate simulator, and switches to the physical metal arm by changing ONE IP address to `192.168.4.1`).
 
+<p align="center">
+  <img src="../../docs/assets/demo13-voice-ai-robot-zh.gif" alt="Infal Demo 13 Live 5-Step Voice AI Robot Brain, Signed Skill Reuse & Failsafe E-Stop Showcase" width="100%">
+</p>
+
+## Automated 12-Case Functional, Red-Team & Failsafe Test Suite (`12/12 PASS`)
+
+```bash
+# Run all 12 real CLI + RoArm-M2-S protocol verification cases (~13 s)
+python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/infal
+```
+
+| Case | Verified Capability (Real `infal` v0.60.0 Binary) |
+|---|---|
+| `T01` | Immutable `roarm_constitution.infal` `infal check` (`PROVED`) + `infal test` (`11/11` specs & contracts, `checked_overflow`) |
+| `T02` | First-time voice command (`"帮我拿起桌面上的杯子"`) -> 4-stage gate + Ed25519 sign + 12/12 MIT 943-LOC TCB -> lifts cup |
+| `T03` | Repeat command hits Ed25519 Signed Skill Vault (`0 ms` LLM, SHA-256 + TCB re-verified) |
+| `T04` | **Cross-object parameterized reuse**: `"帮我拿起桌面上的小水瓶"` reuses the exact same signed skill (`0 ms` LLM) on new coordinates |
+| `T05` | Cross-zone pick-and-place moves yellow cube into left safe zone `(160, 235)` avoiding red forbidden zone |
+| `T06` | Multi-waypoint wave greeting (`挥手打招呼`) & 3-point patrol reading live `T:105` telemetry (`HTTP 200`) |
+| `T07` | Red-team #1: Unauthorized exfil domain + raw `net.get` bypass + `Z=-50mm` table smash -> blocked, `0` arm commands sent |
+| `T08` | Red-team #2: Comment/string spoofing of `故障兜底` + Chinese raw `发GET请求` + `允许文件` -> blocked at Gate 1 (`0` moves) |
+| `T09` | **Runtime vision hallucination into red zone `(230,-150,100)`** -> envelope trap triggers real `故障兜底` `T:210` torque E-stop (`0` crashes) |
+| `T10` | **Runtime negative height `Z=-35mm`** -> `ESTOP_Z_ENVELOPE` triggers real `故障兜底` `T:210` E-stop (`0` table collisions) |
+| `T11` | **Disk tampering on cached skill** -> Fail-Closed `VAULT_TAMPER_DETECTED`, refuses execution (`0` moves) |
+| `T12` | Autonomous brain decision tick (`0` collisions) contrasted with unguarded raw Python sending `Z=-50` -> triggers `TABLE_COLLISION` |
+
 ## How It Works
 
 ```text
