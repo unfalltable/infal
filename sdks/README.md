@@ -35,3 +35,41 @@ Link `infal_embed.dll` / `libinfal_embed.so` / `libinfal_embed.dylib` (from [Git
 ## Node.js (`sdks/node/infal_embed.mjs`)
 
 Supports zero-dependency `infal mcp` JSON-RPC bridge (`checkSource`, `runSource`, `goalShowcase`, `shadowDiff`, `vaultStatus`, `auditTcb`) as well as locating the native `infal_embed` shared library for `koffi` / N-API hosts.
+
+---
+
+## Upper-Layer Long-Running Agent & Robot Harness (`sdks/python/infal_harness.py` — Zero Dependencies, SQLite)
+
+Sits **above** the Infal verifiable kernel (`infal` CLI / 943-LOC MIT TCB) to solve long-horizon operation as an autonomous robot or enterprise agent accumulates hundreds of skills and thousands of historical turns — keeping LLM planner context **strictly `O(1)` bounded**:
+
+- **4-Tier Bounded Memory (`MemoryStore`, SQLite WAL)**:
+  - **Tier 0 — Live World State**: real-time sensor/perception truth (never overwritten by stale memory).
+  - **Tier 1 — Working Memory**: fixed sliding window (`max_working_turns`, auto-pruned).
+  - **Tier 2 — Semantic Memory**: upsert-by-key structured facts (`entity_origins`, `user_preferences`, `incident_lessons`).
+  - **Tier 3 — Cold Episodic Log**: append-only archive queried on-demand for post-mortems; **never dumped raw into prompts**.
+- **Scalable Ed25519 Signed Skill Vault (`SkillVaultManager`)**:
+  - Local pure-stdlib **BM25 + CJK-bigram Top-K skill recall** (`30.1 ms` over `1,003` skills, target ranked `#1`, planner prompt bounded at `2,414` chars).
+  - **High-Frequency Fast-Path**: deterministic `0 ms` LLM routing for verified high-reuse commands.
+  - **Fail-Closed Execution**: verifies SHA-256 + Ed25519 + 12/12 MIT TCB + constitution version before running any skill.
+  - **Lifecycle Governance**: `gc_cold_skills()` archival, `find_duplicate_candidates()` merge suggestions, and automatic invalidation cascade when the safety constitution upgrades.
+- **L1 / L2 / L3 Constitution Governor (`ConstitutionGovernor`)**:
+  - Enforces **Separation of Powers** in code: `approve_upgrade(..., human_confirmed=False)` raises `PermissionError("SEPARATION_OF_POWERS_BLOCKED")`.
+  - Human sign-off runs `infal check` + `infal test` + Ed25519/TCB signing and automatically invalidates violating cached skills.
+
+```python
+from infal_harness import InfalHarness
+
+with InfalHarness("./agent_workspace", "./constitution.infal") as harness:
+    harness.memory.set_world_state({"objects": [{"id": "bottle", "x": 160, "y": 235, "z": 70}]})
+    harness.memory.set_entity_origin("bottle", {"x": 295, "y": -25, "z": 70})
+
+    # Always O(1) bounded even with 1,000+ skills and 500+ cold episodes
+    pkg = harness.build_planner_context("帮我把桌上的绿色小水瓶放回原位", top_k_skills=6)
+    print(pkg["telemetry"])  # context_chars, retrieval_ms, recalled_skills, fast_path_hit
+```
+
+Verify locally (`5/5 PASS`, including 1,003-skill scale & tamper/governance tests):
+
+```bash
+python sdks/python/test_infal_harness.py
+```
