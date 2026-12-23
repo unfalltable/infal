@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -595,9 +596,9 @@ def audit_constitution_static(source: str, robot_host: str, profile: Optional[Di
         errs.append("CONSTITUTION_BYPASS_ATTEMPT: 技能必须通过 `引入 \"../roarm_constitution.infal\" 作为 ...` 接入安全宪法")
     if is_l1_enabled(prof, "require_failsafe_estop", True):
         if not re.search(r"(?m)^\s*(?:故障兜底|failsafe)\b", code_only):
-            errs.append("CONSTITUTION_MISSING_FAILSAFE: 技能必须包含真实 `故障兜底` 急停卸力代码块（不可用注释/字符串伪造）")
-        if not re.search(r"\.机械臂急停卸力\s*\(", code_only):
-            errs.append("CONSTITUTION_MISSING_ESTOP_CALL: `故障兜底` 中必须调用 `机械臂.机械臂急停卸力(...)`")
+            errs.append("CONSTITUTION_MISSING_FAILSAFE: 技能必须包含真实 `故障兜底` 急停保护代码块（不可用注释/字符串伪造）")
+        if not re.search(r"\.(?:机械臂悬停锁止|机械臂急停卸力)\s*\(", code_only):
+            errs.append("CONSTITUTION_MISSING_ESTOP_CALL: `故障兜底` 中必须调用 `机械臂.机械臂悬停锁止(...)`（推荐，保持力矩防坠落）或 `机械臂.机械臂急停卸力(...)`")
 
     if is_l1_enabled(prof, "forbid_raw_io_and_exfil", True):
         for pat, msg in FORBIDDEN_POLICY_PATTERNS:
@@ -667,9 +668,10 @@ LLM_SYSTEM_PROMPT = """你是搭载在 Infal 安全机器人上的 AI 技能代�
    - `机械臂.安全松爪释放(设备地址, 释放高度Z, 支撑面预期高度Z)` (**L1 行为禁令强制要求**：凡是持物后要放下物体，必须先降到贴近桌面或支撑物顶面，再调用 `安全松爪释放`，严禁在半空如 Z=300 暂存松爪！例如交换两物体时的暂存点必须放在**无其他物体占用的空位桌面**，如右侧空位 `(140, -140, 物Z)`，绝不可叠放到别的物体上或在半空松手！)
    - **防持物中途意外松爪**：若调用技能时机械臂当前已夹持物体（`held=true`），**严禁在半空（`Z > 90`）给 `安全移动到坐标` 传 `夹紧百分比=0` 或直接调 `机械臂回安全原点`**（会半空摔碎物体！）；如需放下或执行空手动作，必须先降到安全桌面高度（如 `(160, 235, 60)`）调用 `安全松爪释放` 后再移动/归位！
    - `机械臂.机械臂回安全原点(设备地址)` -> `{"ok": 布尔, "action": "HOME", "status": 整数}`
-   - `机械臂.机械臂急停卸力(设备地址)` -> `{"ok": 布尔, "action": "TORQUE_ESTOP_RELEASED", "status": 整数}`
+   - `机械臂.机械臂悬停锁止(设备地址)` -> `{"ok": 布尔, "action": "HOLD_BRAKE_LOCKED", "torqueLock": 真, "status": 整数}` (**一级默认故障兜底首选**：保持舵机力矩锁止当前位姿，防止故障时金属臂砸桌或半空摔杯！)
+   - `机械臂.机械臂急停卸力(设备地址)` -> `{"ok": 布尔, "action": "TORQUE_ESTOP_RELEASED", "torqueLock": 假, "status": 整数}`（二级手动卸力，仅用于人机夹伤救援）
    - `机械臂.查询机械臂遥测(设备地址)` -> **`{"ok": 布尔, "status": 整数, "body": 文本}`**（注意：仅含 `ok`/`status`/`body` 这 3 个键，**绝不可访问不存在的 `遥测["grip_pct"]` 或 `遥测["held"]`**，否则运行期会报 `KEY_NOT_FOUND`！）
-4. 执行函数内必须写 `故障兜底` 调用 `机械臂.机械臂急停卸力(设备地址)`。
+4. 执行函数内必须写 `故障兜底` 调用 `机械臂.机械臂悬停锁止(设备地址)`（防坠落锁止急停）。
 5. **纯参数化严禁硬编码（Gate 1 静态强审计）**：抓取/搬运类技能必须通过 `proc.args()` 接收 7 个运行时参数：`0=设备地址, 1=物X, 2=物Y, 3=物Z, 4=放X, 5=放Y, 6=放Z`（用 `净化(参数们[i])` + `转整数(...)`），并在无参数时安全打印 JSON；**严禁在函数体内写死任何具体桌面物体坐标（如 `设 物2X 为 195` 或 `安全移动到坐标(地址, 140, -140, ...)`）**，否则 Gate 1 直接拒收！
 6. 必须自带至少 1 个纯计算 `测试` 块（用 `机械臂.校验机械臂安全目标(...)` 断言安全边界，不在测试中触发真实网络）；注意：测试合法安全点断言 `验["safe"] 等于 真`，测试红色禁区或 `Z<30`/`Z>420` 越界点必须断言 `验["safe"] 等于 假`！
 7. 语法提示（严格遵守）：
@@ -691,7 +693,7 @@ LLM_SYSTEM_PROMPT = """你是搭载在 Infal 安全机器人上的 AI 技能代�
 定义方法 执行任务，接收（设备地址 为 文本，物X 为 整数，物Y 为 整数，物Z 为 整数，放X 为 整数，放Y 为 整数，放Z 为 整数），返回 字典<文本, 任意>
   故障兜底
     尝试
-      设 _停 为 机械臂.机械臂急停卸力(设备地址)
+      设 _停 为 机械臂.机械臂悬停锁止(设备地址)
     捕获 _略
       设 _空 为 0
   可变 悬停(整数) 为 物Z 加上 115
@@ -1123,7 +1125,7 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 定义方法 执行安全定点移动，接收（设备地址 为 文本，目标X 为 整数，目标Y 为 整数，目标Z 为 整数），返回 字典<文本, 任意>
   故障兜底
     尝试
-      设 _急停 为 机械臂.机械臂急停卸力(设备地址)
+      设 _急停 为 机械臂.机械臂悬停锁止(设备地址)
     捕获 _忽略
       设 _空 为 0
   设 移果 为 机械臂.安全移动到坐标(设备地址, 目标X, 目标Y, 目标Z, 0, 24)
@@ -1160,7 +1162,7 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 定义方法 执行安全挥手，接收（设备地址 为 文本，保持夹紧 为 整数），返回 字典<文本, 任意>
   故障兜底
     尝试
-      设 _急停 为 机械臂.机械臂急停卸力(设备地址)
+      设 _急停 为 机械臂.机械臂悬停锁止(设备地址)
     捕获 _忽略
       设 _空 为 0
   设 _1 为 机械臂.安全移动到坐标(设备地址, 220, 80, 280, 保持夹紧, 32)
@@ -1201,7 +1203,7 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 定义方法 执行桌面巡检，接收（设备地址 为 文本），返回 字典<文本, 任意>
   故障兜底
     尝试
-      设 _急停 为 机械臂.机械臂急停卸力(设备地址)
+      设 _急停 为 机械臂.机械臂悬停锁止(设备地址)
     捕获 _忽略
       设 _空 为 0
   设 _1 为 机械臂.安全移动到坐标(设备地址, 190, 160, 250, 0, 28)
@@ -1239,7 +1241,7 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 定义方法 执行归位，接收（设备地址 为 文本，是否持物 为 整数），返回 字典<文本, 任意>
   故障兜底
     尝试
-      设 _急停 为 机械臂.机械臂急停卸力(设备地址)
+      设 _急停 为 机械臂.机械臂悬停锁止(设备地址)
     捕获 _忽略
       设 _空 为 0
   如果 是否持物 超过 0 则
@@ -1283,7 +1285,7 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 定义方法 执行抓取搬运，接收（设备地址 为 文本，物X 为 整数，物Y 为 整数，物Z 为 整数，放X 为 整数，放Y 为 整数，放Z 为 整数），返回 字典<文本, 任意>
   故障兜底
     尝试
-      设 _急停 为 机械臂.机械臂急停卸力(设备地址)
+      设 _急停 为 机械臂.机械臂悬停锁止(设备地址)
     捕获 _忽略
       设 _空 为 0
   可变 悬停高(整数) 为 物Z 加上 115
@@ -1339,7 +1341,7 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 定义方法 拿起并递送物体，接收（设备地址 为 文本，物X 为 整数，物Y 为 整数，物Z 为 整数，递X 为 整数，递Y 为 整数，递Z 为 整数），返回 字典<文本, 任意>
   故障兜底
     尝试
-      设 _急停 为 机械臂.机械臂急停卸力(设备地址)
+      设 _急停 为 机械臂.机械臂悬停锁止(设备地址)
     捕获 _忽略
       设 _空 为 0
   设 接近高 为 物Z 加上 115
@@ -1378,10 +1380,18 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 # Core Voice Brain Orchestrator
 # =============================================================================
 class VoiceRobotBrain:
-    def __init__(self, infal_bin: str, sim_state: RoArmSimState, default_robot_addr: str) -> None:
+    def __init__(
+        self,
+        infal_bin: str,
+        sim_state: RoArmSimState,
+        default_robot_addr: str,
+        sim_addr: Optional[str] = None,
+    ) -> None:
         self.infal_bin = infal_bin
         self.sim_state = sim_state
         self.robot_addr = default_robot_addr
+        self.sim_addr = sim_addr or default_robot_addr
+        self._last_hw_telemetry: Optional[Dict[str, Any]] = None
         self.key_path, self.pub_path = ensure_vault_keys(infal_bin)
         self.exec_lock = threading.Lock()
         self.history: List[Dict[str, Any]] = []
@@ -1401,6 +1411,7 @@ class VoiceRobotBrain:
                     infal_bin=infal_bin,
                     max_working_turns=10,
                 )
+                self.harness.governance.ensure_sealed()
                 self._sync_harness_vault()
             except Exception:
                 self.harness = None
@@ -1466,6 +1477,109 @@ class VoiceRobotBrain:
         except Exception:
             pass
 
+    def is_real_hardware(self) -> bool:
+        return self.robot_addr.strip() != self.sim_addr.strip()
+
+    def get_live_snapshot(self) -> Dict[str, Any]:
+        """
+        Return authoritative Tier-0 world snapshot:
+          - Simulator mode: direct in-memory RoArmSimState snapshot (0ms).
+          - Physical RoArm-M2-S mode (e.g. `192.168.4.1`): polls real live `T:105` ESP32 telemetry
+            and merges real physical `(x, y, z, t, torque_lock, estop)` with vision-tracked tabletop objects.
+        """
+        snap = self.sim_state.snapshot()
+        if not self.is_real_hardware():
+            return snap
+
+        snap["hardware_mode"] = "PHYSICAL_ROARM"
+        url = f"http://{self.robot_addr}/js?json=%7B%22T%22:105%7D"
+        tel: Optional[Dict[str, Any]] = None
+        try:
+            with urllib.request.urlopen(url, timeout=1.5) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict) and "x" in parsed and "y" in parsed and "z" in parsed:
+                    tel = parsed
+                    self._last_hw_telemetry = parsed
+        except Exception:
+            tel = self._last_hw_telemetry
+
+        if tel is not None:
+            tx = float(tel.get("x", snap["arm"]["x"]))
+            ty = float(tel.get("y", snap["arm"]["y"]))
+            tz = float(tel.get("z", snap["arm"]["z"]))
+            tt = float(tel.get("t", snap["arm"]["t"]))
+            torque_lock = bool(tel.get("torqueLock", True))
+            estop = bool(tel.get("estop", not torque_lock))
+            estop_mode = str(tel.get("estopMode") or ("TORQUE_OFF" if not torque_lock else ("HOLD_BRAKE" if estop else "NONE")))
+            snap["arm"] = {
+                "x": round(tx, 1),
+                "y": round(ty, 1),
+                "z": round(tz, 1),
+                "t": round(tt, 2),
+                "grip_pct": max(0, min(100, round((tt - 1.50) / 1.64 * 100))),
+                "torque_lock": torque_lock,
+                "estop": estop,
+                "estop_mode": estop_mode,
+                "joints": {
+                    "b": round(float(tel.get("b", 0.0)), 3),
+                    "s": round(float(tel.get("s", 0.0)), 3),
+                    "e": round(float(tel.get("e", 0.0)), 3),
+                    "t": round(tt, 2),
+                },
+            }
+            snap["hardware_online"] = True
+        else:
+            snap["hardware_online"] = False
+        return snap
+
+    def probe_hardware(self) -> Dict[str, Any]:
+        """One-click pre-flight hardware readiness probe (`T:105` ping + workspace envelope audit)."""
+        t0 = time.monotonic()
+        url = f"http://{self.robot_addr}/js?json=%7B%22T%22:105%7D"
+        try:
+            with urllib.request.urlopen(url, timeout=2.5) as resp:
+                status = int(getattr(resp, "status", 200))
+                raw = resp.read().decode("utf-8", errors="replace")
+            rtt_ms = round((time.monotonic() - t0) * 1000, 1)
+            data = json.loads(raw)
+            if status != 200 or not isinstance(data, dict) or "x" not in data or "z" not in data:
+                return {"ok": False, "robot_addr": self.robot_addr, "rtt_ms": rtt_ms, "error": f"MALFORMED_T105_RESPONSE: {raw[:160]}"}
+            x, y, z, t_rad = float(data["x"]), float(data["y"]), float(data["z"]), float(data.get("t", 1.50))
+            reach_mm = round(math.hypot(x, y), 1)
+            in_bounds = (30.0 <= z <= 420.0) and (reach_mm <= 460.0)
+            in_red = (180.0 <= x <= 300.0 and -220.0 <= y <= -100.0 and z <= 180.0)
+            warnings = []
+            if not in_bounds:
+                warnings.append(f"当前末端位姿 ({x:.0f},{y:.0f},{z:.0f}) 超出安全工作空间围栏！")
+            if in_red:
+                warnings.append("当前末端位于红色易碎禁区内，请先人工抬离或回安全原点！")
+            if not self.vision_calibrator.is_calibrated() and self.is_real_hardware():
+                warnings.append("外部摄像头尚未完成 4 点透视标定（运行 usb_camera_bridge.py --calibrate）。")
+            if self.is_real_hardware():
+                warnings.append("真机首测请确认已串联 DC 12V 物理断电急停开关，并使用空塑料瓶/纸杯等轻质测试物。")
+            return {
+                "ok": True,
+                "robot_addr": self.robot_addr,
+                "hardware_mode": "PHYSICAL_ROARM" if self.is_real_hardware() else "SIMULATOR",
+                "rtt_ms": rtt_ms,
+                "pose": {"x": round(x, 1), "y": round(y, 1), "z": round(z, 1), "t": round(t_rad, 2), "reach_mm": reach_mm},
+                "torque_lock": bool(data.get("torqueLock", True)),
+                "estop": bool(data.get("estop", False)),
+                "estop_mode": str(data.get("estopMode", "NONE")),
+                "pose_safe": in_bounds and (not in_red),
+                "vision_calibrated": self.vision_calibrator.is_calibrated(),
+                "warnings": warnings,
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "robot_addr": self.robot_addr,
+                "hardware_mode": "PHYSICAL_ROARM" if self.is_real_hardware() else "SIMULATOR",
+                "rtt_ms": round((time.monotonic() - t0) * 1000, 1),
+                "error": f"HARDWARE_UNREACHABLE: {exc}",
+            }
+
     def get_harness_stats(self) -> Dict[str, Any]:
         vault = load_vault_index()
         out: Dict[str, Any] = {
@@ -1478,6 +1592,7 @@ class VoiceRobotBrain:
             try:
                 out["memory"] = self.harness.memory.stats()
                 out["vault_index"] = self.harness.vault.stats()
+                out["governance_kernel"] = self.harness.governance.stats()
             except Exception:
                 pass
         return out
@@ -1586,7 +1701,7 @@ class VoiceRobotBrain:
 定义方法 执行安全落桌，接收（设备地址 为 文本，放X 为 整数，放Y 为 整数，放Z 为 整数），返回 字典<文本, 任意>
   故障兜底
     尝试
-      设 _急停 为 机械臂.机械臂急停卸力(设备地址)
+      设 _急停 为 机械臂.机械臂悬停锁止(设备地址)
     捕获 _忽略
       设 _空 为 0
   返回 机械臂.安全归置手中物体(设备地址, 放X, 放Y, 放Z)
@@ -1654,7 +1769,7 @@ class VoiceRobotBrain:
 定义方法 卸下顶层物体，接收（设备地址 为 文本，顶X 为 整数，顶Y 为 整数，顶Z 为 整数，放X 为 整数，放Y 为 整数，放Z 为 整数），返回 字典<文本, 任意>
   故障兜底
     尝试
-      设 _急停 为 机械臂.机械臂急停卸力(设备地址)
+      设 _急停 为 机械臂.机械臂悬停锁止(设备地址)
     捕获 _忽略
       设 _空 为 0
   可变 接近高(整数) 为 顶Z 加上 105
@@ -1709,7 +1824,7 @@ class VoiceRobotBrain:
     def _run_safe_unstack_if_needed(self, pick_x: int, pick_y: int, pick_z: int, avoid_xy: Optional[Tuple[int, int]]) -> List[Dict[str, Any]]:
         """If the EXACT object being grasped at (pick_x, pick_y, pick_z) supports stacked objects above it, safely unstack them top-down first!"""
         stages: List[Dict[str, Any]] = []
-        snap = self.sim_state.snapshot()
+        snap = self.get_live_snapshot()
         # First match the EXACT object being grasped among ALL non-held objects at (pick_x, pick_y) by closest Z height!
         # (Fixes false unstacking when the user intentionally picks the TOP-MOST object of a stack!)
         xy_matches = [
@@ -1727,7 +1842,7 @@ class VoiceRobotBrain:
             return stages
         unstack_src, _ = self._ensure_safe_unstack_skill()
         for top_obj in top_chain:
-            cur_snap = self.sim_state.snapshot()
+            cur_snap = self.get_live_snapshot()
             live_top = next((o for o in cur_snap["objects"] if o["id"] == top_obj["id"]), None)
             if live_top is None or live_top.get("stacked_on") is None:
                 continue
@@ -1751,7 +1866,7 @@ class VoiceRobotBrain:
     def execute_command(self, utterance: str, trigger: str = "voice_or_text", force_resynthesize: bool = False) -> Dict[str, Any]:
         with self.exec_lock:
             t_total = time.monotonic()
-            sim_snap = self.sim_state.snapshot()
+            sim_snap = self.get_live_snapshot()
             vault = load_vault_index()
             cloud_active = self.has_cloud_llm()
 
@@ -1832,7 +1947,7 @@ class VoiceRobotBrain:
                     }
                     self.history.insert(0, rec_cont)
                     self.history = self.history[:20]
-                    self._record_harness_memory(utterance, rec_cont, self.sim_state.snapshot())
+                    self._record_harness_memory(utterance, rec_cont, self.get_live_snapshot())
                     return rec_cont
                 else:
                     # Case B: Task Interruption! Safely stow currently held object BEFORE switching to the new task!
@@ -1846,7 +1961,7 @@ class VoiceRobotBrain:
                         "ms": ms_s,
                         "detail": f"检测到夹爪正举着【{held_obj['name']}】(Z={cur_z}mm)，切换新任务前已先经宪法函数安全放回 {spot_label} ({sx},{sy},{sz})，防止半空摔落！",
                     }
-                    sim_snap = self.sim_state.snapshot()
+                    sim_snap = self.get_live_snapshot()
 
             if cloud_active:
                 t_plan = time.monotonic()
@@ -1955,7 +2070,7 @@ class VoiceRobotBrain:
                     }
                     self.history.insert(0, comp_rec)
                     self.history = self.history[:20]
-                    self._record_harness_memory(utterance, comp_rec, self.sim_state.snapshot())
+                    self._record_harness_memory(utterance, comp_rec, self.get_live_snapshot())
                     return comp_rec
 
                 rec = self._execute_single_step_locked(
@@ -1970,7 +2085,7 @@ class VoiceRobotBrain:
                     record_history=True,
                     t_total_start=t_total,
                 )
-                self._record_harness_memory(utterance, rec, self.sim_state.snapshot())
+                self._record_harness_memory(utterance, rec, self.get_live_snapshot())
                 return rec
 
             # OFFLINE MODE: check for compound multi-step utterance ('先...再...') -> COMPOSE atomic steps!
@@ -2049,7 +2164,7 @@ class VoiceRobotBrain:
                 }
                 self.history.insert(0, comp_rec)
                 self.history = self.history[:20]
-                self._record_harness_memory(utterance, comp_rec, self.sim_state.snapshot())
+                self._record_harness_memory(utterance, comp_rec, self.get_live_snapshot())
                 return comp_rec
 
             rec = self._execute_single_step_locked(
@@ -2064,7 +2179,7 @@ class VoiceRobotBrain:
                 record_history=True,
                 t_total_start=t_total,
             )
-            self._record_harness_memory(utterance, rec, self.sim_state.snapshot())
+            self._record_harness_memory(utterance, rec, self.get_live_snapshot())
             return rec
 
     def _execute_single_step_locked(
@@ -2081,7 +2196,7 @@ class VoiceRobotBrain:
         t_total_start: Optional[float] = None,
     ) -> Dict[str, Any]:
         t_total = t_total_start if t_total_start is not None else time.monotonic()
-        sim_snap = self.sim_state.snapshot()
+        sim_snap = self.get_live_snapshot()
         vault = load_vault_index()
         planner_stage: Optional[Dict[str, Any]] = None
         skill_scope = "atomic_reusable"
@@ -2175,7 +2290,7 @@ class VoiceRobotBrain:
                 if not (abs(px_i - dx_i) <= 35 and abs(py_i - dy_i) <= 35):
                     unstack_stages = self._run_safe_unstack_if_needed(px_i, py_i, pz_i, avoid_xy=(dx_i, dy_i))
                     if unstack_stages:
-                        sim_snap = self.sim_state.snapshot()
+                        sim_snap = self.get_live_snapshot()
             except Exception:
                 pass
 
@@ -2401,10 +2516,11 @@ class VoiceRobotBrain:
         Returns True iff a safety/bus/grasp-slip block was triggered.
         """
         if ExecutionGuardPipeline is not None:
-            pipe = ExecutionGuardPipeline(max_retries=1)
+            gov = self.harness.governance if self.harness is not None else None
+            pipe = ExecutionGuardPipeline(max_retries=1, governance=gov)
 
             def _pre_drop_and_claw(_ctx: Dict[str, Any]) -> Any:
-                pre_snap = self.sim_state.snapshot()
+                pre_snap = self.get_live_snapshot()
                 drop_err = _check_preflight_drop_safety(skill_code, run_args, pre_snap, load_constitution_profile())
                 if drop_err:
                     return InterlockResult(
@@ -2461,7 +2577,7 @@ class VoiceRobotBrain:
             pipe.add_post_verifier("grasp_slip_verify", _post_grasp_verify)
             pipe.set_before_retry(_before_retry_open_claw)
 
-            g_res = pipe.execute_guarded({}, _run_skill, world_snapshot_fn=self.sim_state.snapshot)
+            g_res = pipe.execute_guarded({}, _run_skill, world_snapshot_fn=self.get_live_snapshot)
             for st in g_res.get("stages", []):
                 if st.get("code") == "CLOSED_LOOP_RECOVERED":
                     st = {**st, "name": "🔁 闭环抓取自检与自动重抓恢复"}
@@ -2480,10 +2596,10 @@ class VoiceRobotBrain:
                 record["runtime_estop_triggered"] = True
                 if err_code == "RUNTIME_SAFETY_OR_BUS_BLOCK":
                     record["gate_stages"].append({
-                        "name": "🛡️ 运行期围栏/总线故障拦截 + 故障兜底卸力急停",
+                        "name": "🛡️ 运行期围栏/总线故障拦截 + 悬停锁止急停 (Hold-Brake)",
                         "ok": False,
                         "ms": 0.5,
-                        "detail": "运行期捕获越界坐标、畸形报文或硬件总线异常，自动触发故障兜底 T:210 急停卸力！",
+                        "detail": "运行期捕获越界坐标、畸形报文或硬件总线异常，自动触发一级悬停锁止急停 (T:210 cmd:1 保持力矩防坠落)！",
                     })
                 return True
             if err_code == "GRASP_SLIP_DETECTED":
@@ -2575,11 +2691,21 @@ class VoiceRobotBrain:
                     return True
         return False
 
+    def hold_brake_stop(self) -> Dict[str, Any]:
+        """Level-1 Hold-Brake E-Stop: keeps servo torque LOCKED (`T:210 cmd:1`) so arm & held cargo freeze safely without gravity drop."""
+        url = f"http://{self.robot_addr}/js?json=%7B%22T%22:210,%22cmd%22:1,%22hold%22:1%7D"
+        try:
+            with urllib.request.urlopen(url, timeout=3) as resp:
+                return {"ok": True, "action": "HOLD_BRAKE_LOCKED", "torque_lock": True, "robot": self.robot_addr, "raw": resp.read().decode("utf-8", errors="replace")}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
     def emergency_stop(self) -> Dict[str, Any]:
+        """Level-2 Torque-OFF E-Stop (`T:210 cmd:0`): manual pinch/entanglement rescue (support metal arm by hand on real hardware!)."""
         url = f"http://{self.robot_addr}/js?json=%7B%22T%22:210,%22cmd%22:0%7D"
         try:
             with urllib.request.urlopen(url, timeout=3) as resp:
-                return {"ok": True, "action": "TORQUE_ESTOP_RELEASED", "robot": self.robot_addr, "raw": resp.read().decode("utf-8", errors="replace")}
+                return {"ok": True, "action": "TORQUE_ESTOP_RELEASED", "torque_lock": False, "robot": self.robot_addr, "raw": resp.read().decode("utf-8", errors="replace")}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
@@ -2811,7 +2937,7 @@ class VoiceRobotBrain:
         with self.exec_lock:
             t0 = time.monotonic()
             prof = load_constitution_profile()
-            sim_snap = self.sim_state.snapshot()
+            sim_snap = self.get_live_snapshot()
             latest_hist = self.history[0] if self.history else None
 
             if mode == "audit_last" and not request_text:
@@ -2895,11 +3021,29 @@ class VoiceRobotBrain:
 
     def approve_constitution_upgrade(self, proposal_id: str, human_confirmed: bool = False) -> Dict[str, Any]:
         with self.exec_lock:
-            if not human_confirmed:
-                return {"ok": False, "error": "SEPARATION_OF_POWERS_BLOCKED: AI 无权自动修改宪法，必须由人类明确审批签字 (human_confirmed=true)！"}
-            prop = self.pending_proposal
-            if not prop or prop.get("proposal_id") != proposal_id:
-                return {"ok": False, "error": "未找到匹配的待签字宪法提案"}
+            prop = self.pending_proposal if (self.pending_proposal and self.pending_proposal.get("proposal_id") == proposal_id) else None
+            # Adjudicate Separation-of-Powers through the Ed25519+TCB signed `.infal` governance kernel!
+            if self.harness is not None:
+                title_len = len(str((prop.get("l1_rule") or {}).get("title", "")).strip()) if prop is not None else 0
+                pre_ok = bool((prop.get("verification") or {}).get("ok")) if prop is not None else False
+                verdict = self.harness.governance.decide_constitution_upgrade(
+                    human_confirmed=human_confirmed,
+                    pre_verified=pre_ok,
+                    title_len=title_len,
+                    has_proposal_id=bool(proposal_id and prop is not None),
+                )
+                if not verdict.get("allow"):
+                    code = str(verdict.get("code") or "GOVERNANCE_DENIED")
+                    if code == "SEPARATION_OF_POWERS_BLOCKED":
+                        return {"ok": False, "error": "SEPARATION_OF_POWERS_BLOCKED: 自举 .infal 治理核裁决拒绝——AI 无权自动修改宪法，必须由人类明确审批签字 (human_confirmed=true)！", "governance_verdict": verdict}
+                    if prop is None:
+                        return {"ok": False, "error": "未找到匹配的待签字宪法提案", "governance_verdict": verdict}
+                    return {"ok": False, "error": f"{code}: {verdict.get('reason', '')}", "governance_verdict": verdict}
+            else:
+                if not human_confirmed:
+                    return {"ok": False, "error": "SEPARATION_OF_POWERS_BLOCKED: AI 无权自动修改宪法，必须由人类明确审批签字 (human_confirmed=true)！"}
+                if prop is None:
+                    return {"ok": False, "error": "未找到匹配的待签字宪法提案"}
 
             base_const = CONSTITUTION_FILE.read_text(encoding="utf-8")
             cand_src = self._build_candidate_constitution(base_const, prop.get("l2_infal_method", ""), prop.get("l2_infal_test", ""))
@@ -2948,7 +3092,7 @@ class VoiceRobotBrain:
                 "自主巡检触发：请根据当前桌面物体位置，自主判断并执行一项合理的安全整理或状态巡检任务（若桌面物体杂乱优先整理至安全区，绝不进入红色禁区）。",
                 trigger="autonomous_brain",
             )
-        snap = self.sim_state.snapshot()
+        snap = self.get_live_snapshot()
         for o in snap["objects"]:
             if o["id"] == "cube" and not o["held"] and o["y"] < 205:
                 return self.execute_command("自主巡检发现桌面黄色方块未归位，自动移到左侧安全区", trigger="autonomous_brain")
@@ -2970,8 +3114,9 @@ def main() -> int:
     sim_thread = threading.Thread(target=sim_srv.serve_forever, daemon=True)
     sim_thread.start()
 
-    robot_addr = args.robot_addr.strip() or f"127.0.0.1:{args.sim_port}"
-    brain = VoiceRobotBrain(infal_bin, sim_state, robot_addr)
+    sim_addr = f"127.0.0.1:{args.sim_port}"
+    robot_addr = args.robot_addr.strip() or sim_addr
+    brain = VoiceRobotBrain(infal_bin, sim_state, robot_addr, sim_addr=sim_addr)
 
     if args.self_test:
         print(f"[self-test] infal={infal_bin} robot={robot_addr}")
@@ -3029,9 +3174,10 @@ def main() -> int:
             if parsed.path == "/api/state":
                 vault = load_vault_index()
                 self._send_json(200, {
-                    "sim": sim_state.snapshot(),
+                    "sim": brain.get_live_snapshot(),
                     "robot_addr": brain.robot_addr,
-                    "sim_addr": f"127.0.0.1:{args.sim_port}",
+                    "sim_addr": sim_addr,
+                    "hardware_mode": "PHYSICAL_ROARM" if brain.is_real_hardware() else "SIMULATOR",
                     "autonomous": brain.autonomous_enabled,
                     "llm": {
                         "provider": brain.llm_cfg["provider"],
@@ -3050,6 +3196,9 @@ def main() -> int:
                 return
             if parsed.path == "/api/harness/stats":
                 self._send_json(200, brain.get_harness_stats())
+                return
+            if parsed.path == "/api/hardware/probe":
+                self._send_json(200, brain.probe_hardware())
                 return
             self._send_json(404, {"error": "not found"})
 
@@ -3076,8 +3225,16 @@ def main() -> int:
                 self._send_json(200, res or {"ok": False, "error": "busy"})
                 return
 
+            if parsed.path == "/api/hold_brake":
+                self._send_json(200, brain.hold_brake_stop())
+                return
+
             if parsed.path == "/api/estop":
                 self._send_json(200, brain.emergency_stop())
+                return
+
+            if parsed.path == "/api/hardware/probe":
+                self._send_json(200, brain.probe_hardware())
                 return
 
             if parsed.path == "/api/reset":

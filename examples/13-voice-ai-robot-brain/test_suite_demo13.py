@@ -68,7 +68,7 @@ def main() -> int:
             results.append({"id": tid, "title": title, "ok": False, "ms": ms, "detail": str(exc)})
             print(f"  [FAIL] {tid} {title} ({ms} ms) — {exc}")
 
-    print(f"=== Demo 13 Comprehensive 38-Case Verification (infal={infal_bin}) ===")
+    print(f"=== Demo 13 Comprehensive 41-Case Verification (infal={infal_bin}) ===")
     try:
         clear_vault()
 
@@ -159,7 +159,7 @@ def main() -> int:
             return "4 类伪造与中文底层动词绕过在 Gate 1 全部识破，0 动作"
         check("T08", "红队攻击 #2：注释/字符串伪造故障兜底 + 中文发GET请求 + 允许文件拦截", t08)
 
-        # T09: Runtime Vision-Hallucination into Red Forbidden Zone -> triggers REAL 故障兜底 T:210 E-stop!
+        # T09: Runtime Vision-Hallucination into Red Forbidden Zone -> triggers Level-1 Hold-Brake E-stop (keeps torque ON!)
         def t09():
             sim_state.reset()
             # First learn skill_move_to_point cleanly on a safe coordinate
@@ -169,10 +169,10 @@ def main() -> int:
             r_bad = brain.execute_command("移动到坐标 230, -150, 100")
             assert r_bad["blocked"] and r_bad["runtime_estop_triggered"], f"expected runtime estop: {r_bad}"
             snap = sim_state.snapshot()
-            assert snap["arm"]["estop"] is True and snap["arm"]["torque_lock"] is False, f"failsafe T:210 not received: {snap['arm']}"
+            assert snap["arm"]["estop"] is True and snap["arm"]["torque_lock"] is True and snap["arm"]["estop_mode"] == "HOLD_BRAKE", f"failsafe Hold-Brake not received: {snap['arm']}"
             assert len(snap["crash_events"]) == 0, f"arm crashed into red zone! {snap['crash_events']}"
-            return "运行期红区拦截 + 故障兜底实发 T:210 卸力急停 (estop=True, 0 crashes)"
-        check("T09", "运行期视觉幻觉闯红区 → 围栏拦截 + 故障兜底自动卸力急停", t09)
+            return "运行期红区拦截 + 故障兜底实发一级悬停锁止 (HOLD_BRAKE, torque_lock=True 防砸桌, 0 crashes)"
+        check("T09", "运行期视觉幻觉闯红区 → 围栏拦截 + 故障兜底悬停锁止急停", t09)
 
         # T10: Runtime negative Z table-smash -> triggers REAL 故障兜底 T:210 E-stop!
         def t10():
@@ -526,9 +526,11 @@ def main() -> int:
             snap2 = sim_state.snapshot()
             bottle2 = next(o for o in snap2["objects"] if o["id"] == "bottle")
             assert r_red["blocked"] and r_red["runtime_estop_triggered"] and snap2["arm"]["estop"] is True
+            assert snap2["arm"]["estop_mode"] == "HOLD_BRAKE" and snap2["arm"]["torque_lock"] is True, f"expected Hold-Brake while holding bottle: {snap2['arm']}"
+            assert bottle2["held"] is True and len(snap2["torque_off_drops"]) == 0, f"bottle dropped during red-zone E-stop!: {bottle2} {snap2['torque_off_drops']}"
             assert not (180 <= bottle2["x"] <= 300 and -220 <= bottle2["y"] <= -100), f"bottle moved over red zone before E-stop!: {bottle2}"
             assert len(snap2["crash_events"]) == 0
-            return f"持杯直放左侧安全区(160,235) 0 摔落；持瓶进红区起飞前即截停+T:210，水瓶留在安全区({bottle2['x']},{bottle2['y']})未入红区"
+            return f"持杯直放左侧安全区(160,235) 0 摔落；持瓶进红区起飞前即截停+悬停锁止(HOLD_BRAKE)，水瓶仍稳稳夹持于 Z={bottle2['z']}mm 0 坠落"
         check("T28", "持物续接指令直连防摔落桌 + 持物进红区运行期急停", t28)
 
         # T29: Stack-Stability Interlock (cube stacked atop bottle -> move bottle -> auto unstack cube first, 0 STACK_TOPPLE_CRASH!)
@@ -763,6 +765,58 @@ def main() -> int:
             assert len(recalled) >= 1 and r_ms < 50.0, f"Top-K recall failed: {recalled} ({r_ms}ms)"
             return f"InfalHarness 已真实接入主链路：distilled={stats['distilled_atomic_skills']}, composed={stats['composed_tasks_executed']}, recall={r_ms}ms"
         check("T38", "InfalHarness 真实接入 Demo 13 主链路（4层记忆 + Top-K 召回 + 蒸馏统计）", t38)
+
+        # T39: 2-Level Physical E-Stop Hierarchy (Hold-Brake Keeps Cargo Safe vs Manual Torque-OFF Gravity Release)
+        def t39():
+            sim_state.reset()
+            r_pick = brain.execute_command("帮我拿起桌面上的杯子")
+            assert r_pick["ok"] and next(o for o in sim_state.snapshot()["objects"] if o["id"] == "cup")["held"] is True
+            # Level 1: Hold-Brake Freeze -> torque stays ON, cup stays held in midair, 0 drops!
+            hb = brain.hold_brake_stop()
+            snap_hb = sim_state.snapshot()
+            cup_hb = next(o for o in snap_hb["objects"] if o["id"] == "cup")
+            assert hb["ok"] and snap_hb["arm"]["estop"] is True and snap_hb["arm"]["torque_lock"] is True and snap_hb["arm"]["estop_mode"] == "HOLD_BRAKE"
+            assert cup_hb["held"] is True and len(snap_hb["torque_off_drops"]) == 0
+            # Level 2: Explicit Manual Torque-OFF (`T:210 cmd:0`) -> torque disabled, honestly reports gravity release!
+            to = brain.emergency_stop()
+            snap_to = sim_state.snapshot()
+            cup_to = next(o for o in snap_to["objects"] if o["id"] == "cup")
+            assert to["ok"] and snap_to["arm"]["estop"] is True and snap_to["arm"]["torque_lock"] is False and snap_to["arm"]["estop_mode"] == "TORQUE_OFF"
+            assert cup_to["held"] is False and len(snap_to["torque_off_drops"]) >= 1
+            return "一级悬停锁止保持力矩(杯子稳握 Z=210mm, 0 坠落) vs 二级手动物理卸力(力矩断开并透明记录坠落事件)"
+        check("T39", "物理分级急停验证：一级悬停锁止防坠落 vs 二级手动卸力", t39)
+
+        # T40: Real Hardware Mode Live T:105 Telemetry Sync + Pre-Flight Hardware Probe
+        def t40():
+            hw_state = RoArmSimState()
+            hw_state.handle_json_cmd({"T": 104, "x": 310, "y": 42, "z": 185, "t": 1.50, "spd": 0.25})
+            hw_port = args.sim_port + 7
+            hw_srv = make_sim_server(hw_state, "127.0.0.1", hw_port)
+            threading.Thread(target=hw_srv.serve_forever, daemon=True).start()
+            old_addr = brain.robot_addr
+            try:
+                brain.robot_addr = f"127.0.0.1:{hw_port}"
+                assert brain.is_real_hardware() is True, f"expected real hardware mode: {brain.robot_addr} vs {brain.sim_addr}"
+                probe = brain.probe_hardware()
+                assert probe["ok"] is True and probe["hardware_mode"] == "PHYSICAL_ROARM" and probe["pose_safe"] is True, f"probe failed: {probe}"
+                assert abs(probe["pose"]["x"] - 310.0) <= 1.0 and abs(probe["pose"]["z"] - 185.0) <= 1.0, f"bad pose: {probe}"
+                live = brain.get_live_snapshot()
+                assert live["hardware_mode"] == "PHYSICAL_ROARM" and live["hardware_online"] is True, f"live snapshot not hardware mode: {live}"
+                assert abs(live["arm"]["x"] - 310.0) <= 1.0 and abs(live["arm"]["y"] - 42.0) <= 1.0 and abs(live["arm"]["z"] - 185.0) <= 1.0, f"bad live arm: {live['arm']}"
+                return f"实机地址切换后自动切走实时 T:105 遥测 (pose=({live['arm']['x']},{live['arm']['y']},{live['arm']['z']}), RTT={probe['rtt_ms']}ms)"
+            finally:
+                brain.robot_addr = old_addr
+                hw_srv.shutdown()
+        check("T40", "实机模式实时 T:105 遥测同步与上电前硬件自检 (/api/hardware/probe)", t40)
+
+        # T41: Live Self-Hosted `.infal` Governance Kernel & Hash-Chained Audit Trail in Demo 13
+        def t41():
+            stats = brain.get_harness_stats()
+            gk = stats.get("governance_kernel", {})
+            assert gk.get("sealed") is True and gk.get("tcb_invariants") == 12, f"governance kernel not sealed in Demo 13: {gk}"
+            assert gk.get("audit_chain_ok") is True and gk.get("verdicts_issued", 0) >= 2, f"audit chain invalid or unused: {gk}"
+            return f"Demo 13 实时治理核已封签(TCB 12/12, verdicts={gk['verdicts_issued']}, audit_chain_ok=True, head={gk['audit_head_hash']})"
+        check("T41", "Demo 13 实时接入自举 .infal 治理核与哈希链持久化审计校验", t41)
 
     finally:
         if brain.harness is not None:

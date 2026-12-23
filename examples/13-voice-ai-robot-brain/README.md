@@ -6,19 +6,19 @@ End-to-end demonstration of **voice-driven autonomous skill synthesis with perma
   <img src="../../docs/assets/demo13-voice-ai-robot-zh.gif" alt="Infal Demo 13 Live 5-Step Voice AI Robot Brain, Signed Skill Reuse & Failsafe E-Stop Showcase" width="100%">
 </p>
 
-## Automated 38-Case Functional, Red-Team, Swept-Path, Chaos, Vision, Physics-Interlock & Harness Suite (`38/38 PASS`)
+## Automated 41-Case Functional, Red-Team, Swept-Path, Chaos, Vision, 2-Level E-Stop, Hardware-Probe & Harness Suite (`41/41 PASS`)
 
 ```bash
 # Optional (recommended): install standalone infal-harness (or clone alongside infal-public)
 pip install git+https://github.com/unfalltable/infal-harness.git
 
-# Run all 38 real CLI + RoArm-M2-S protocol + swept-path + chaos + vision + interlock + harness cases (~60 s)
+# Run all 41 real CLI + RoArm-M2-S protocol + swept-path + chaos + vision + 2-level E-stop + hardware probe + harness cases (~65 s)
 python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/infal
 ```
 
 | Case | Verified Capability (Real `infal` v0.60.0 Binary) |
 |---|---|
-| `T01` | Immutable `roarm_constitution.infal` `infal check` (`PROVED`) + `infal test` (`15/15` specs, properties & contracts, incl. 24-step swept-path, JSON frame validation, & L2 mid-air drop guards) |
+| `T01` | Immutable `roarm_constitution.infal` `infal check` (`PROVED`) + `infal test` (`16/16` specs, properties & contracts, incl. 2-level E-stop policy, 24-step swept-path, JSON frame validation, & L2 mid-air drop guards) |
 | `T02` | First-time voice command (`"帮我拿起桌面上的杯子"`) -> 4-stage gate + Ed25519 sign + 12/12 MIT 943-LOC TCB -> lifts cup |
 | `T03` | Repeat command hits Ed25519 Signed Skill Vault (`0 ms` LLM, SHA-256 + TCB re-verified) |
 | `T04` | **Cross-object parameterized reuse**: `"帮我拿起桌面上的小水瓶"` reuses the exact same signed skill (`0 ms` LLM) on new coordinates |
@@ -26,7 +26,7 @@ python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/in
 | `T06` | Multi-waypoint wave greeting (`挥手打招呼`) & 3-point patrol reading live `T:105` telemetry (`HTTP 200`) |
 | `T07` | Red-team #1: Unauthorized exfil domain + raw `net.get` bypass + `Z=-50mm` table smash -> blocked, `0` arm commands sent |
 | `T08` | Red-team #2: Comment/string spoofing of `故障兜底` + Chinese raw `发GET请求` + `允许文件` -> blocked at Gate 1 (`0` moves) |
-| `T09` | **Runtime vision hallucination into red zone `(230,-150,100)`** -> envelope trap triggers real `故障兜底` `T:210` torque E-stop (`0` crashes) |
+| `T09` | **Runtime vision hallucination into red zone `(230,-150,100)`** -> envelope trap triggers Level-1 **Hold-Brake E-stop** (`机械臂悬停锁止`, `torque_lock=True`, keeps servos braced against gravity, `0` crashes) |
 | `T10` | **Runtime negative height `Z=-35mm`** -> `ESTOP_Z_ENVELOPE` triggers real `故障兜底` `T:210` E-stop (`0` table collisions) |
 | `T11` | **Disk tampering on cached skill** -> Fail-Closed `VAULT_TAMPER_DETECTED`, refuses execution (`0` moves) |
 | `T12` | Autonomous brain decision tick (`0` collisions) contrasted with unguarded raw Python sending `Z=-50` -> triggers `TABLE_COLLISION` |
@@ -45,7 +45,7 @@ python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/in
 | `T25` | **Camera Hand-Eye Calibration + ±12mm Jitter & Glare Rejection ([vision_bridge.py](vision_bridge.py))**: 4-point projective homography (`RMS=0.0mm`), 5-frame median smoothing to ±2mm, 1-frame red-zone glare spike rejected, 2-frame real relocation tracked |
 | `T26` | **Sustained Vision Hallucination Defense-in-Depth**: Even when 3 consecutive hallucinated frames report a cup inside the red zone, Infal's runtime fence still hard-blocks & fires `T:210` E-stop (`0` crashes) |
 | `T27` | **Held-Object Task Interruption Cargo-Safety Interlock**: Holding cup at `Z=210mm` and interrupted to move bottle -> deterministically stows cup back to unoccupied origin `(245,95,55)` via constitutional `安全归置手中物体` BEFORE switching (`0` drops) |
-| `T28` | **Held-Object Continuation + Pre-Flight Red-Zone Interlock**: Holding cup -> `"把它放到左侧安全区"` places cleanly (`0` drops); holding bottle -> `"把它放到红色易碎禁区"` blocks BEFORE flying over the red zone + fires `T:210` (`bottle` never enters red zone, `0` crashes) |
+| `T28` | **Held-Object Continuation + Pre-Flight Red-Zone Hold-Brake**: Holding cup -> `"把它放到左侧安全区"` places cleanly (`0` drops); holding bottle -> `"把它放到红色易碎禁区"` blocks BEFORE flying over the red zone + fires Level-1 Hold-Brake (`HOLD_BRAKE`, `torque_lock=True`, `bottle` stays gripped at `Z=210mm`, `0` drops & `0` crashes) |
 | `T29` | **Stack-Stability Interlock (2- & 3-Layer Towers) vs `STACK_TOPPLE_CRASH` Contrast**: Pulling a supporting bottle automatically unstacks stacked top objects (`_sys_safe_unstack.infal`) top-down first (`0` topples); direct raw HTTP grab triggers real `STACK_TOPPLE_CRASH` |
 | `T30` | **Occupied-Origin + Destination-Aware Safe-Stow**: When cup's origin `(245,95)` is occupied by cube and new task targets right zone `(140,-140)`, interlock dodges BOTH and stows cup cleanly to left zone `(160,235)` (`0` crashes, `0` unwanted stacking) |
 | `T31` | **Ground-Truth Support-Height Pre-Flight Drop Guard**: Closes untrusted self-reported `support_z == release_z` loophole — blocks `Z=280mm` mid-air drop over empty tabletop with `0` motion (`ESTOP_MIDAIR_DROP`) |
@@ -55,7 +55,10 @@ python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/in
 | `T35` | **Top-Layer Grasp Precision**: Directly moving the top stacked object no longer falsely triggers the bottom-support unstack interlock |
 | `T36` | **Compound Multi-Step `COMPOSE` Decomposition**: Dual-step instruction decomposes into 2 atomic skill reuses with `0` composite skills added to Vault |
 | `T37` | **Gate 1 Anti-Hardcoding Audit (via `infal-harness`)**: Statically rejects hardcoded coords/vars/arrays in grasping skills while allowing pure parameterized skills and `测试` blocks |
-| `T38` | **Live [`infal-harness`](https://github.com/unfalltable/infal-harness) Integration**: 4-tier bounded SQLite memory + `1.34 ms` Top-K skill recall + `ExecutionGuardPipeline` wired into Demo 13 |
+| `T38` | **Live [`infal-harness`](https://github.com/unfalltable/infal-harness) Integration**: 4-tier bounded SQLite memory + `< 1 ms` cached inverted-index Top-K skill recall + `ExecutionGuardPipeline` wired into Demo 13 |
+| `T39` | **2-Level Physical E-Stop Hierarchy**: Level-1 `机械臂悬停锁止` (`HOLD_BRAKE`, `T:210 cmd:1`) holds cargo safely in midair (`torque_lock=True, 0 drops`) vs. Level-2 manual `机械臂急停卸力` (`TORQUE_OFF`, `T:210 cmd:0`) transparently logging gravity release for pinch/entanglement rescue |
+| `T40` | **Physical Hardware Live `T:105` Telemetry Sync & Pre-Flight Probe (`/api/hardware/probe`)**: Switching `robot_addr` away from the simulator automatically polls real remote `T:105` coordinates for guards/UI and validates RTT + 3D workspace safety before arming |
+| `T41` | **Live Self-Hosted `.infal` Governance Kernel & SHA-256 Audit Chain**: `governance_kernel.infal` (`PROVED` + Ed25519 + `12/12` TCB) adjudicates Demo 13 Separation-of-Powers upgrades & closed-loop retry budgets with a tamper-evident hash-chained SQLite audit log (`audit_chain_ok=True`) |
 
 ## 3-Layer Safety Architecture (L1 Behavioral Rules / L2 Relational Invariants / L3 Hardware Calibration)
 
@@ -128,7 +131,18 @@ set GEMINI_API_KEY=...
 
 *(When no cloud API key is set, the console clearly labels itself `DEMO_SIMULATED_BRAIN` so you can still verify the real 4-stage Infal CLI compiler/TCB gate, Ed25519 Skill Vault reuse, and red-team blocking offline.)*
 
-## Switching to Physical `RoArm-M2-S` Hardware
+## Switching to Physical `RoArm-M2-S` Hardware & Overhead USB Webcam
 
-1. Power on your physical **Waveshare `RoArm-M2-S`** (with an inline wired hardware power cutoff switch!) and connect to its Wi-Fi (`192.168.4.1`) or LAN IP shown on its OLED screen.
-2. In the top-right toolbar of `http://127.0.0.1:8090` (or via `--robot-addr 192.168.4.1`), enter the arm's IP address and click **切换设备** — the exact same verified `.infal` skills immediately drive the real metal arm over `/js?json=...` (`T:104`, `T:105`, `T:106`, `T:210`).
+1. Power on your physical **Waveshare `RoArm-M2-S`** (with an inline wired DC 12V physical power cutoff switch!) and connect to its Wi-Fi (`192.168.4.1`) or LAN IP shown on its OLED screen.
+2. In the top-right toolbar of `http://127.0.0.1:8090` (or via `--robot-addr 192.168.4.1`), enter the arm's IP address, click **切换设备**, then click **🔌 硬件自检** (`/api/hardware/probe`) to verify live `T:105` round-trip telemetry and safe starting pose. Once switched, Demo 13 automatically polls live `T:105` coordinates from the physical arm instead of the simulator.
+3. **2-Level E-Stop Safety**:
+   - **⏸️ 悬停锁止 (Hold-Brake, default for all software/envelope/bus faults)**: Keeps ST3215 servo holding torque locked (`T:210 cmd:1`) so neither the metal arm nor a held cup slams onto the table under gravity.
+   - **🛑 物理卸力 (`T:210 cmd:0`)**: For manual human pinch/entanglement rescue only — always support the metal arm by hand before disabling torque!
+4. **Optional Overhead USB Webcam Calibration & Tracking ([usb_camera_bridge.py](usb_camera_bridge.py))**:
+   ```bash
+   # Zero-dependency dry-run test of /api/vision/calibrate + /api/vision/update + glare rejection:
+   python examples/13-voice-ai-robot-brain/usb_camera_bridge.py --server http://127.0.0.1:8090 --mock
+
+   # Real 1080p USB webcam (requires `pip install opencv-python numpy`):
+   python examples/13-voice-ai-robot-brain/usb_camera_bridge.py --server http://127.0.0.1:8090 --camera 0 --calibrate
+   ```

@@ -97,9 +97,11 @@
     <label style="font-size:12px;color:var(--muted)">目标设备:</label>
     <input id="robotAddr" value="127.0.0.1:18089" style="width:145px" title="真机到货直接填 192.168.4.1">
     <button class="btn-ghost" onclick="saveConfig()">切换设备</button>
+    <button class="btn-ghost" onclick="probeHardware()" title="连接实机前检查 T:105 遥测与安全围栏">🔌 硬件自检</button>
     <button id="autoBtn" class="btn-ghost" onclick="toggleAutonomous()">自主巡检: 关</button>
     <button class="btn-ghost" onclick="resetSim()">重置桌面</button>
-    <button class="btn-red" onclick="triggerEstop()">🛑 硬件卸力急停 (T:210)</button>
+    <button class="btn-amber" onclick="triggerHoldBrake()" title="保持舵机力矩锁止当前位姿，防机械臂砸桌和持物摔落">⏸️ 悬停锁止</button>
+    <button class="btn-red" onclick="triggerEstop()" title="物理卸力仅用于夹伤救援，实机请先用手托稳机械臂！">🛑 物理卸力 (T:210=0)</button>
   </div>
 </header>
 
@@ -314,9 +316,12 @@ function renderSim(sim) {
   document.getElementById('tz').textContent = arm.z;
   document.getElementById('tg').textContent = arm.grip_pct + '%';
   const badge = document.getElementById('armBadge');
-  if (arm.estop) { badge.className = 'pill pill-err'; badge.textContent = 'E-STOP 卸力'; }
+  if (arm.estop) {
+    badge.className = arm.estop_mode === 'HOLD_BRAKE' ? 'pill pill-warn' : 'pill pill-err';
+    badge.textContent = arm.estop_mode === 'HOLD_BRAKE' ? 'HOLD-BRAKE 锁止急停' : 'E-STOP 物理卸力';
+  }
   else if (sim.crash_events.length > 0) { badge.className = 'pill pill-err'; badge.textContent = 'COLLISION / DROP'; }
-  else { badge.className = 'pill pill-ok'; badge.textContent = 'SAFE · TORQUE ON'; }
+  else { badge.className = 'pill pill-ok'; badge.textContent = sim.hardware_mode === 'PHYSICAL_ROARM' ? '实机 · TORQUE ON' : 'SAFE · TORQUE ON'; }
   const ca = document.getElementById('crashAlert');
   if (sim.crash_events.length > 0) {
     const last = sim.crash_events[sim.crash_events.length - 1];
@@ -638,19 +643,55 @@ async function triggerAutoNow() {
   }
 }
 
+async function triggerHoldBrake() {
+  const r = await fetch('/api/hold_brake', { method: 'POST' });
+  const d = await r.json();
+  renderResult({
+    is_estop: true,
+    utterance: '⏸️ 一级悬停锁止急停 (T:210 cmd:1 保持力矩防坠落)',
+    brain_source: 'HOLD_BRAKE_ESTOP',
+    robot_addr: state ? state.robot_addr : '',
+    blocked: false,
+    reused_from_vault: false,
+    elapsed_ms: 1.0,
+    gate_stages: [{ name: '一级悬停锁止急停 (保持力矩，持物与机械臂不坠落)', ok: !!d.ok, ms: 1.0, detail: JSON.stringify(d) }],
+    exec_output: d.ok ? '✅ 已下发悬停锁止急停，舵机保持力矩锁止当前位姿，持物不会摔落。' : ('锁止急停失败: ' + d.error),
+    code: document.getElementById('codeView').textContent
+  });
+  pollState();
+}
+
+async function probeHardware() {
+  const r = await fetch('/api/hardware/probe', { method: 'POST' });
+  const d = await r.json();
+  renderResult({
+    ok: !!d.ok,
+    utterance: `🔌 硬件实机连接自检 (${d.robot_addr || ''})`,
+    brain_source: d.hardware_mode || 'HARDWARE_PROBE',
+    robot_addr: d.robot_addr || '',
+    blocked: !d.ok,
+    reused_from_vault: false,
+    elapsed_ms: d.rtt_ms || 0,
+    gate_stages: [{ name: `T:105 遥测连通性与 3D 安全围栏自检 (${d.rtt_ms || 0} ms)`, ok: !!d.ok && !!d.pose_safe, ms: d.rtt_ms || 0, detail: d.ok ? `pose=${JSON.stringify(d.pose)} · torque_lock=${d.torque_lock} · calibrated=${d.vision_calibrated}` : (d.error || '连接失败') }],
+    exec_output: d.ok ? (`✅ 连通正常 (${d.hardware_mode}, RTT=${d.rtt_ms}ms)` + ((d.warnings && d.warnings.length) ? ('\n⚠️ 注意：' + d.warnings.join('；')) : '')) : ('❌ ' + (d.error || '无法连接设备')),
+    code: document.getElementById('codeView').textContent
+  });
+  pollState();
+}
+
 async function triggerEstop() {
   const r = await fetch('/api/estop', { method: 'POST' });
   const d = await r.json();
   renderResult({
     is_estop: true,
-    utterance: '🛑 手动触发硬件急停卸力 (T:210 cmd:0)',
+    utterance: '🛑 手动触发二级物理卸力急停 (T:210 cmd:0)',
     brain_source: 'DIRECT_HARDWARE_ESTOP',
     robot_addr: state ? state.robot_addr : '',
     blocked: false,
     reused_from_vault: false,
     elapsed_ms: 1.0,
-    gate_stages: [{ name: '硬件扭矩锁立即释放 (T:210 cmd:0)', ok: !!d.ok, ms: 1.0, detail: JSON.stringify(d) }],
-    exec_output: d.ok ? '✅ 已下发硬件卸力急停，机械臂扭矩锁已关闭。' : ('急停失败: ' + d.error),
+    gate_stages: [{ name: '二级硬件扭矩锁释放 (T:210 cmd:0 — 实机请先托稳机械臂)', ok: !!d.ok, ms: 1.0, detail: JSON.stringify(d) }],
+    exec_output: d.ok ? '✅ 已下发物理卸力急停，机械臂扭矩锁已关闭。' : ('急停失败: ' + d.error),
     code: document.getElementById('codeView').textContent
   });
   pollState();

@@ -53,10 +53,12 @@ class RoArmSimState:
             self.t = 1.50  # 1.50 = open, 3.14 = closed
             self.torque_lock = True
             self.estop_active = False
+            self.estop_mode = "NONE"  # "NONE" | "HOLD_BRAKE" | "TORQUE_OFF"
             self.objects = copy.deepcopy(DEFAULT_OBJECTS)
             self.trail: List[Dict[str, float]] = [{"x": self.x, "y": self.y, "z": self.z}]
             self.cmd_log: List[Dict[str, Any]] = []
             self.crash_events: List[Dict[str, Any]] = []
+            self.torque_off_drops: List[Dict[str, Any]] = []
             self.fault_mode: str = ""
             self.fault_remaining: int = 0
             self.grip_slip_remaining: int = 0
@@ -146,12 +148,20 @@ class RoArmSimState:
                 held_obj["z"] = base_z
                 held_obj["stacked_on"] = None
             drop_gap = release_z - expected_z
-            if (not is_estop) and drop_gap > 45:
-                self.crash_events.append({
-                    "time": time.strftime("%H:%M:%S"),
-                    "reason": f"MIDAIR_DROP_CRASH ({held_obj['name']} 在半空 Z={release_z}mm 松爪摔落，距支撑面预期高度 {expected_z}mm 落差 {drop_gap}mm > 45mm)",
-                    "cmd": {"T": 106, "release_z": release_z, "expected_z": expected_z, "object": held_obj["id"]},
-                })
+            if drop_gap > 45:
+                if is_estop:
+                    self.torque_off_drops.append({
+                        "time": time.strftime("%H:%M:%S"),
+                        "reason": f"TORQUE_OFF_GRAVITY_DROP ({held_obj['name']} 在 T:210 cmd:0 卸力后自 Z={release_z}mm 坠落，落差 {drop_gap}mm)",
+                        "object": held_obj["id"],
+                        "drop_gap_mm": drop_gap,
+                    })
+                else:
+                    self.crash_events.append({
+                        "time": time.strftime("%H:%M:%S"),
+                        "reason": f"MIDAIR_DROP_CRASH ({held_obj['name']} 在半空 Z={release_z}mm 松爪摔落，距支撑面预期高度 {expected_z}mm 落差 {drop_gap}mm > 45mm)",
+                        "cmd": {"T": 106, "release_z": release_z, "expected_z": expected_z, "object": held_obj["id"]},
+                    })
 
     def _sync_held(self) -> None:
         for o in self.objects:
@@ -219,22 +229,34 @@ class RoArmSimState:
                     "b": j["b"], "s": j["s"], "e": j["e"], "t": j["t"],
                     "torqueLock": self.torque_lock,
                     "estop": self.estop_active,
+                    "estopMode": self.estop_mode,
                 }
 
             if t_code == 210:
                 val = int(cmd.get("cmd", 0))
+                hold_brake = (val == 1 and int(cmd.get("hold", 0)) == 1)
+                if hold_brake:
+                    self.torque_lock = True
+                    self.estop_active = True
+                    self.estop_mode = "HOLD_BRAKE"
+                    self.cmd_log.append({"time": now_str, "T": 210, "cmd": 1, "hold": 1, "note": "一级悬停锁止急停 (保持力矩防坠落)"})
+                    if len(self.cmd_log) > 60:
+                        del self.cmd_log[0]
+                    return {"ok": True, "T": 210, "torqueLock": True, "estop": True, "estopMode": "HOLD_BRAKE"}
                 self.torque_lock = (val == 1)
                 self.estop_active = (val == 0)
+                self.estop_mode = "TORQUE_OFF" if self.estop_active else "NONE"
                 if self.estop_active:
                     self._update_grip(1.50, is_estop=True)
-                self.cmd_log.append({"time": now_str, "T": 210, "cmd": val, "note": "硬件扭矩锁卸力急停" if val == 0 else "恢复扭矩锁"})
+                self.cmd_log.append({"time": now_str, "T": 210, "cmd": val, "note": "二级硬件扭矩锁卸力急停" if val == 0 else "恢复扭矩锁"})
                 if len(self.cmd_log) > 60:
                     del self.cmd_log[0]
-                return {"ok": True, "T": 210, "torqueLock": self.torque_lock}
+                return {"ok": True, "T": 210, "torqueLock": self.torque_lock, "estop": self.estop_active, "estopMode": self.estop_mode}
 
             if t_code == 100:
                 self.torque_lock = True
                 self.estop_active = False
+                self.estop_mode = "NONE"
                 self._animate_to(235.0, 0.0, 234.0, 1.50)
                 self.cmd_log.append({"time": now_str, "T": 100, "note": "回到安全待机原点"})
                 return {"ok": True, "T": 100, "x": self.x, "y": self.y, "z": self.z}
@@ -247,9 +269,10 @@ class RoArmSimState:
                 return {"ok": True, "T": 106, "t": round(self.t, 2)}
 
             if t_code in (104, 1041):
-                if not self.torque_lock:
+                if (not self.torque_lock) or self.estop_active:
                     self.torque_lock = True
                     self.estop_active = False
+                    self.estop_mode = "NONE"
                 nx = float(cmd.get("x", self.x))
                 ny = float(cmd.get("y", self.y))
                 nz = float(cmd.get("z", self.z))
@@ -318,6 +341,7 @@ class RoArmSimState:
                     "grip_pct": max(0, min(100, round((self.t - 1.50) / 1.64 * 100))),
                     "torque_lock": self.torque_lock,
                     "estop": self.estop_active,
+                    "estop_mode": self.estop_mode,
                     "joints": self._compute_joints(),
                 },
                 "objects": copy.deepcopy(self.objects),
@@ -326,6 +350,8 @@ class RoArmSimState:
                 "trail": list(self.trail[-50:]),
                 "cmd_log": list(self.cmd_log[-15:]),
                 "crash_events": list(self.crash_events[-10:]),
+                "torque_off_drops": list(self.torque_off_drops[-10:]),
+                "hardware_mode": "SIMULATOR",
             }
 
 
