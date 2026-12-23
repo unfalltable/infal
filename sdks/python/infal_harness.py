@@ -77,6 +77,17 @@ def sha256_file(path: Path) -> str:
     return sha256_bytes(path.read_bytes())
 
 
+def cosine_similarity(a: Sequence[float], b: Sequence[float]) -> float:
+    if not a or not b or len(a) != len(b):
+        return 0.0
+    dot = sum(x * y for x, y in zip(a, b))
+    na = math.sqrt(sum(x * x for x in a))
+    nb = math.sqrt(sum(y * y for y in b))
+    if na <= 1e-12 or nb <= 1e-12:
+        return 0.0
+    return dot / (na * nb)
+
+
 # =============================================================================
 # Infal CLI Kernel Bridge (Low-Level Verifier / Signer / Runner)
 # =============================================================================
@@ -419,11 +430,18 @@ class SkillVaultManager:
         and atomic constitution-upgrade invalidation cascade.
     """
 
-    def __init__(self, vault_dir: Path, db_path: Path, kernel: InfalKernelBridge) -> None:
+    def __init__(
+        self,
+        vault_dir: Path,
+        db_path: Path,
+        kernel: InfalKernelBridge,
+        embed_fn: Optional[Callable[[str], Sequence[float]]] = None,
+    ) -> None:
         self.vault_dir = Path(vault_dir)
         self.vault_dir.mkdir(parents=True, exist_ok=True)
         self.db_path = Path(db_path)
         self.kernel = kernel
+        self.embed_fn = embed_fn
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
@@ -440,6 +458,7 @@ class SkillVaultManager:
                 description TEXT NOT NULL,
                 tags_json TEXT DEFAULT '[]',
                 fast_triggers_json TEXT DEFAULT '[]',
+                embedding_json TEXT DEFAULT '',
                 source_path TEXT NOT NULL,
                 ibc_path TEXT NOT NULL,
                 source_sha256 TEXT NOT NULL,
@@ -454,7 +473,20 @@ class SkillVaultManager:
             CREATE INDEX IF NOT EXISTS idx_skills_status ON skills(status, reuse_count DESC);
             """
         )
+        # Forward-compatible migration for existing SQLite vaults
+        cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(skills)").fetchall()}
+        if "embedding_json" not in cols:
+            self._conn.execute("ALTER TABLE skills ADD COLUMN embedding_json TEXT DEFAULT ''")
         self._conn.commit()
+
+    def _compute_embedding_json(self, text: str) -> str:
+        if self.embed_fn is None:
+            return ""
+        try:
+            vec = [round(float(v), 6) for v in self.embed_fn(text)]
+            return json.dumps(vec) if vec else ""
+        except Exception:
+            return ""
 
     def close(self) -> None:
         self._conn.close()
@@ -509,19 +541,21 @@ class SkillVaultManager:
 
             src_sha = sha256_file(final_src)
             ibc_sha = sha256_file(final_ibc)
+            emb_json = self._compute_embedding_json(f"{title} {' '.join(tags)} {description}")
             now = time.time()
             self._conn.execute(
                 """
                 INSERT INTO skills(
-                    skill_id, title, description, tags_json, fast_triggers_json,
+                    skill_id, title, description, tags_json, fast_triggers_json, embedding_json,
                     source_path, ibc_path, source_sha256, ibc_sha256, constitution_sha256,
                     status, invalidated_reason, reuse_count, created_at, last_used_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', '', 1, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', '', 1, ?, ?)
                 ON CONFLICT(skill_id) DO UPDATE SET
                     title=excluded.title,
                     description=excluded.description,
                     tags_json=excluded.tags_json,
                     fast_triggers_json=excluded.fast_triggers_json,
+                    embedding_json=excluded.embedding_json,
                     source_path=excluded.source_path,
                     ibc_path=excluded.ibc_path,
                     source_sha256=excluded.source_sha256,
@@ -535,6 +569,7 @@ class SkillVaultManager:
                     safe_id, title, description,
                     json.dumps(list(tags), ensure_ascii=False),
                     json.dumps(list(fast_triggers), ensure_ascii=False),
+                    emb_json,
                     str(final_src), str(final_ibc), src_sha, ibc_sha, constitution_sha256,
                     now, now,
                 ),
@@ -566,18 +601,20 @@ class SkillVaultManager:
         """Fast metadata-only upsert (used for bulk index seeding / scale benchmarks)."""
         now = time.time()
         lu = float(last_used_at) if last_used_at is not None else now
+        emb_json = self._compute_embedding_json(f"{title} {' '.join(tags)} {description}")
         self._conn.execute(
             """
             INSERT OR REPLACE INTO skills(
-                skill_id, title, description, tags_json, fast_triggers_json,
+                skill_id, title, description, tags_json, fast_triggers_json, embedding_json,
                 source_path, ibc_path, source_sha256, ibc_sha256, constitution_sha256,
                 status, invalidated_reason, reuse_count, created_at, last_used_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, '', ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, '', ?, ?, ?)
             """,
             (
                 skill_id, title, description,
                 json.dumps(list(tags), ensure_ascii=False),
                 json.dumps(list(fast_triggers), ensure_ascii=False),
+                emb_json,
                 str(self.vault_dir / f"{skill_id}.infal"),
                 str(self.vault_dir / f"{skill_id}.ibc.json"),
                 "0" * 64, "0" * 64,
@@ -590,13 +627,14 @@ class SkillVaultManager:
 
     def retrieve_top_k(self, query: str, k: int = 6, include_archived: bool = False) -> Tuple[List[Dict[str, Any]], float]:
         """
-        Pure-stdlib BM25 + CJK-bigram hybrid Top-K recall over active Vault skills.
+        Pure-stdlib BM25 + CJK-bigram hybrid Top-K recall over active Vault skills,
+        optionally fused via Reciprocal Rank Fusion (RRF) with semantic vector embeddings (`embed_fn`).
         Guarantees O(1) prompt size regardless of whether the Vault holds 10 or 5,000+ skills.
         """
         t0 = time.monotonic()
         statuses = ("active", "archived") if include_archived else ("active",)
         rows = self._conn.execute(
-            f"SELECT skill_id, title, description, tags_json, reuse_count, last_used_at, status FROM skills "
+            f"SELECT skill_id, title, description, tags_json, embedding_json, reuse_count, last_used_at, status FROM skills "
             f"WHERE status IN ({','.join('?' for _ in statuses)})",
             statuses,
         ).fetchall()
@@ -605,6 +643,13 @@ class SkillVaultManager:
 
         q_tokens = tokenize_multilingual(query)
         q_counts = Counter(q_tokens)
+        q_vec: Optional[List[float]] = None
+        if self.embed_fn is not None and query.strip():
+            try:
+                q_vec = [float(v) for v in self.embed_fn(query)]
+            except Exception:
+                q_vec = None
+
         docs: List[Tuple[sqlite3.Row, Counter[str], int]] = []
         df: Counter[str] = Counter()
         total_len = 0
@@ -625,30 +670,73 @@ class SkillVaultManager:
         avgdl = total_len / max(1, n_docs)
         k1, b = 1.5, 0.75
 
-        scored: List[Tuple[float, Dict[str, Any]]] = []
+        bm25_scores: Dict[str, float] = {}
+        vec_scores: Dict[str, float] = {}
+        row_map: Dict[str, sqlite3.Row] = {}
+
         for r, c, dlen in docs:
+            sid = str(r["skill_id"])
+            row_map[sid] = r
             bm25 = 0.0
-            for term, qf in q_counts.items():
+            for term in q_counts:
                 tf = c.get(term, 0)
                 if tf == 0:
                     continue
                 idf = math.log(1.0 + (n_docs - df[term] + 0.5) / (df[term] + 0.5))
                 bm25 += idf * (tf * (k1 + 1.0)) / (tf + k1 * (1.0 - b + b * dlen / avgdl))
-            if bm25 <= 0.0 and q_counts:
-                continue
-            # Small bounded popularity tie-breaker (never overrides lexical match)
-            score = bm25 + 0.08 * math.log1p(max(0, int(r["reuse_count"])))
-            scored.append((
-                score,
-                {
-                    "skill_id": r["skill_id"],
-                    "title": r["title"],
-                    "description": r["description"],
-                    "tags": json.loads(r["tags_json"] or "[]"),
-                    "reuse_count": int(r["reuse_count"]),
-                    "score": round(score, 3),
-                },
-            ))
+            if bm25 > 0.0 or not q_counts:
+                bm25_scores[sid] = bm25 + 0.08 * math.log1p(max(0, int(r["reuse_count"])))
+
+            if q_vec is not None and r["embedding_json"]:
+                try:
+                    d_vec = json.loads(r["embedding_json"])
+                    cs = cosine_similarity(q_vec, d_vec)
+                    if cs > 0.15:
+                        vec_scores[sid] = cs
+                except Exception:
+                    pass
+
+        scored: List[Tuple[float, Dict[str, Any]]] = []
+        if q_vec is not None and vec_scores:
+            # Hybrid RRF (Reciprocal Rank Fusion): handles zero-lexical-overlap synonyms + exact matches!
+            bm25_ranked = [sid for sid, _ in sorted(bm25_scores.items(), key=lambda x: x[1], reverse=True)]
+            vec_ranked = [sid for sid, _ in sorted(vec_scores.items(), key=lambda x: x[1], reverse=True)]
+            bm25_rank = {sid: idx + 1 for idx, sid in enumerate(bm25_ranked)}
+            vec_rank = {sid: idx + 1 for idx, sid in enumerate(vec_ranked)}
+            rrf_k = 60.0
+            for sid in set(bm25_rank.keys()) | set(vec_rank.keys()):
+                r = row_map[sid]
+                rrf = 0.0
+                if sid in bm25_rank:
+                    rrf += 1.0 / (rrf_k + bm25_rank[sid])
+                if sid in vec_rank:
+                    rrf += 1.25 / (rrf_k + vec_rank[sid]) + 0.01 * vec_scores[sid]
+                scored.append((
+                    rrf,
+                    {
+                        "skill_id": sid,
+                        "title": r["title"],
+                        "description": r["description"],
+                        "tags": json.loads(r["tags_json"] or "[]"),
+                        "reuse_count": int(r["reuse_count"]),
+                        "score": round(rrf, 5),
+                        "vector_sim": round(vec_scores.get(sid, 0.0), 3),
+                    },
+                ))
+        else:
+            for sid, sc in bm25_scores.items():
+                r = row_map[sid]
+                scored.append((
+                    sc,
+                    {
+                        "skill_id": sid,
+                        "title": r["title"],
+                        "description": r["description"],
+                        "tags": json.loads(r["tags_json"] or "[]"),
+                        "reuse_count": int(r["reuse_count"]),
+                        "score": round(sc, 3),
+                    },
+                ))
 
         scored.sort(key=lambda x: x[0], reverse=True)
         elapsed_ms = round((time.monotonic() - t0) * 1000, 2)
@@ -780,6 +868,68 @@ class SkillVaultManager:
                 })
         pairs.sort(key=lambda x: x["similarity"], reverse=True)
         return pairs[:max_pairs]
+
+    def consolidate_skills(
+        self,
+        source_skill_ids: Sequence[str],
+        merged_skill_id: str,
+        title: str,
+        description: str,
+        merged_source_code: str,
+        tags: Sequence[str] = (),
+        fast_triggers: Sequence[str] = (),
+        constitution_sha256: str = "",
+        static_auditor: Optional[Callable[[str], List[str]]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Fail-Closed atomic skill consolidation:
+          1. Verifies & signs `merged_source_code` through the full 4-stage Infal gate + Ed25519 + 943-LOC TCB.
+          2. If ANY gate fails, leaves all original `source_skill_ids` untouched!
+          3. On success, inherits combined reuse counts and archives old fragmented skills cleanly.
+        """
+        ids = [s for s in source_skill_ids if s and s != merged_skill_id]
+        if not ids:
+            return {"ok": False, "error": "No source_skill_ids provided for consolidation"}
+
+        placeholders = ",".join("?" for _ in ids)
+        existing_rows = self._conn.execute(
+            f"SELECT skill_id, reuse_count FROM skills WHERE skill_id IN ({placeholders}) AND status = 'active'",
+            tuple(ids),
+        ).fetchall()
+        if not existing_rows:
+            return {"ok": False, "error": "No matching active skills found to consolidate"}
+
+        reg = self.register_verified_skill(
+            skill_id=merged_skill_id,
+            title=title,
+            description=description,
+            source_code=merged_source_code,
+            tags=tags,
+            fast_triggers=fast_triggers,
+            constitution_sha256=constitution_sha256,
+            static_auditor=static_auditor,
+        )
+        if not reg["ok"]:
+            return {"ok": False, "error": "Merged skill failed Infal gate; originals preserved untouched", "gate_result": reg}
+
+        combined_reuse = sum(int(r["reuse_count"]) for r in existing_rows)
+        self._conn.execute(
+            "UPDATE skills SET reuse_count = ? WHERE skill_id = ?",
+            (max(1, combined_reuse), reg["skill_id"]),
+        )
+        archived_ids = [str(r["skill_id"]) for r in existing_rows]
+        self._conn.execute(
+            f"UPDATE skills SET status = 'archived', invalidated_reason = ? WHERE skill_id IN ({','.join('?' for _ in archived_ids)})",
+            (f"consolidated_into:{reg['skill_id']}", *archived_ids),
+        )
+        self._conn.commit()
+        return {
+            "ok": True,
+            "merged_skill_id": reg["skill_id"],
+            "archived_skills": archived_ids,
+            "inherited_reuse_count": combined_reuse,
+            "tcb_invariants": reg["tcb_invariants"],
+        }
 
     def invalidate_on_constitution_change(
         self,
@@ -982,6 +1132,7 @@ class InfalHarness:
         profile_file: Optional[Path | str] = None,
         infal_bin: str = "",
         max_working_turns: int = 10,
+        embed_fn: Optional[Callable[[str], Sequence[float]]] = None,
     ) -> None:
         self.workspace_dir = Path(workspace_dir).resolve()
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
@@ -992,7 +1143,7 @@ class InfalHarness:
 
         self.kernel = InfalKernelBridge(infal_bin=infal_bin, work_dir=self.workspace_dir)
         self.memory = MemoryStore(self.db_path, max_working_turns=max_working_turns)
-        self.vault = SkillVaultManager(self.vault_dir, self.db_path, self.kernel)
+        self.vault = SkillVaultManager(self.vault_dir, self.db_path, self.kernel, embed_fn=embed_fn)
         self.constitution = ConstitutionGovernor(self.constitution_file, self.profile_file, self.kernel, self.vault)
 
     def close(self) -> None:

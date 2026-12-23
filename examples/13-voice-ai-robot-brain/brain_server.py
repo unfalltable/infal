@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from roarm_sim import RoArmSimState, make_sim_server
+from vision_bridge import HandEyeCalibrator, VisionStabilizer
 
 BASE_DIR = Path(__file__).resolve().parent
 VAULT_DIR = BASE_DIR / "skills_vault"
@@ -1082,6 +1083,8 @@ class VoiceRobotBrain:
         self.history: List[Dict[str, Any]] = []
         self.autonomous_enabled = False
         self.pending_proposal: Optional[Dict[str, Any]] = None
+        self.vision_calibrator = HandEyeCalibrator()
+        self.vision_stabilizer = VisionStabilizer(window_size=5, jump_threshold_mm=65.0, confirm_frames=2)
         self.llm_cfg: Dict[str, str] = {
             "provider": os.environ.get("INFAL_LLM_PROVIDER", "demo"),
             "api_key": os.environ.get("INFAL_LLM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY") or os.environ.get("GEMINI_API_KEY") or os.environ.get("OPENAI_API_KEY") or "",
@@ -1490,6 +1493,37 @@ class VoiceRobotBrain:
                 return {"ok": True, "action": "TORQUE_ESTOP_RELEASED", "robot": self.robot_addr, "raw": resp.read().decode("utf-8", errors="replace")}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
+
+    def calibrate_vision(
+        self,
+        pixel_points: List[Tuple[float, float]],
+        robot_points_mm: List[Tuple[float, float]],
+    ) -> Dict[str, Any]:
+        return self.vision_calibrator.calibrate(pixel_points, robot_points_mm)
+
+    def ingest_vision_frame(self, detections: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Ingest external camera detections (pixel u,v via homography OR direct x,y,z mm) through VisionStabilizer."""
+        results = []
+        for det in detections:
+            oid = str(det.get("id", "")).strip()
+            if not oid:
+                continue
+            conf = float(det.get("confidence", 1.0))
+            if "u" in det and "v" in det:
+                if not self.vision_calibrator.is_calibrated():
+                    results.append({"id": oid, "accepted": False, "reason": "NOT_CALIBRATED"})
+                    continue
+                x_mm, y_mm = self.vision_calibrator.pixel_to_mm(float(det["u"]), float(det["v"]))
+            else:
+                x_mm = float(det.get("x", 0.0))
+                y_mm = float(det.get("y", 0.0))
+            z_mm = float(det.get("z", det.get("z_mm", 55.0)))
+            res = self.vision_stabilizer.ingest(oid, x_mm, y_mm, z_mm, confidence=conf)
+            if res["accepted"] and res["pos"] is not None:
+                sx, sy, sz = res["pos"]
+                self.sim_state.move_object(oid, sx, sy, sz)
+            results.append({"id": oid, **res})
+        return {"ok": True, "results": results, "vision_stats": self.vision_stabilizer.stats()}
 
     # =========================================================================
     # L1 / L2 / L3 Constitution Governance & AI Co-Author (Human Sign-Off ONLY)
@@ -1955,7 +1989,22 @@ def main() -> int:
 
             if parsed.path == "/api/reset":
                 sim_state.reset()
+                brain.vision_stabilizer.reset()
                 self._send_json(200, {"ok": True})
+                return
+
+            if parsed.path == "/api/vision/calibrate":
+                try:
+                    px = [(float(p[0]), float(p[1])) for p in body.get("pixel_points", [])]
+                    mm = [(float(p[0]), float(p[1])) for p in body.get("robot_points_mm", [])]
+                    self._send_json(200, brain.calibrate_vision(px, mm))
+                except Exception as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if parsed.path == "/api/vision/update":
+                dets = body.get("detections", [])
+                self._send_json(200, brain.ingest_vision_frame(dets if isinstance(dets, list) else []))
                 return
 
             if parsed.path == "/api/config":

@@ -6,10 +6,10 @@ End-to-end demonstration of **voice-driven autonomous skill synthesis with perma
   <img src="../../docs/assets/demo13-voice-ai-robot-zh.gif" alt="Infal Demo 13 Live 5-Step Voice AI Robot Brain, Signed Skill Reuse & Failsafe E-Stop Showcase" width="100%">
 </p>
 
-## Automated 24-Case Functional, Red-Team, Swept-Path, Hardware Chaos & Constitution Suite (`24/24 PASS`)
+## Automated 26-Case Functional, Red-Team, Swept-Path, Hardware Chaos, Vision & Constitution Suite (`26/26 PASS`)
 
 ```bash
-# Run all 24 real CLI + RoArm-M2-S protocol + swept-path + hardware fault chaos cases (~28 s)
+# Run all 26 real CLI + RoArm-M2-S protocol + swept-path + hardware fault chaos + vision calibration cases (~30 s)
 python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/infal
 ```
 
@@ -39,6 +39,8 @@ python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/in
 | `T22` | **Hardware Chaos #2 — Mid-flight manual `T:210` E-stop**: Concurrent E-stop halts animation cleanly with zero deadlock and clean recovery |
 | `T23` | **Hardware Chaos #3 — 3-thread concurrent command contention**: Serialized safely via `exec_lock`; held-object wave & tabletop-release home cause `0` drops & `0` crashes |
 | `T24` | **Hardware Chaos #4 — Gripper slip / missing object ("抓空")**: Simulator preserves `held=False` without teleporting object (`0` crashes) |
+| `T25` | **Camera Hand-Eye Calibration + ±12mm Jitter & Glare Rejection ([vision_bridge.py](vision_bridge.py))**: 4-point projective homography (`RMS=0.0mm`), 5-frame median smoothing to ±2mm, 1-frame red-zone glare spike rejected, 2-frame real relocation tracked |
+| `T26` | **Sustained Vision Hallucination Defense-in-Depth**: Even when 3 consecutive hallucinated frames report a cup inside the red zone, Infal's runtime fence still hard-blocks & fires `T:210` E-stop (`0` crashes) |
 
 ## 3-Layer Safety Architecture (L1 Behavioral Rules / L2 Relational Invariants / L3 Hardware Calibration)
 

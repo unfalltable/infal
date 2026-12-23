@@ -249,6 +249,73 @@ def main() -> int:
                 return f"未签字硬拒绝 + 人类签字 Ed25519/TCB 12/12 生效 + 自动标废并禁跑旧技能 skill_legacy_fast_sweep"
         run_test("H05", "宪法治理权责分离 + 人类签字升级 + 技能库级联淘汰", h5)
 
+        # H6: Hybrid Semantic Vector + BM25 RRF Recall (zero-lexical-overlap synonym query)
+        def h6():
+            ws_vec = tmp_root / "workspace_vec"
+
+            def semantic_embed(text: str):
+                # Deterministic 4-dim semantic space: [container_move, weld_circuit, agriculture, finance]
+                v = [0.05, 0.05, 0.05, 0.05]
+                if any(k in text for k in ["容器", "挪走", "杯子", "水瓶", "抓取", "搬运"]):
+                    v[0] = 0.98
+                if any(k in text for k in ["焊接", "电路", "焊锡"]):
+                    v[1] = 0.98
+                if any(k in text for k in ["喷洒", "农药", "作物"]):
+                    v[2] = 0.98
+                if any(k in text for k in ["报表", "财务", "对账"]):
+                    v[3] = 0.98
+                return v
+
+            with InfalHarness(ws_vec, const_file, embed_fn=semantic_embed) as hv:
+                hv.vault.index_metadata_only("skill_pick_blue_cup", "抓取蓝色杯子搬运", "用夹爪安全提起蓝色杯子放到安全区", tags=["抓取", "杯子"])
+                hv.vault.index_metadata_only("skill_weld_pcb", "电路焊接工序", "对电路板执行自动焊锡作业", tags=["焊接", "电路"])
+                hv.vault.index_metadata_only("skill_spray_crop", "农药喷洒任务", "对作物区域均匀喷洒农药", tags=["喷洒", "农药"])
+                hv.vault.index_metadata_only("skill_finance_reconcile", "财务报表对账", "自动拉取财务数据核验对账", tags=["报表", "财务"])
+                hv.vault.commit_bulk()
+
+                # Query "把容器挪走" has ZERO lexical character overlap with "抓取蓝色杯子搬运"!
+                recalled, ms = hv.vault.retrieve_top_k("把容器挪走", k=3)
+                assert recalled and recalled[0]["skill_id"] == "skill_pick_blue_cup", f"RRF failed zero-overlap recall: {recalled}"
+                assert recalled[0].get("vector_sim", 0) > 0.9
+                return f"零字面重叠同义词查询「把容器挪走」通过混合 RRF 排第 1 命中 skill_pick_blue_cup (sim={recalled[0]['vector_sim']}, {ms}ms)"
+        run_test("H06", "可选向量 Embedding + BM25 混合 RRF 零字面重叠同义召回", h6)
+
+        # H7: Verified Atomic Skill Consolidation (rollback on bad merge + archive duplicates on valid merge)
+        def h7():
+            with InfalHarness(ws, const_file) as h:
+                # 1. Attempting consolidation with broken Infal code MUST fail closed & preserve originals!
+                bad_merge = h.vault.consolidate_skills(
+                    source_skill_ids=["skill_dup_cup_left", "skill_dup_cup_left_v2"],
+                    merged_skill_id="skill_unified_pick_place",
+                    title="统一参数化搬运技能",
+                    description="合并后的通用参数化抓取搬运技能",
+                    merged_source_code="程序：坏合并\n断言 1 等于 2，说明 \"故意不通过\"\n",
+                )
+                assert not bad_merge["ok"], f"bad merge should fail: {bad_merge}"
+                active_ids = {r["skill_id"] for r in h.vault._conn.execute("SELECT skill_id FROM skills WHERE status='active'").fetchall()}
+                assert "skill_dup_cup_left" in active_ids and "skill_dup_cup_left_v2" in active_ids, "originals were wrongly archived on failed merge!"
+
+                # 2. Valid merged skill passes 4-stage Infal gate + Ed25519 + 12/12 TCB -> inherits reuse count & archives old duplicates!
+                good_merge = h.vault.consolidate_skills(
+                    source_skill_ids=["skill_dup_cup_left", "skill_dup_cup_left_v2"],
+                    merged_skill_id="skill_unified_pick_place",
+                    title="统一参数化搬运技能",
+                    description="合并后的通用参数化抓取搬运技能",
+                    merged_source_code=VALID_SKILL,
+                    tags=["抓取", "搬运", "统一"],
+                    constitution_sha256=h.constitution.constitution_sha256(),
+                )
+                assert good_merge["ok"] and good_merge["tcb_invariants"] == 12, f"good merge failed: {good_merge}"
+                assert good_merge["inherited_reuse_count"] == 15, f"expected 8+7=15 reuse count: {good_merge}"
+                assert set(good_merge["archived_skills"]) == {"skill_dup_cup_left", "skill_dup_cup_left_v2"}
+                statuses = dict(h.vault._conn.execute(
+                    "SELECT skill_id, status FROM skills WHERE skill_id IN ('skill_dup_cup_left','skill_dup_cup_left_v2','skill_unified_pick_place')"
+                ).fetchall())
+                assert statuses["skill_unified_pick_place"] == "active"
+                assert statuses["skill_dup_cup_left"] == "archived" and statuses["skill_dup_cup_left_v2"] == "archived"
+                return "坏合并零破坏回滚 + 合法合并过 4道门禁/TCB 12/12，继承复用次数 15 并原子归档 2 个旧碎片技能"
+        run_test("H07", "技能生命周期原子合并（失败零破坏回滚 + 成功验签继承复用数并归档旧碎片）", h7)
+
         print(f"\n=== RESULT: {len(results)}/{len(results)} PASSED ===")
         return 0
     finally:

@@ -48,10 +48,10 @@ Sits **above** the Infal verifiable kernel (`infal` CLI / 943-LOC MIT TCB) to so
   - **Tier 2 — Semantic Memory**: upsert-by-key structured facts (`entity_origins`, `user_preferences`, `incident_lessons`).
   - **Tier 3 — Cold Episodic Log**: append-only archive queried on-demand for post-mortems; **never dumped raw into prompts**.
 - **Scalable Ed25519 Signed Skill Vault (`SkillVaultManager`)**:
-  - Local pure-stdlib **BM25 + CJK-bigram Top-K skill recall** (`30.1 ms` over `1,003` skills, target ranked `#1`, planner prompt bounded at `2,414` chars).
+  - Local pure-stdlib **BM25 + CJK-bigram Top-K skill recall** (`~31 ms` over `1,003` skills, target ranked `#1`, planner prompt bounded at `~2,413` chars), with optional **`embed_fn` Reciprocal Rank Fusion (RRF)** for zero-lexical-overlap semantic synonym recall.
   - **High-Frequency Fast-Path**: deterministic `0 ms` LLM routing for verified high-reuse commands.
   - **Fail-Closed Execution**: verifies SHA-256 + Ed25519 + 12/12 MIT TCB + constitution version before running any skill.
-  - **Lifecycle Governance**: `gc_cold_skills()` archival, `find_duplicate_candidates()` merge suggestions, and automatic invalidation cascade when the safety constitution upgrades.
+  - **Lifecycle Governance**: `gc_cold_skills()` archival, `find_duplicate_candidates()` cluster scanner, **Fail-Closed atomic `consolidate_skills()`** (verifies merged skill via 4-stage gate + TCB `12/12` before inheriting reuse count & archiving old fragments; rolls back untouched on failure), and automatic invalidation cascade when the safety constitution upgrades.
 - **L1 / L2 / L3 Constitution Governor (`ConstitutionGovernor`)**:
   - Enforces **Separation of Powers** in code: `approve_upgrade(..., human_confirmed=False)` raises `PermissionError("SEPARATION_OF_POWERS_BLOCKED")`.
   - Human sign-off runs `infal check` + `infal test` + Ed25519/TCB signing and automatically invalidates violating cached skills.
@@ -68,7 +68,7 @@ with InfalHarness("./agent_workspace", "./constitution.infal") as harness:
     print(pkg["telemetry"])  # context_chars, retrieval_ms, recalled_skills, fast_path_hit
 ```
 
-Verify locally (`5/5 PASS`, including 1,003-skill scale & tamper/governance tests):
+Verify locally (`7/7 PASS`, including 1,003-skill scale, RRF semantic recall, atomic consolidation & governance tests):
 
 ```bash
 python sdks/python/test_infal_harness.py

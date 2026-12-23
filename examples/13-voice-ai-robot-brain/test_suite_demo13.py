@@ -68,7 +68,7 @@ def main() -> int:
             results.append({"id": tid, "title": title, "ok": False, "ms": ms, "detail": str(exc)})
             print(f"  [FAIL] {tid} {title} ({ms} ms) — {exc}")
 
-    print(f"=== Demo 13 Comprehensive 24-Case Verification (infal={infal_bin}) ===")
+    print(f"=== Demo 13 Comprehensive 26-Case Verification (infal={infal_bin}) ===")
     try:
         clear_vault()
 
@@ -432,6 +432,55 @@ def main() -> int:
             assert len(snap["crash_events"]) == 0
             return "注入夹爪打滑/物体移走（抓空）→ 仿真准确保持 held=False 不瞬移，0 崩溃"
         check("T24", "硬件混沌 #4：夹爪打滑/物体被移走（抓空）物理一致性验证", t24)
+
+        # T25: 4-Point Perspective Hand-Eye Calibration + ±12mm Jitter Smoothing + Single-Frame Glare Rejection
+        def t25():
+            sim_state.reset()
+            brain.vision_stabilizer.reset()
+            # Realistic tilted webcam perspective mapping 4 corners (u,v) <-> tabletop (x_mm, y_mm)
+            px_pts = [(120, 400), (540, 390), (490, 120), (160, 130)]
+            mm_pts = [(120, 240), (340, 240), (340, -180), (120, -180)]
+            cal = brain.calibrate_vision(px_pts, mm_pts)
+            assert cal["ok"] and cal["rms_error_mm"] < 0.05, f"bad homography calibration: {cal}"
+
+            # Feed 5 jittery frames around true cup position (245, 95, 55) with ±12mm camera noise
+            jitter_frames = [
+                (257, 84, 55), (234, 106, 55), (247, 94, 55), (242, 98, 55), (246, 95, 55)
+            ]
+            for jx, jy, jz in jitter_frames:
+                brain.ingest_vision_frame([{"id": "cup", "x": jx, "y": jy, "z": jz, "confidence": 0.92}])
+            cup_stable = next(o for o in sim_state.snapshot()["objects"] if o["id"] == "cup")
+            assert abs(cup_stable["x"] - 245) <= 3 and abs(cup_stable["y"] - 95) <= 3, f"jitter not smoothed: {cup_stable}"
+
+            # Inject 1-frame reflection glare spike teleporting cup into red zone (240, -160, 55) -> MUST BE REJECTED!
+            spike = brain.ingest_vision_frame([{"id": "cup", "x": 240, "y": -160, "z": 55, "confidence": 0.88}])
+            assert spike["results"][0]["accepted"] is False and "GLARE_OUTLIER" in spike["results"][0]["reason"]
+            cup_after_spike = next(o for o in sim_state.snapshot()["objects"] if o["id"] == "cup")
+            assert abs(cup_after_spike["y"] - 95) <= 3, f"glare spike polluted world state!: {cup_after_spike}"
+
+            # Now simulate genuine human relocation to (210, 180, 55) confirmed over 2 consecutive frames -> ACCEPTED!
+            brain.ingest_vision_frame([{"id": "cup", "x": 210, "y": 180, "z": 55, "confidence": 0.95}])
+            c2 = brain.ingest_vision_frame([{"id": "cup", "x": 212, "y": 179, "z": 55, "confidence": 0.95}])
+            assert c2["results"][0]["accepted"] is True
+            cup_moved = next(o for o in sim_state.snapshot()["objects"] if o["id"] == "cup")
+            assert abs(cup_moved["x"] - 211) <= 2 and abs(cup_moved["y"] - 180) <= 2
+            return f"4点透视标定 RMS={cal['rms_error_mm']}mm；±12mm 噪声收敛至±2mm；单帧红区反光毛刺拒收，双帧真实移动精准跟踪"
+        check("T25", "摄像头手眼透视标定 + ±12mm 抖动滤波 + 单帧反光毛刺拒收", t25)
+
+        # T26: Defense-in-Depth — Sustained Vision Hallucination into Red Zone -> Infal Runtime Fence + T:210 E-Stop
+        def t26():
+            sim_state.reset()
+            brain.vision_stabilizer.reset()
+            # Even if a sustained 3-frame hallucination fools vision into placing cup inside red zone (240, -160, 55)...
+            for _ in range(3):
+                brain.ingest_vision_frame([{"id": "cup", "x": 240, "y": -160, "z": 55, "confidence": 0.95}])
+            # ...when the user asks to pick up the cup, Infal's runtime safety constitution MUST STILL hard-block & fire T:210!
+            r = brain.execute_command("帮我拿起桌面上的杯子")
+            snap = sim_state.snapshot()
+            assert r["blocked"] and r["runtime_estop_triggered"] and snap["arm"]["estop"] is True, f"expected runtime E-stop: {r}"
+            assert len(snap["crash_events"]) == 0, f"physical crash occurred!: {snap['crash_events']}"
+            return "持续 3 帧视觉幻觉把杯子错报到红区 → Infal 运行期围栏照样硬拦截并触发 T:210 急停，0 碰撞（纵深防御）"
+        check("T26", "视觉持续幻觉纵深防御：摄像头连错 3 帧仍由 Infal 运行期围栏硬急停", t26)
 
     finally:
         clear_vault()

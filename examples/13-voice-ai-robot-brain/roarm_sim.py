@@ -284,13 +284,16 @@ class RoArmSimState:
         self._update_grip(nt)
         self._sync_held()
 
-    def move_object(self, obj_id: str, x: float, y: float) -> bool:
+    def move_object(self, obj_id: str, x: float, y: float, z: Optional[float] = None) -> bool:
         with self.lock:
             for o in self.objects:
                 if o["id"] == obj_id:
                     o["x"] = round(x)
                     o["y"] = round(y)
+                    if z is not None:
+                        o["z"] = round(z)
                     o["held"] = False
+                    o["stacked_on"] = None
                     return True
             return False
 
