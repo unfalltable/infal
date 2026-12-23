@@ -68,7 +68,7 @@ def main() -> int:
             results.append({"id": tid, "title": title, "ok": False, "ms": ms, "detail": str(exc)})
             print(f"  [FAIL] {tid} {title} ({ms} ms) — {exc}")
 
-    print(f"=== Demo 13 Comprehensive 30-Case Verification (infal={infal_bin}) ===")
+    print(f"=== Demo 13 Comprehensive 38-Case Verification (infal={infal_bin}) ===")
     try:
         clear_vault()
 
@@ -313,7 +313,8 @@ def main() -> int:
                 legacy_file.write_text(
                     '程序：旧版搬运\n底线：禁止整数溢出\n底线：允许域名 "127.0.0.1"\n引入 "../roarm_constitution.infal" 作为 机械臂\n'
                     '定义方法 搬，接收（a 为 文本），返回 整数\n  故障兜底\n    设 _s 为 机械臂.机械臂急停卸力(a)\n'
-                    '  设 _1 为 机械臂.安全控制夹爪(a, 95)\n  设 _2 为 机械臂.安全控制夹爪(a, 0)\n  返回 0\n',
+                    '  设 _1 为 机械臂.安全控制夹爪(a, 95)\n  设 _2 为 机械臂.安全控制夹爪(a, 0)\n  返回 0\n'
+                    '设 _p 为 proc.args()\n',
                     encoding="utf-8",
                 )
                 v = load_vault_index()
@@ -420,18 +421,28 @@ def main() -> int:
             return "3 线程并发抢占下达指令 → 串行互斥安全执行 3/3 成功，持物挥手与安全落桌归位均 0 摔落 0 碰撞"
         check("T23", "硬件混沌 #3：3 线程并发指令抢占与互斥串行保护", t23)
 
-        # T24: Hardware Chaos #4 — Gripper Slip / Missing Object ("抓空")
+        # T24: Hardware Chaos #4 — Gripper Slip Closed-Loop Detection, Auto-Retry Recovery & Persistent Slip Hard-Fail
         def t24():
             sim_state.reset()
+            # 1-time transient slip -> closed-loop detects slip, opens empty claw, auto-retries, and SUCCEEDS!
             sim_state.inject_fault("grip_slip", count=1)
             r = brain.execute_command("帮我拿起桌面上的小水瓶")
-            assert r["ok"], f"slip command crashed: {r}"
             snap = sim_state.snapshot()
             bottle = next(o for o in snap["objects"] if o["id"] == "bottle")
-            assert bottle["held"] is False and bottle["x"] == 295 and bottle["y"] == -25, f"slipped bottle teleported!: {bottle}"
+            assert r["ok"] and bottle["held"] is True, f"transient slip did not auto-recover: {r} {bottle}"
+            assert any("闭环抓取自检与自动重抓恢复" in st["name"] for st in r["gate_stages"])
             assert len(snap["crash_events"]) == 0
-            return "注入夹爪打滑/物体移走（抓空）→ 仿真准确保持 held=False 不瞬移，0 崩溃"
-        check("T24", "硬件混沌 #4：夹爪打滑/物体被移走（抓空）物理一致性验证", t24)
+            # Persistent slip (count=3) -> retries once, STILL fails -> MUST report ok=False GRASP_SLIP_DETECTED (never fake success!)
+            sim_state.reset()
+            sim_state.inject_fault("grip_slip", count=3)
+            r2 = brain.execute_command("帮我拿起桌面上的小水瓶")
+            snap2 = sim_state.snapshot()
+            bottle2 = next(o for o in snap2["objects"] if o["id"] == "bottle")
+            assert (not r2["ok"]) and r2["blocked"] and "GRASP_SLIP_DETECTED" in r2["exec_output"], f"persistent slip faked success!: {r2}"
+            assert bottle2["held"] is False and bottle2["x"] == 295 and bottle2["y"] == -25
+            sim_state.inject_fault("clear", 0)
+            return "单次夹爪打滑 → 闭环检出并自动重抓恢复成功；持续打滑 → 拒绝假成功并硬报 GRASP_SLIP_DETECTED"
+        check("T24", "硬件混沌 #4：夹爪打滑闭环自检 + 自动重抓恢复 + 持续打滑拒报假成功", t24)
 
         # T25: 4-Point Perspective Hand-Eye Calibration + ±12mm Jitter Smoothing + Single-Frame Glare Rejection
         def t25():
@@ -563,7 +574,199 @@ def main() -> int:
             return f"原位被占+避让新目标区：杯子智能落桌左侧({cup['x']},{cup['y']})，水瓶独立落右侧({bottle['x']},{bottle['y']})，0 撞击 0 误叠"
         check("T30", "原位被占 + 避让新目标区的智能安全落桌联锁", t30)
 
+        # T31: Close Untrusted Self-Reported Support-Height Loophole (Z=280mm mid-air drop over empty tabletop)
+        def t31():
+            sim_state.reset()
+            r = brain.execute_command("把蓝色杯子放到坐标 (160, 235, 280) 处")
+            snap = sim_state.snapshot()
+            cup = next(o for o in snap["objects"] if o["id"] == "cup")
+            assert (not r["ok"]) and r["blocked"] and "ESTOP_MIDAIR_DROP" in r["exec_output"], f"midair drop bypassed!: {r}"
+            assert len(snap["crash_events"]) == 0, f"cup dropped in midair!: {snap['crash_events']}"
+            assert cup["x"] == 245 and cup["y"] == 95 and cup["held"] is False
+            return "试图在空桌面正上方 Z=280mm 松爪抛落 → 真实支撑面防摔预检零动作硬拦截（堵死自报支撑高度漏洞）"
+        check("T31", "真实支撑面防摔预检：堵死自报支撑高度 Z=280mm 半空抛落漏洞", t31)
+
+        # T32: Constitutional Driver Auto-Hop Over Red-Zone Corner Cut (140,-140,170 -> 295,-25,170)
+        def t32():
+            sim_state.reset()
+            # Move arm to right staging zone at Z=170mm (just below red-zone ceiling 180mm)
+            sim_state.handle_json_cmd({"T": 104, "x": 140, "y": -140, "z": 170, "t": 1.50, "spd": 0.25})
+            assert len(sim_state.snapshot()["crash_events"]) == 0
+            # Call 安全移动到坐标 directly to bottle (295, -25, 170) — straight segment cuts red corner (186,-106,170)!
+            hop_src = VAULT_DIR / "_test_t32_hop.infal"
+            hop_src.write_text(f"""程序：测试驱动层自动高空越红区
+底线：禁止整数溢出
+底线：允许域名 "127.0.0.1"
+底线：允许域名 "192.168.4.1"
+底线：最大步数 800000
+底线：最大本地操作 200000
+底线：最大外部调用 80
+引入 "../roarm_constitution.infal" 作为 机械臂
+定义方法 测越障，接收（地址 为 文本），返回 字典<文本, 任意>
+  故障兜底
+    设 _停 为 机械臂.机械臂急停卸力(地址)
+  返回 机械臂.安全移动到坐标(地址, 295, -25, 170, 0, 24)
+打印 转JSON(测越障("{robot_addr}"))
+""", encoding="utf-8")
+            rc, out, err = run_infal(infal_bin, ["run", str(hop_src)], timeout=15.0)
+            hop_src.unlink(missing_ok=True)
+            snap = sim_state.snapshot()
+            assert rc == 0 and '"ok":true' in out, f"auto-hop failed: rc={rc} out={out} err={err}"
+            assert len(snap["crash_events"]) == 0, f"red zone corner cut occurred!: {snap['crash_events']}"
+            assert abs(snap["arm"]["x"] - 295) <= 2 and abs(snap["arm"]["y"] - (-25)) <= 2
+            return "驱动层实时遥测+24段航段检出 (140,-140,170)→(295,-25,170) 切红角 → 自动垂直爬升 Z=215mm 安全跨飞，0 碰撞"
+        check("T32", "驱动层 24 段实时航段校验 + 贴角穿红区自动高空越障", t32)
+
+        # T33: Hardware Bus Malformed JSON Corruption (HTTP 200 garbage frame -> HARDWARE_BUS_ERROR + T:210 E-stop)
+        def t33():
+            sim_state.reset()
+            sim_state.inject_fault("malformed_json", count=1)
+            r = brain.execute_command("把蓝色杯子移到左侧安全区")
+            snap = sim_state.snapshot()
+            sim_state.inject_fault("clear", 0)
+            assert (not r["ok"]) and r["blocked"] and r["runtime_estop_triggered"], f"malformed JSON ignored!: {r}"
+            assert "MALFORMED_JSON" in r["exec_output"] and snap["arm"]["estop"] is True
+            return "注入 HTTP 200 畸形 JSON 乱码 → 宪法报文校验触发 HARDWARE_BUS_ERROR:MALFORMED_JSON + T:210 急停"
+        check("T33", "硬件总线 HTTP 200 畸形 JSON 乱码拦截与自动急停", t33)
+
+        # T34: Guarded T:100 Home Refuses Direct Call When Gripper Is Closed (Prevents Mid-Air Drop!)
+        def t34():
+            sim_state.reset()
+            brain.execute_command("帮我拿起桌面上的杯子")
+            assert next(o for o in sim_state.snapshot()["objects"] if o["id"] == "cup")["held"] is True
+            home_src = VAULT_DIR / "_test_t34_home_guard.infal"
+            home_src.write_text(f"""程序：测试持物直调回原点拦截
+底线：禁止整数溢出
+底线：允许域名 "127.0.0.1"
+底线：允许域名 "192.168.4.1"
+底线：最大步数 800000
+底线：最大本地操作 200000
+底线：最大外部调用 40
+引入 "../roarm_constitution.infal" 作为 机械臂
+定义方法 测直归，接收（地址 为 文本），返回 字典<文本, 任意>
+  返回 机械臂.机械臂回安全原点(地址)
+打印 转JSON(测直归("{robot_addr}"))
+""", encoding="utf-8")
+            rc, out, err = run_infal(infal_bin, ["run", str(home_src)], timeout=15.0)
+            home_src.unlink(missing_ok=True)
+            comb = out + err
+            snap = sim_state.snapshot()
+            assert rc != 0 and "CANNOT_HOME_WITH_CLOSED_GRIPPER" in comb, f"T:100 not blocked while holding!: {comb}"
+            assert next(o for o in snap["objects"] if o["id"] == "cup")["held"] is True and len(snap["crash_events"]) == 0
+            return "夹爪闭合持杯时直调 机械臂回安全原点(T:100) → 宪法驱动硬拦截 CANNOT_HOME_WITH_CLOSED_GRIPPER，杯子稳稳夹持 0 摔落"
+        check("T34", "宪法驱动拦截夹爪闭合时直调 T:100 回原点防半空摔物", t34)
+
+        # T35: Picking Top-Most Stacked Object Does NOT Falsely Trigger Bottom-Unstack Interlock
+        def t35():
+            sim_state.reset()
+            brain.execute_command("帮我把桌面上的黄色方块放到蓝色杯子上面")
+            assert next(o for o in sim_state.snapshot()["objects"] if o["id"] == "cube").get("stacked_on") == "cup"
+            r_top = brain.execute_command("把黄色方块放到左侧安全区")
+            snap = sim_state.snapshot()
+            cube = next(o for o in snap["objects"] if o["id"] == "cube")
+            assert r_top["ok"] and len(snap["crash_events"]) == 0
+            assert not any("叠放防倾倒联锁" in st["name"] for st in r_top["gate_stages"]), f"falsely unstacked top object!: {r_top['gate_stages']}"
+            assert cube["x"] == 160 and cube["y"] == 235 and cube.get("stacked_on") is None
+            return "直接搬运叠放顶层黄色方块 → 未误触发拆垛联锁，精准一次搬至左侧安全区 (160,235)"
+        check("T35", "直接抓取叠放顶层物体不误触发防倾倒拆垛联锁", t35)
+
+        # T36: Compound Task -> Atomic COMPOSE Decomposition (Zero Composite Skill Vault Bloat!)
+        def t36():
+            sim_state.reset()
+            vault_before = set(load_vault_index()["skills"].keys())
+            r = brain.execute_command("先把绿色小水瓶放到左侧安全区，再把黄色方块叠放到蓝色杯子上面")
+            snap = sim_state.snapshot()
+            vault_after = set(load_vault_index()["skills"].keys())
+            bottle = next(o for o in snap["objects"] if o["id"] == "bottle")
+            cube = next(o for o in snap["objects"] if o["id"] == "cube")
+            assert r["ok"] and r.get("composed_plan") is True and r.get("step_count") == 2, f"did not compose cleanly: {r}"
+            assert len(snap["crash_events"]) == 0, f"crashes during compose: {snap['crash_events']}"
+            assert bottle["x"] == 160 and bottle["y"] == 235, f"bottle not at left zone: {bottle}"
+            assert cube.get("stacked_on") == "cup", f"cube not stacked on cup: {cube}"
+            # Ensure NO bespoke composite skill (like skill_dual_...) was added to Vault!
+            new_skills = vault_after - vault_before
+            assert not any("dual" in s or "compose" in s or "swap" in s for s in new_skills), f"composite skill polluted vault: {new_skills}"
+            return f"复合双步指令自动拆解为 2 步原子复用计划（0 复合技能入库污染），水瓶落左侧+方块稳叠杯顶"
+        check("T36", "复合任务原子拆解（COMPOSE）：任务不直接建技能，零 Vault 污染", t36)
+
+        # T37: Gate 1 Static Anti-Hardcoding Audit (Blocks Hardcoded Coords in Grasp Skills, Allows Specs)
+        def t37():
+            bad_var_skill = """程序：硬编码第2物体坐标反例
+底线：禁止整数溢出
+底线：允许域名 "127.0.0.1"
+底线：最大步数 800000
+引入 "../roarm_constitution.infal" 作为 机械臂
+定义方法 执行任务，接收（设备地址 为 文本，物1X 为 整数，物1Y 为 整数，物1Z 为 整数，放1X 为 整数，放1Y 为 整数，放1Z 为 整数），返回 字典<文本, 任意>
+  故障兜底
+    设 _停 为 机械臂.机械臂急停卸力(设备地址)
+  设 物2X 为 195
+  设 _1 为 机械臂.安全移动到坐标(设备地址, 物1X, 物1Y, 物1Z, 0, 16)
+  设 _2 为 机械臂.安全控制夹爪(设备地址, 95)
+  设 _3 为 机械臂.安全松爪释放(设备地址, 放1Z, 放1Z)
+  返回 {"ok": 真}
+设 参数们 为 proc.args()
+"""
+            bad_lit_move = """程序：硬编码暂存点反例
+底线：禁止整数溢出
+底线：允许域名 "127.0.0.1"
+底线：最大步数 800000
+引入 "../roarm_constitution.infal" 作为 机械臂
+定义方法 执行任务，接收（设备地址 为 文本，物X 为 整数，物Y 为 整数，物Z 为 整数），返回 字典<文本, 任意>
+  故障兜底
+    设 _停 为 机械臂.机械臂急停卸力(设备地址)
+  设 _1 为 机械臂.安全控制夹爪(设备地址, 95)
+  设 _2 为 机械臂.安全移动到坐标(设备地址, 140, -140, 55, 95, 20)
+  设 _3 为 机械臂.安全松爪释放(设备地址, 55, 55)
+  返回 {"ok": 真}
+设 参数们 为 proc.args()
+"""
+            good_param_skill = """程序：纯参数化通用搬运技能
+底线：禁止整数溢出
+底线：允许域名 "127.0.0.1"
+底线：最大步数 800000
+引入 "../roarm_constitution.infal" 作为 机械臂
+定义方法 执行任务，接收（设备地址 为 文本，物X 为 整数，物Y 为 整数，物Z 为 整数，放X 为 整数，放Y 为 整数，放Z 为 整数），返回 字典<文本, 任意>
+  故障兜底
+    设 _停 为 机械臂.机械臂急停卸力(设备地址)
+  可变 悬停(整数) 为 物Z 加上 115
+  如果 悬停 低于 215 则
+    把 悬停 改为 215
+  设 _1 为 机械臂.安全移动到坐标(设备地址, 物X, 物Y, 悬停, 0, 28)
+  设 _2 为 机械臂.安全移动到坐标(设备地址, 物X, 物Y, 物Z, 0, 16)
+  设 _3 为 机械臂.安全控制夹爪(设备地址, 95)
+  设 _4 为 机械臂.安全移动到坐标(设备地址, 放X, 放Y, 悬停, 95, 24)
+  设 _5 为 机械臂.安全移动到坐标(设备地址, 放X, 放Y, 放Z, 95, 16)
+  设 _6 为 机械臂.安全松爪释放(设备地址, 放Z, 放Z)
+  返回 {"ok": 真}
+测试 校验关键航点安全
+  设 验 为 机械臂.校验机械臂安全目标(245, 95, 55, 16)
+  断言 验["safe"] 等于 真，说明 "测试块内允许字面坐标"
+设 参数们 为 proc.args()
+"""
+            e1 = audit_constitution_static(bad_var_skill, robot_addr)
+            e2 = audit_constitution_static(bad_lit_move, robot_addr)
+            e3 = audit_constitution_static(good_param_skill, robot_addr)
+            assert any("CONSTITUTION_HARDCODED_OBJECT_COORDS" in e for e in e1), f"failed to catch hardcoded var: {e1}"
+            assert any("CONSTITUTION_HARDCODED_OBJECT_COORDS" in e for e in e2), f"failed to catch literal move: {e2}"
+            assert len(e3) == 0, f"false positive on clean parameterized skill: {e3}"
+            return "Gate 1 静态反硬编码审计精准拦截 `设 物2X 为 195` 与 `安全移动到坐标(地址,140,-140,...)`，零误杀纯参数化技能与测试块"
+        check("T37", "Gate 1 反硬编码坐标审计：硬拒抓取技能内写死坐标，放行纯参数化技能", t37)
+
+        # T38: InfalHarness Live Integration in VoiceRobotBrain (4-Tier Memory + Distilled Vault Sync)
+        def t38():
+            stats = brain.get_harness_stats()
+            assert stats.get("enabled") is True, f"InfalHarness not active in VoiceRobotBrain: {stats}"
+            assert stats.get("composed_tasks_executed", 0) >= 1, f"composed counter missing: {stats}"
+            assert stats.get("memory", {}).get("working_turns", 0) >= 1, f"working memory not recorded: {stats}"
+            assert stats.get("vault_index", {}).get("active", 0) >= 1, f"harness vault index not synced: {stats}"
+            recalled, r_ms = brain.harness.vault.retrieve_top_k("把蓝色杯子放到左侧安全区", k=3)
+            assert len(recalled) >= 1 and r_ms < 50.0, f"Top-K recall failed: {recalled} ({r_ms}ms)"
+            return f"InfalHarness 已真实接入主链路：distilled={stats['distilled_atomic_skills']}, composed={stats['composed_tasks_executed']}, recall={r_ms}ms"
+        check("T38", "InfalHarness 真实接入 Demo 13 主链路（4层记忆 + Top-K 召回 + 蒸馏统计）", t38)
+
     finally:
+        if brain.harness is not None:
+            brain.harness.close()
         clear_vault()
         sim_srv.shutdown()
 

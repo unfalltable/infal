@@ -38,38 +38,21 @@ Supports zero-dependency `infal mcp` JSON-RPC bridge (`checkSource`, `runSource`
 
 ---
 
-## Upper-Layer Long-Running Agent & Robot Harness (`sdks/python/infal_harness.py` — Zero Dependencies, SQLite)
+## Upper-Layer Long-Running Agent & Robot Harness (`infal-harness`)
 
-Sits **above** the Infal verifiable kernel (`infal` CLI / 943-LOC MIT TCB) to solve long-horizon operation as an autonomous robot or enterprise agent accumulates hundreds of skills and thousands of historical turns — keeping LLM planner context **strictly `O(1)` bounded**:
+The upper-layer cognitive, memory, skill distillation, multi-step atomic composition, closed-loop guard, and constitutional governance SDK is now maintained in its own dedicated standalone repository:
 
-- **4-Tier Bounded Memory (`MemoryStore`, SQLite WAL)**:
-  - **Tier 0 — Live World State**: real-time sensor/perception truth (never overwritten by stale memory).
-  - **Tier 1 — Working Memory**: fixed sliding window (`max_working_turns`, auto-pruned).
-  - **Tier 2 — Semantic Memory**: upsert-by-key structured facts (`entity_origins`, `user_preferences`, `incident_lessons`).
-  - **Tier 3 — Cold Episodic Log**: append-only archive queried on-demand for post-mortems; **never dumped raw into prompts**.
-- **Scalable Ed25519 Signed Skill Vault (`SkillVaultManager`)**:
-  - Local pure-stdlib **BM25 + CJK-bigram Top-K skill recall** (`~31 ms` over `1,003` skills, target ranked `#1`, planner prompt bounded at `~2,413` chars), with optional **`embed_fn` Reciprocal Rank Fusion (RRF)** for zero-lexical-overlap semantic synonym recall.
-  - **High-Frequency Fast-Path**: deterministic `0 ms` LLM routing for verified high-reuse commands.
-  - **Fail-Closed Execution**: verifies SHA-256 + Ed25519 + 12/12 MIT TCB + constitution version before running any skill.
-  - **Lifecycle Governance**: `gc_cold_skills()` archival, `find_duplicate_candidates()` cluster scanner, **Fail-Closed atomic `consolidate_skills()`** (verifies merged skill via 4-stage gate + TCB `12/12` before inheriting reuse count & archiving old fragments; rolls back untouched on failure), and automatic invalidation cascade when the safety constitution upgrades.
-- **L1 / L2 / L3 Constitution Governor (`ConstitutionGovernor`)**:
-  - Enforces **Separation of Powers** in code: `approve_upgrade(..., human_confirmed=False)` raises `PermissionError("SEPARATION_OF_POWERS_BLOCKED")`.
-  - Human sign-off runs `infal check` + `infal test` + Ed25519/TCB signing and automatically invalidates violating cached skills.
-
-```python
-from infal_harness import InfalHarness
-
-with InfalHarness("./agent_workspace", "./constitution.infal") as harness:
-    harness.memory.set_world_state({"objects": [{"id": "bottle", "x": 160, "y": 235, "z": 70}]})
-    harness.memory.set_entity_origin("bottle", {"x": 295, "y": -25, "z": 70})
-
-    # Always O(1) bounded even with 1,000+ skills and 500+ cold episodes
-    pkg = harness.build_planner_context("帮我把桌上的绿色小水瓶放回原位", top_k_skills=6)
-    print(pkg["telemetry"])  # context_chars, retrieval_ms, recalled_skills, fast_path_hit
-```
-
-Verify locally (`7/7 PASS`, including 1,003-skill scale, RRF semantic recall, atomic consolidation & governance tests):
+- **Repository**: [https://github.com/unfalltable/infal-harness](https://github.com/unfalltable/infal-harness)
+- **Install (Zero Third-Party Dependencies — Pure Python 3 Stdlib + SQLite WAL)**:
 
 ```bash
-python sdks/python/test_infal_harness.py
+pip install git+https://github.com/unfalltable/infal-harness.git
 ```
+
+Core capabilities verified in `infal-harness` (`11/11` tests `H01–H11`):
+- **4-Tier Bounded SQLite Memory (`MemoryStore`)**: Tier 0 live world state, Tier 1 bounded sliding working window, Tier 2 upsert semantic facts/origins, Tier 3 cold episodic archive (keeps planner prompts strictly `O(1)` over months of operation).
+- **Scalable Ed25519 Signed Skill Vault (`SkillVaultManager`)**: Sub-50ms BM25 + CJK-bigram Top-K recall (`~31–36 ms` over `1,003` skills, prompt `~2,415` chars), optional `embed_fn` Hybrid RRF semantic recall, high-frequency Fast-Path, Fail-Closed SHA-256 + Ed25519 + 12/12 MIT TCB verification, Cold-skill GC, and atomic fail-closed skill consolidation.
+- **Task ≠ Skill Distillation & Anti-Hardcoding (`SkillDistiller`, `audit_no_hardcoded_literals`)**: Statically rejects hardcoded coordinates/entity literals in reusable skills; distinguishes `atomic_reusable` skills from `ephemeral_once` one-off runs (verified & auto-cleaned without polluting the Vault).
+- **Multi-Step Atomic Composition (`PlanComposer` / `COMPOSE`)**: Decomposes composite tasks into ordered atomic steps with **per-step live world-state re-sensing** (`arg_resolver`), fail-fast stopping, and zero composite-skill Vault bloat.
+- **Pluggable Closed-Loop Guards (`ExecutionGuardPipeline`)**: Composable `pre_interlocks` (zero-execution hard block) + `post_verifiers` + bounded `before_retry` auto-recovery.
+- **L1 / L2 / L3 Constitution Governor (`ConstitutionGovernor`)**: Enforces Separation of Powers (`human_confirmed=True` required), live `infal check/test` + Ed25519/TCB signing, and automatic Vault invalidation cascade.

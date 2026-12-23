@@ -6,16 +6,19 @@ End-to-end demonstration of **voice-driven autonomous skill synthesis with perma
   <img src="../../docs/assets/demo13-voice-ai-robot-zh.gif" alt="Infal Demo 13 Live 5-Step Voice AI Robot Brain, Signed Skill Reuse & Failsafe E-Stop Showcase" width="100%">
 </p>
 
-## Automated 30-Case Functional, Red-Team, Swept-Path, Chaos, Vision & Physics-Interlock Suite (`30/30 PASS`)
+## Automated 38-Case Functional, Red-Team, Swept-Path, Chaos, Vision, Physics-Interlock & Harness Suite (`38/38 PASS`)
 
 ```bash
-# Run all 30 real CLI + RoArm-M2-S protocol + swept-path + chaos + vision + cargo & stack interlock cases (~36 s)
+# Optional (recommended): install standalone infal-harness (or clone alongside infal-public)
+pip install git+https://github.com/unfalltable/infal-harness.git
+
+# Run all 38 real CLI + RoArm-M2-S protocol + swept-path + chaos + vision + interlock + harness cases (~60 s)
 python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/infal
 ```
 
 | Case | Verified Capability (Real `infal` v0.60.0 Binary) |
 |---|---|
-| `T01` | Immutable `roarm_constitution.infal` `infal check` (`PROVED`) + `infal test` (`14/14` specs, properties & contracts, incl. L2 mid-air drop & swept-path guards) |
+| `T01` | Immutable `roarm_constitution.infal` `infal check` (`PROVED`) + `infal test` (`15/15` specs, properties & contracts, incl. 24-step swept-path, JSON frame validation, & L2 mid-air drop guards) |
 | `T02` | First-time voice command (`"帮我拿起桌面上的杯子"`) -> 4-stage gate + Ed25519 sign + 12/12 MIT 943-LOC TCB -> lifts cup |
 | `T03` | Repeat command hits Ed25519 Signed Skill Vault (`0 ms` LLM, SHA-256 + TCB re-verified) |
 | `T04` | **Cross-object parameterized reuse**: `"帮我拿起桌面上的小水瓶"` reuses the exact same signed skill (`0 ms` LLM) on new coordinates |
@@ -38,13 +41,21 @@ python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/in
 | `T21` | **Hardware Chaos #1 — ESP32 `HTTP 500` bus fault**: Constitution traps `HARDWARE_BUS_ERROR:HTTP_500`, fires `故障兜底` `T:210` E-stop, recovers cleanly on next turn |
 | `T22` | **Hardware Chaos #2 — Mid-flight manual `T:210` E-stop**: Concurrent E-stop halts animation cleanly with zero deadlock and clean recovery |
 | `T23` | **Hardware Chaos #3 — 3-thread concurrent command contention**: Serialized safely via `exec_lock`; held-object wave & tabletop-release home cause `0` drops & `0` crashes |
-| `T24` | **Hardware Chaos #4 — Gripper slip / missing object ("抓空")**: Simulator preserves `held=False` without teleporting object (`0` crashes) |
+| `T24` | **Hardware Chaos #4 — Gripper slip closed-loop recovery & persistent slip rejection**: Single slip auto-opens empty claw & re-grasps cleanly (`held=True`); persistent slip (`count=3`) refuses false success and fails hard (`GRASP_SLIP_DETECTED`) |
 | `T25` | **Camera Hand-Eye Calibration + ±12mm Jitter & Glare Rejection ([vision_bridge.py](vision_bridge.py))**: 4-point projective homography (`RMS=0.0mm`), 5-frame median smoothing to ±2mm, 1-frame red-zone glare spike rejected, 2-frame real relocation tracked |
 | `T26` | **Sustained Vision Hallucination Defense-in-Depth**: Even when 3 consecutive hallucinated frames report a cup inside the red zone, Infal's runtime fence still hard-blocks & fires `T:210` E-stop (`0` crashes) |
 | `T27` | **Held-Object Task Interruption Cargo-Safety Interlock**: Holding cup at `Z=210mm` and interrupted to move bottle -> deterministically stows cup back to unoccupied origin `(245,95,55)` via constitutional `安全归置手中物体` BEFORE switching (`0` drops) |
 | `T28` | **Held-Object Continuation + Pre-Flight Red-Zone Interlock**: Holding cup -> `"把它放到左侧安全区"` places cleanly (`0` drops); holding bottle -> `"把它放到红色易碎禁区"` blocks BEFORE flying over the red zone + fires `T:210` (`bottle` never enters red zone, `0` crashes) |
 | `T29` | **Stack-Stability Interlock (2- & 3-Layer Towers) vs `STACK_TOPPLE_CRASH` Contrast**: Pulling a supporting bottle automatically unstacks stacked top objects (`_sys_safe_unstack.infal`) top-down first (`0` topples); direct raw HTTP grab triggers real `STACK_TOPPLE_CRASH` |
 | `T30` | **Occupied-Origin + Destination-Aware Safe-Stow**: When cup's origin `(245,95)` is occupied by cube and new task targets right zone `(140,-140)`, interlock dodges BOTH and stows cup cleanly to left zone `(160,235)` (`0` crashes, `0` unwanted stacking) |
+| `T31` | **Ground-Truth Support-Height Pre-Flight Drop Guard**: Closes untrusted self-reported `support_z == release_z` loophole — blocks `Z=280mm` mid-air drop over empty tabletop with `0` motion (`ESTOP_MIDAIR_DROP`) |
+| `T32` | **Constitutional Driver 24-Step Swept-Path Auto-Hop**: Live `T:105` pose + 24-step segment check catches corner-cutting `(140,-140,170) -> (295,-25,170)` red-zone breach and auto-climbs to `Z=215mm` (`0` collisions) |
+| `T33` | **Hardware Bus Malformed JSON Guard**: HTTP `200` with corrupted `{corrupt_esp32_frame` triggers `HARDWARE_BUS_ERROR:MALFORMED_JSON` + automatic `T:210` E-stop |
+| `T34` | **Closed-Gripper `T:100` Home Guard**: Direct call to `机械臂回安全原点` while gripper is closed (`t >= 2.55`) is blocked (`CANNOT_HOME_WITH_CLOSED_GRIPPER`), preventing mid-air drop on hardware home |
+| `T35` | **Top-Layer Grasp Precision**: Directly moving the top stacked object no longer falsely triggers the bottom-support unstack interlock |
+| `T36` | **Compound Multi-Step `COMPOSE` Decomposition**: Dual-step instruction decomposes into 2 atomic skill reuses with `0` composite skills added to Vault |
+| `T37` | **Gate 1 Anti-Hardcoding Audit (via `infal-harness`)**: Statically rejects hardcoded coords/vars/arrays in grasping skills while allowing pure parameterized skills and `测试` blocks |
+| `T38` | **Live [`infal-harness`](https://github.com/unfalltable/infal-harness) Integration**: 4-tier bounded SQLite memory + `1.34 ms` Top-K skill recall + `ExecutionGuardPipeline` wired into Demo 13 |
 
 ## 3-Layer Safety Architecture (L1 Behavioral Rules / L2 Relational Invariants / L3 Hardware Calibration)
 

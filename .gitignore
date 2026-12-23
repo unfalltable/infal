@@ -16,4 +16,5 @@ __pycache__/
 Thumbs.db
 .mcpregistry_*
 skills_vault/
+.harness_runtime/
 *.key

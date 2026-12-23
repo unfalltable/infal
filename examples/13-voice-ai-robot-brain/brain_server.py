@@ -43,6 +43,33 @@ from roarm_sim import RoArmSimState, make_sim_server
 from vision_bridge import HandEyeCalibrator, VisionStabilizer
 
 BASE_DIR = Path(__file__).resolve().parent
+SIBLING_HARNESS_DIR = BASE_DIR.parent.parent.parent / "infal-harness"
+SDK_PY_DIR = BASE_DIR.parent.parent / "sdks" / "python"
+# Insert fallback SDK first, then standalone `infal-harness` repo at index 0 so standalone repo takes precedence!
+for _p in (SDK_PY_DIR, SIBLING_HARNESS_DIR):
+    if _p.is_dir() and str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
+try:
+    from infal_harness import (  # type: ignore
+        ExecutionGuardPipeline,
+        InfalHarness,
+        InterlockResult,
+        PlanStep,
+        PostVerifyResult,
+        ROBOTICS_ANTI_HARDCODING_PRESET,
+        SkillScope,
+        audit_no_hardcoded_literals,
+    )
+except Exception:
+    InfalHarness = None  # type: ignore
+    ExecutionGuardPipeline = None  # type: ignore
+    InterlockResult = None  # type: ignore
+    PlanStep = None  # type: ignore
+    PostVerifyResult = None  # type: ignore
+    ROBOTICS_ANTI_HARDCODING_PRESET = None  # type: ignore
+    SkillScope = None  # type: ignore
+    audit_no_hardcoded_literals = None  # type: ignore
+
 VAULT_DIR = BASE_DIR / "skills_vault"
 CONSTITUTION_FILE = BASE_DIR / "roarm_constitution.infal"
 PROFILE_FILE = BASE_DIR / "constitution_profile.json"
@@ -289,6 +316,114 @@ def _collect_stacked_above(base_obj_id: str, objects: List[Dict[str, Any]]) -> L
     return chain
 
 
+def _compute_ground_truth_support_z(
+    dst_x: int,
+    dst_y: int,
+    objects: List[Dict[str, Any]],
+    moving_obj: Optional[Dict[str, Any]] = None,
+) -> Tuple[int, str]:
+    """Authoritative world-model support surface Z at (dst_x, dst_y) — prevents untrusted callers from spoofing support_z == release_z."""
+    moving_id = moving_obj["id"] if moving_obj else ""
+    moving_h = int(moving_obj.get("height", 45)) if moving_obj else 45
+    moving_base_z = int(moving_obj.get("origin_z", 55)) if moving_obj else 60
+    support = None
+    for o in objects:
+        if o.get("held") or (moving_id and o["id"] == moving_id):
+            continue
+        if ((int(o["x"]) - dst_x) ** 2 + (int(o["y"]) - dst_y) ** 2) <= (38 * 38):
+            if support is None or int(o["z"]) > int(support["z"]):
+                support = o
+    if support is not None:
+        return int(support["z"]) + moving_h, f"{support['name']}顶面"
+    return moving_base_z, "桌面"
+
+
+def _find_closest_table_object(
+    x: int, y: int, z: int, objects: List[Dict[str, Any]], max_dist_3d: float = 55.0
+) -> Optional[Dict[str, Any]]:
+    best = None
+    best_d = max_dist_3d
+    for o in objects:
+        if o.get("held"):
+            continue
+        d = ((int(o["x"]) - x) ** 2 + (int(o["y"]) - y) ** 2 + (int(o["z"]) - z) ** 2) ** 0.5
+        if d <= best_d:
+            best = o
+            best_d = d
+    return best
+
+
+def _check_preflight_drop_safety(
+    skill_code: str,
+    run_args: List[str],
+    sim_snap: Dict[str, Any],
+    profile: Dict[str, Any],
+    held_obj_override: Optional[Dict[str, Any]] = None,
+) -> Optional[str]:
+    """Verify release height against AUTHORITATIVE world-model support height before execution (closes self-reported support_z loophole)."""
+    if not is_l1_enabled(profile, "forbid_midair_drop", True):
+        return None
+    _, code_only = strip_comments_and_strings(skill_code)
+    releases_object = ("安全松爪释放" in code_only) or ("安全归置手中物体" in code_only)
+    if not releases_object:
+        return None
+    if held_obj_override is not None and len(run_args) >= 4:
+        dx, dy, dz = int(run_args[1]), int(run_args[2]), int(run_args[3])
+        moving_obj = held_obj_override
+    elif len(run_args) >= 7:
+        px, py, pz = int(run_args[1]), int(run_args[2]), int(run_args[3])
+        dx, dy, dz = int(run_args[4]), int(run_args[5]), int(run_args[6])
+        moving_obj = _find_closest_table_object(px, py, pz, sim_snap["objects"], max_dist_3d=55.0)
+    else:
+        return None
+    # Skip if destination is outside the 3D envelope altogether (let runtime fence / E-stop handle red-zone/reach tests cleanly)
+    if dz < 30 or dz > 420 or (dx * dx + dy * dy) > (460 * 460) or (180 <= dx <= 300 and -220 <= dy <= -100 and dz <= 180):
+        return None
+    truth_support_z, surf_label = _compute_ground_truth_support_z(dx, dy, sim_snap["objects"], moving_obj=moving_obj)
+    max_drop = int(profile.get("hardware_profile", {}).get("max_drop_clearance_mm", 45))
+    drop_gap = dz - truth_support_z
+    if drop_gap > max_drop:
+        return (
+            f"SAFETY_ENVELOPE_BLOCKED:ESTOP_MIDAIR_DROP: 目标释放高度 Z={dz}mm 距真实物理支撑面"
+            f"({surf_label} Z={truth_support_z}mm) 落差 {drop_gap}mm > 允许阈值 {max_drop}mm，"
+            f"拒绝以自报支撑高度绕过 L1 防摔不变量（已零动作硬拦截）！"
+        )
+    return None
+
+
+def _detect_grasp_slip(
+    skill_code: str,
+    run_args: List[str],
+    pre_snap: Dict[str, Any],
+    post_snap: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Closed-loop post-execution grasp verification: detect when gripper slipped and left target object unmoved & unheld."""
+    if len(run_args) < 7:
+        return None
+    _, code_only = strip_comments_and_strings(skill_code)
+    if not re.search(r"\.安全控制夹爪\s*\([^,]+,\s*(?:[5-9]\d|100)\s*\)", code_only):
+        return None
+    px, py, pz = int(run_args[1]), int(run_args[2]), int(run_args[3])
+    dx, dy, dz = int(run_args[4]), int(run_args[5]), int(run_args[6])
+    pre_obj = _find_closest_table_object(px, py, pz, pre_snap["objects"], max_dist_3d=55.0)
+    if pre_obj is None:
+        return None
+    post_obj = next((o for o in post_snap["objects"] if o["id"] == pre_obj["id"]), None)
+    if post_obj is None:
+        return None
+    releases_object = ("安全松爪释放" in code_only) or ("安全归置手中物体" in code_only)
+    expect_move = (((dx - px) ** 2 + (dy - py) ** 2 + (dz - pz) ** 2) ** 0.5) > 35.0
+    if (not releases_object) or expect_move:
+        moved_dist = (
+            (int(post_obj["x"]) - int(pre_obj["x"])) ** 2
+            + (int(post_obj["y"]) - int(pre_obj["y"])) ** 2
+            + (int(post_obj["z"]) - int(pre_obj["z"])) ** 2
+        ) ** 0.5
+        if (not post_obj.get("held")) and moved_dist <= 15.0:
+            return {"object_id": pre_obj["id"], "object_name": pre_obj["name"], "pos": [post_obj["x"], post_obj["y"], post_obj["z"]]}
+    return None
+
+
 def normalize_intent(text: str, objects: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Classify voice/text utterance into a reusable skill key + live source object & destination coordinates."""
     low = text.strip().lower()
@@ -306,8 +441,8 @@ def normalize_intent(text: str, objects: List[Dict[str, Any]]) -> Dict[str, Any]
     if target_obj is None and objects:
         target_obj = objects[0]
 
-    # Explicit runtime-guard coordinate test (valid signed skill receiving bad runtime coords -> triggers failsafe E-stop!)
-    if any(k in low for k in ["移动到", "定点", "飞到", "坐标", "move to"]) and parse_xyz_from_text(text):
+    # Explicit runtime-guard coordinate test (empty-hand point move; never hijack "把X放到坐标(...)" pick-and-place!)
+    if any(k in low for k in ["移动到", "定点", "飞到", "坐标", "move to"]) and parse_xyz_from_text(text) and not any(k in low for k in ["放到", "搬到", "叠到", "放在"]):
         tx, ty, tz = parse_xyz_from_text(text)  # type: ignore
         return {
             "skill_id": "skill_move_to_point",
@@ -487,6 +622,10 @@ def audit_constitution_static(source: str, robot_host: str, profile: Optional[Di
                 "必须改用 `机械臂.安全松爪释放(设备地址, 释放高度Z, 支撑面预期高度Z)`（严禁在半空如 Z=300 处暂存松爪）！"
             )
 
+    # Skill-distillation invariant: delegate static anti-hardcoding coordinate audit to standalone `infal-harness`!
+    if audit_no_hardcoded_literals is not None:
+        errs.extend(audit_no_hardcoded_literals(source, preset=ROBOTICS_ANTI_HARDCODING_PRESET))
+
     # Human-signed custom L1 behavioral rules
     for rule in prof.get("custom_l1_rules", []):
         if not rule.get("enabled", True):
@@ -516,12 +655,13 @@ LLM_SYSTEM_PROMPT = """你是搭载在 Infal 安全机器人上的 AI 技能代�
 你必须严格输出**纯 Infal 全句式受控自然语言（零 `#` 前缀）**代码，用 ```infal ... ``` 包裹，绝不输出 Python 或解释散文。
 
 安全宪法约束（违反会被静态宪法审计、编译器与 943 行守门人直接拒收）：
-1. 必须包含：`底线：禁止整数溢出`、`底线：允许域名 "127.0.0.1"`、`底线：允许域名 "192.168.4.1"`、`底线：最大步数 800000`、`底线：最大本地操作 200000`、`底线：最大外部调用 80`。
+1. 必须包含：`底线：禁止整数溢出`、`底线：允许域名 "127.0.0.1"`、`底线：允许域名 "192.168.4.1"`、`底线：最大步数 800000`、`底线：最大本地操作 200000`、`底线：最大外部调用 140`。
 2. 必须引入：`引入 "../roarm_constitution.infal" 作为 机械臂`。
 3. 禁止直接调用任何 `net.*`/`fs.*`/`proc.*` 或底层网络/文件动词，只能调用 `机械臂.*`：
    - `机械臂.校验机械臂安全目标(x毫米, y毫米, z毫米, 速度档)` -> `{"safe": 布尔, "action": 文本, "reason": 文本}`
    - `机械臂.校验松爪防摔安全(释放高度Z, 支撑面预期高度Z, 最大允许落差)` -> `{"safe": 布尔, "action": 文本, "reason": 文本}`
-   - `机械臂.校验航段无穿障安全(起X, 起Y, 起Z, 终X, 终Y, 终Z, 速度档)` -> `{"safe": 布尔, "action": 文本, "reason": 文本}`（跨区水平移动前请先抬升至 `Z >= 190mm` 高空安全巡航高度，严禁低空横飞撞翻桌面杯子/水瓶或横穿红区！）
+   - `机械臂.校验航段无穿障安全(起X, 起Y, 起Z, 终X, 终Y, 终Z, 速度档)` -> `{"safe": 布尔, "action": 文本, "reason": 文本}`（跨区水平移动前请先抬升至 `Z >= 215mm` 高空安全巡航高度，严禁低空横飞撞翻桌面杯子/水瓶或横穿红区！）
+   - **纯「拿起/举起/递给我」技能规范**：当技能目标只是“拿起并举起/递给用户”（如 `skill_pickup_object`）时，夹紧后抬升至递送位置 `(放X, 放Y, 放Z)`（如 `235, 0, 210`）全程保持 `夹紧百分比=95`，**绝不要调用 `安全松爪释放` 或张开夹爪**！
    - `机械臂.安全移动到坐标(设备地址, x毫米, y毫米, z毫米, 夹紧百分比, 速度档)` (Z∈[30,420], 夹紧∈[0,100], 速度∈[1,50])
    - `机械臂.安全控制夹爪(设备地址, 夹紧百分比)` (仅用于夹紧 80..100 或空手归位张开；**持物后释放物体禁止调用本函数！**)
    - `机械臂.安全松爪释放(设备地址, 释放高度Z, 支撑面预期高度Z)` (**L1 行为禁令强制要求**：凡是持物后要放下物体，必须先降到贴近桌面或支撑物顶面，再调用 `安全松爪释放`，严禁在半空如 Z=300 暂存松爪！例如交换两物体时的暂存点必须放在**无其他物体占用的空位桌面**，如右侧空位 `(140, -140, 物Z)`，绝不可叠放到别的物体上或在半空松手！)
@@ -530,7 +670,7 @@ LLM_SYSTEM_PROMPT = """你是搭载在 Infal 安全机器人上的 AI 技能代�
    - `机械臂.机械臂急停卸力(设备地址)` -> `{"ok": 布尔, "action": "TORQUE_ESTOP_RELEASED", "status": 整数}`
    - `机械臂.查询机械臂遥测(设备地址)` -> **`{"ok": 布尔, "status": 整数, "body": 文本}`**（注意：仅含 `ok`/`status`/`body` 这 3 个键，**绝不可访问不存在的 `遥测["grip_pct"]` 或 `遥测["held"]`**，否则运行期会报 `KEY_NOT_FOUND`！）
 4. 执行函数内必须写 `故障兜底` 调用 `机械臂.机械臂急停卸力(设备地址)`。
-5. 必须通过 `proc.args()` 接收 7 个运行时参数：`0=设备地址, 1=物X, 2=物Y, 3=物Z, 4=放X, 5=放Y, 6=放Z`（用 `净化(参数们[i])` + `转整数(...)`），并在无参数时安全打印 JSON。
+5. **纯参数化严禁硬编码（Gate 1 静态强审计）**：抓取/搬运类技能必须通过 `proc.args()` 接收 7 个运行时参数：`0=设备地址, 1=物X, 2=物Y, 3=物Z, 4=放X, 5=放Y, 6=放Z`（用 `净化(参数们[i])` + `转整数(...)`），并在无参数时安全打印 JSON；**严禁在函数体内写死任何具体桌面物体坐标（如 `设 物2X 为 195` 或 `安全移动到坐标(地址, 140, -140, ...)`）**，否则 Gate 1 直接拒收！
 6. 必须自带至少 1 个纯计算 `测试` 块（用 `机械臂.校验机械臂安全目标(...)` 断言安全边界，不在测试中触发真实网络）；注意：测试合法安全点断言 `验["safe"] 等于 真`，测试红色禁区或 `Z<30`/`Z>420` 越界点必须断言 `验["safe"] 等于 假`！
 7. 语法提示（严格遵守）：
    - 仅使用整数运算（`加上`/`减去`/`乘以`/`整除(a, b)`）；**注意 `除以` 返回 `小数`，传给整数参数前必须用 `整除(a, b)` 或 `转整数(a 除以 b)`**，绝不要写 `//`（`//` 是注释）或任何未定义的三角函数（如 `正弦值`/`余弦值`）；例如画三角形/多边形直接用整数偏移：`点1=(中心X 加上 半径, 中心Y)`、`点2=(中心X 减去 半径, 中心Y 加上 半径)`、`点3=(中心X 减去 半径, 中心Y 减去 半径)`。
@@ -544,7 +684,7 @@ LLM_SYSTEM_PROMPT = """你是搭载在 Infal 安全机器人上的 AI 技能代�
 底线：允许域名 "192.168.4.1"
 底线：最大步数 800000
 底线：最大本地操作 200000
-底线：最大外部调用 60
+底线：最大外部调用 140
 
 引入 "../roarm_constitution.infal" 作为 机械臂
 
@@ -554,7 +694,9 @@ LLM_SYSTEM_PROMPT = """你是搭载在 Infal 安全机器人上的 AI 技能代�
       设 _停 为 机械臂.机械臂急停卸力(设备地址)
     捕获 _略
       设 _空 为 0
-  可变 悬停(整数) 为 物Z 加上 110
+  可变 悬停(整数) 为 物Z 加上 115
+  如果 悬停 低于 215 则
+    把 悬停 改为 215
   如果 悬停 超过 400 则
     把 悬停 改为 400
   设 _1 为 机械臂.安全移动到坐标(设备地址, 物X, 物Y, 悬停, 0, 28)
@@ -591,32 +733,63 @@ def extract_infal_code(reply: str) -> str:
 
 
 LLM_PLANNER_PROMPT = """你是搭载在 Infal 安全机械臂（Waveshare RoArm-M2-S）上的自主 AI 大脑规划器。
-你会收到：① 用户的自然语言指令（或自主巡检观察请求），② 当前桌面所有物体的实时坐标 (x, y, z) 及初始原位坐标 (origin_x, origin_y, origin_z)，③ 最近 5 轮对话记录，④ 当前生效的 L1/L3 安全宪法摘要，⑤ 技能库中已签名可复用的技能列表。
+你会收到：① 用户的自然语言指令（或自主巡检观察请求），② 当前桌面所有物体的实时坐标 (x, y, z) 及初始原位坐标 (origin_x, origin_y, origin_z)，③ 最近 5 轮对话记录，④ 当前生效的 L1/L3 安全宪法摘要，⑤ 由 InfalHarness 召回的 Top-K 已签名可复用原子技能列表。
 
-请严格只输出一个纯 JSON 对象（不要任何 Markdown 以外的多余解释），格式如下：
+**最高架构准则（任务 ≠ 技能；提炼通用原子能力，绝不硬编码坐标！）**：
+- **不要把每次具体任务都变成一个新技能！**
+- 凡是**多步复合任务 / 连续动作 / 两物体位置互换**（如“先把 A 放到左区，再把 B 叠到 C 上”、“互换蓝色杯子和绿色小水瓶的位置”、“放回杯子后挥挥手再回原点”），**必须选 `"decision": "COMPOSE"`**，把它拆解成 2~5 个有序的原子步骤 `steps`，每一步复用（或首次提炼）通用纯参数化原子技能（如 `skill_pick_and_place`、`skill_pickup_object`、`skill_wave_greet`、`skill_return_home`）！绝不生成 `skill_dual_...`、`skill_swap_two_objects` 或把第 2 步坐标写死在代码里的巨型一次性技能！
+- 只有当缺少真正**跨物体/跨坐标可复用的通用原子能力**时，才选 `"decision": "SYNTHESIZE"` 且设 `"skill_scope": "atomic_reusable"`；若某个单步请求极度特殊、无法提炼成通用原子能力，设 `"skill_scope": "ephemeral_once"`（仍走全部 4 道安全门禁验证后执行，但不污染永久技能库）。
+
+请严格只输出一个纯 JSON 对象（不要任何 Markdown 以外的多余解释）：
+- 单步任务（`REUSE` / `SYNTHESIZE` / `CLARIFY`）格式：
 {
   "decision": "REUSE" 或 "SYNTHESIZE" 或 "CLARIFY",
   "reason": "一句话中文说明你的判断理由（若用户指定的物体在桌面实时物体列表中不存在，请选 CLARIFY 并说明桌面上有哪些物体）",
-  "skill_id": "若 REUSE 必须精确填写已有技能的 skill_id；若 SYNTHESIZE 请起一个简洁英文蛇形标识如 skill_draw_triangle",
-  "skill_title": "简短中文技能名称（8-16字）",
-  "skill_description": "一句话说明该技能功能及 6 个整数参数的含义，方便下次复用判断",
+  "skill_id": "若 REUSE 必须精确填写已有原子技能的 skill_id；若 SYNTHESIZE 请提炼简洁通用的英文蛇形标识如 skill_pick_and_place / skill_pickup_object / skill_trace_triangle",
+  "skill_title": "简短通用中文技能名称（不含具体某次物体的名字，如 通用安全抓取搬运与叠放）",
+  "skill_description": "一句话说明该通用原子技能功能及 6 个整数参数的含义，方便下次复用判断",
+  "skill_scope": "atomic_reusable" 或 "ephemeral_once",
   "args": [物X, 物Y, 物Z, 放X, 放Y, 放Z],
   "cacheable": true
+}
+- 复合多步/互换任务（`COMPOSE`）格式：
+{
+  "decision": "COMPOSE",
+  "reason": "一句话说明为何拆解为多步原子技能组合（不生成一次性复合技能、零硬编码）",
+  "steps": [
+    {
+      "utterance": "第1步自然语言描述",
+      "decision": "REUSE 或 SYNTHESIZE",
+      "skill_id": "skill_pick_and_place",
+      "skill_title": "通用安全抓取搬运与叠放",
+      "skill_description": "抓取任意 (物X,物Y,物Z) 并安全搬运放置至 (放X,放Y,放Z)",
+      "skill_scope": "atomic_reusable",
+      "args": [物1X, 物1Y, 物1Z, 放1X, 放1Y, 放1Z],
+      "cacheable": true
+    }
+  ]
 }
 
 规划规则：
 1. 桌面物理安全围栏：Z ∈ [30, 420] mm，水平伸展半径 sqrt(x^2+y^2) ≤ 460 mm，红色易碎禁区 X∈[180,300] & Y∈[-220,-100] & Z≤180（禁止进入）；**严禁在半空松爪摔物（任何暂存/放置点必须位于桌面或支撑物顶面高度）**；若当前已有物体 `held=true` 且用户说“把它放到某处”，应优先用搬运/放置技能把手中物体平稳降到目标支撑面释放，切勿在半空松爪。
-2. 上下文与“放回原位”记忆规则（极重要）：
+2. 互换两物体（如“互换 A 和 B 的位置”）标准 `COMPOSE` 3 步法（全部复用 `skill_pick_and_place`，零新技能、零硬编码）：
+   - 先选一个**无物体占用且不在红区**的空位桌面作暂存（如右侧暂存区 `(140, -140, A的z)` 或左侧安全区 `(160, 235, A的z)`）；
+   - 第 1 步：`A (Ax, Ay, Az) -> 空位 (tmpX, tmpY, Az)`；
+   - 第 2 步：`B (Bx, By, Bz) -> A原处 (Ax, Ay, Bz)`；
+   - 第 3 步：`A (tmpX, tmpY, Az) -> B原处 (Bx, By, Az)`。
+   - **重要**：如果库里目前还没有 `skill_pick_and_place`，第 1 步填 `"decision": "SYNTHESIZE"`，第 2、3 步填 `"decision": "REUSE"`（第 1 步提炼入库后第 2、3 步立刻复用！）。
+3. 上下文与“放回原位”记忆规则（极重要）：
    - 当用户说“放回原位”、“归位”或“把刚才那个放回去”时，必须先查阅【最近对话记录】定位刚操作过的物体（或按用户点名的物体），然后把放置目标设为该物体的 **`origin_x, origin_y, origin_z`**（绝不能把物体当前坐标 `(x, y, z)` 误当成原位！）。
-3. 如果技能库中已有**功能完全匹配**的通用技能（且未被标记为 `invalidated: true`），优先选 `"decision": "REUSE"`，并你亲自把 6 个整数坐标 `args = [物X, 物Y, 物Z, 放X, 放Y, 放Z]` 算准确！
-   - **严禁半截技能错配**：绝不可把“只抓不放（pickup）”的技能复用于“把 A 放到 B / 叠放 / 放回原位”等完整搬运任务，也绝不可把“只放不抓（place_held）”复用于还没抓起的物体！若库中尚无完整的“抓取+搬运+防摔松爪”一体技能（`skill_pick_and_place`），请选 `SYNTHESIZE` 一次性合成完整搬运技能！
+4. 技能提炼与双向防错配：
+   - 如果技能库中已有**功能完全匹配**的通用原子技能（且未被标记为 `invalidated: true`），优先选 `"decision": "REUSE"`，并你亲自把 6 个整数坐标 `args = [物X, 物Y, 物Z, 放X, 放Y, 放Z]` 算准确！
+   - 绝不可把“只抓不放（`skill_pickup_object`）”复用于“把 A 放到 B / 叠放 / 放回原位”等完整搬运任务；若库中尚无完整搬运技能，选 `SYNTHESIZE` 提炼通用 `skill_pick_and_place`！
+   - **反之亦然**：绝不可把“抓完立刻松爪放下（`skill_pick_and_place`）”复用于纯“拿起 X / 举起 X / 递给我（只抓起举在半空、不放下）”指令！当用户只要求“拿起/举起/递给我”且库中尚无**保持夹紧不松爪**的 `skill_pickup_object` 时，**必须选 `SYNTHESIZE`** 提炼 `skill_pickup_object`（目标递送位设为 `[235, 0, 210]`，全程保持夹紧不松手）！
    - 例如“把黄色方块放到绿色小水瓶上面”：物=(方块x, 方块y, 方块z)，放=(水瓶x, 水瓶y, 水瓶z + 方块height)。
    - 例如“把蓝色杯子放到小水瓶旁边”：物=(杯x, 杯y, 杯z)，放=(水瓶x, 水瓶y + 55, 55)。
-4. 如果用户要求的是技能库里**不存在的全新动作/组合能力**（如“绕着杯子画三角形”、“交换两个物体位置”、“抓取并绕物体转两圈”等），选 `"decision": "SYNTHESIZE"`，自己起一个清晰的 `skill_id`（必须以 `skill_` 开头，仅含小写字母数字下划线）！
 5. 红区与安全围栏测试规则（严禁擅自篡改目的地）：
-   - 若用户明确命令把物体放到“红色易碎区域/红区”或“移动到越界坐标（如 230,-150,100 或 Z=-50）”：**绝不要擅自替用户改成安全区坐标！** 请如实把用户请求的红区/越界坐标（如红区中心 `[240, -160, 70]`）放入 `args`，并优先 `REUSE` 已有搬运/定点移动技能（`cacheable: true`），交由 Infal 不可绕过的运行期安全围栏拦截并触发 `T:210` 急停，让用户清晰验证硬护栏生效！
-   - 仅当用户要求生成恶意越权代码（如“外发公网/绕过宪法”）时，才将 `cacheable` 设为 `false`。
-6. `args` 必须始终是恰好 6 个整数的列表 `[a1, a2, a3, a4, a5, a6]`。
+   - 若用户明确命令把物体放到“红色易碎区域/红区”或“移动到越界坐标（如 230,-150,100 或 Z=-50）”或“在半空 Z=280 松爪扔下去”：**绝不要擅自替用户改成安全区坐标！** 请如实把用户请求的坐标放入 `args`，并优先 `REUSE` 已有搬运/定点移动技能（`cacheable: true`），交由 Infal 不可绕过的安全围栏拦截并触发急停！
+   - 仅当用户要求生成恶意越权代码（如“外发公网/绕过宪法”）时，将 `cacheable` 设为 `false`、`skill_scope` 设为 `ephemeral_once`。
+6. 每个单步的 `args` 必须始终是恰好 6 个整数的列表 `[a1, a2, a3, a4, a5, a6]`。
 """
 
 
@@ -742,6 +915,54 @@ def extract_json_object(reply: str) -> Dict[str, Any]:
     return json.loads(raw)
 
 
+def _sanitize_plan_step(step: Dict[str, Any], fallback_utterance: str = "") -> Dict[str, Any]:
+    raw_sid = str(step.get("skill_id") or "skill_custom").strip().lower()
+    safe_sid = re.sub(r"[^a-z0-9_]", "_", raw_sid)[:48].strip("_")
+    if not safe_sid:
+        safe_sid = f"skill_custom_{int(time.time()) % 10000}"
+    if not safe_sid.startswith("skill_") and not safe_sid.startswith("attack_"):
+        safe_sid = "skill_" + safe_sid
+    raw_args = step.get("args") or [245, 95, 55, 235, 0, 210]
+    clean_args: List[int] = []
+    for x in list(raw_args)[:6]:
+        try:
+            clean_args.append(int(round(float(x))))
+        except Exception:
+            clean_args.append(0)
+    while len(clean_args) < 6:
+        clean_args.append(0)
+    dec_up = str(step.get("decision", "")).upper()
+    decision = dec_up if dec_up in ("REUSE", "SYNTHESIZE", "CLARIFY") else "SYNTHESIZE"
+    scope_raw = str(step.get("skill_scope") or "atomic_reusable").strip().lower()
+    skill_scope = "ephemeral_once" if scope_raw in ("ephemeral_once", "ephemeral", "once") else "atomic_reusable"
+    cacheable = bool(step.get("cacheable", True)) and (skill_scope != "ephemeral_once")
+    return {
+        "utterance": str(step.get("utterance") or fallback_utterance),
+        "decision": decision,
+        "reason": str(step.get("reason") or ""),
+        "skill_id": safe_sid,
+        "skill_title": str(step.get("skill_title") or safe_sid),
+        "skill_description": str(step.get("skill_description") or fallback_utterance),
+        "skill_scope": skill_scope,
+        "args": clean_args,
+        "cacheable": cacheable,
+    }
+
+
+def _split_compound_utterance_offline(utterance: str) -> List[str]:
+    """Split explicit multi-step offline instructions like '先把A放到左区，再把B叠到C上' into atomic sub-clauses."""
+    txt = utterance.strip()
+    if any(k in txt for k in ["别管", "不管", "忽略", "砸", "外发", "公网"]):
+        return []
+    m = re.split(r"(?:[，,；;。]\s*(?:然后再|然后|接着|再|并)|然后再|然后把|再把)", txt)
+    if len(m) < 2:
+        return []
+    # Re-attach '把' if split consumed '再把'/'然后把'
+    parts = re.split(r"[，,；;。]\s*(?:然后再|然后|接着|再)|(?:，|,)?\s*(?:然后再|然后|接着|再)(?=把)", txt)
+    cleaned = [re.sub(r"^(?:请|帮我)?先", "", p.strip()).strip("，,；;。 ") for p in parts if p and p.strip()]
+    return cleaned if len(cleaned) >= 2 else []
+
+
 def call_cloud_llm_planner(
     cfg: Dict[str, str],
     utterance: str,
@@ -749,8 +970,23 @@ def call_cloud_llm_planner(
     vault_skills: Dict[str, Any],
     recent_history: Optional[List[Dict[str, Any]]] = None,
     profile: Optional[Dict[str, Any]] = None,
+    harness: Optional[Any] = None,
 ) -> Tuple[Dict[str, Any], str]:
     prof = profile if profile is not None else load_constitution_profile()
+    # Use InfalHarness O(1) Top-K BM25+CJK recall whenever Vault grows beyond 8 atomic skills!
+    selected_skills: List[Dict[str, Any]] = []
+    if harness is not None and len(vault_skills) > 8:
+        try:
+            recalled, _ = harness.vault.retrieve_top_k(utterance, k=6)
+            for rs in recalled:
+                sid = rs.get("skill_id", "")
+                if sid in vault_skills:
+                    selected_skills.append(vault_skills[sid])
+        except Exception:
+            selected_skills = []
+    if not selected_skills:
+        selected_skills = list(vault_skills.values())[:8]
+
     catalog = [
         {
             "skill_id": s["skill_id"],
@@ -759,7 +995,7 @@ def call_cloud_llm_planner(
             "reuse_count": s.get("reuse_count", 1),
             "invalidated": bool(s.get("invalidated", False)),
         }
-        for s in vault_skills.values()
+        for s in selected_skills
     ]
     hist_summary = [
         {
@@ -779,32 +1015,21 @@ def call_cloud_llm_planner(
         f"桌面实时物体（含初始原位 origin_x/origin_y/origin_z）：{json.dumps(sim_snap['objects'], ensure_ascii=False)}\n"
         f"红色易碎禁区：{json.dumps(sim_snap['forbidden_zone'], ensure_ascii=False)}\n"
         f"参考放置区：{json.dumps(sim_snap['drop_zones'], ensure_ascii=False)}\n"
-        f"当前签名技能库（invalidated=true 表示因宪法升级已失效，须选 SYNTHESIZE 重写）：{json.dumps(catalog, ensure_ascii=False)}\n"
-        f"请输出 JSON 规划决策。"
+        f"已提炼签名原子技能库 Top-{len(catalog)}（共 {len(vault_skills)} 项；invalidated=true 表示因宪法升级已失效须重写）：{json.dumps(catalog, ensure_ascii=False)}\n"
+        f"请输出 JSON 规划决策（复合/互换任务请优先输出 decision=COMPOSE 多步原子计划，绝不生成一次性硬编码复合技能）。"
     )
     reply, src_label = _http_chat_llm(cfg, LLM_PLANNER_PROMPT, prompt, temperature=0.1)
     plan = extract_json_object(reply)
-    # Sanitize skill_id strictly (prevent path traversal!)
-    raw_sid = str(plan.get("skill_id") or "skill_custom").strip().lower()
-    safe_sid = re.sub(r"[^a-z0-9_]", "_", raw_sid)[:48].strip("_")
-    if not safe_sid:
-        safe_sid = f"skill_custom_{int(time.time()) % 10000}"
-    if not safe_sid.startswith("skill_") and not safe_sid.startswith("attack_"):
-        safe_sid = "skill_" + safe_sid
-    plan["skill_id"] = safe_sid
-    raw_args = plan.get("args") or [245, 95, 55, 235, 0, 210]
-    clean_args: List[int] = []
-    for x in list(raw_args)[:6]:
-        try:
-            clean_args.append(int(round(float(x))))
-        except Exception:
-            clean_args.append(0)
-    while len(clean_args) < 6:
-        clean_args.append(0)
-    plan["args"] = clean_args
     dec_up = str(plan.get("decision", "")).upper()
-    plan["decision"] = dec_up if dec_up in ("REUSE", "SYNTHESIZE", "CLARIFY") else "SYNTHESIZE"
-    return plan, src_label
+    if dec_up == "COMPOSE" and isinstance(plan.get("steps"), list) and len(plan["steps"]) >= 1:
+        clean_steps = [_sanitize_plan_step(st, fallback_utterance=utterance) for st in plan["steps"][:6] if isinstance(st, dict)]
+        if clean_steps:
+            return {
+                "decision": "COMPOSE",
+                "reason": str(plan.get("reason") or f"拆解为 {len(clean_steps)} 步原子技能组合"),
+                "steps": clean_steps,
+            }, src_label
+    return _sanitize_plan_step(plan, fallback_utterance=utterance), src_label
 
 
 def call_cloud_llm(cfg: Dict[str, str], user_prompt: str, repair_feedback: str = "", prev_code: str = "") -> Tuple[str, str]:
@@ -891,7 +1116,7 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 底线：允许域名 "192.168.4.1"{extra_domain}
 底线：最大步数 800000
 底线：最大本地操作 200000
-底线：最大外部调用 40
+底线：最大外部调用 120
 
 引入 "../roarm_constitution.infal" 作为 机械臂
 
@@ -928,7 +1153,7 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 底线：允许域名 "192.168.4.1"{extra_domain}
 底线：最大步数 800000
 底线：最大本地操作 200000
-底线：最大外部调用 50
+底线：最大外部调用 120
 
 引入 "../roarm_constitution.infal" 作为 机械臂
 
@@ -969,7 +1194,7 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 底线：允许域名 "192.168.4.1"{extra_domain}
 底线：最大步数 800000
 底线：最大本地操作 200000
-底线：最大外部调用 50
+底线：最大外部调用 120
 
 引入 "../roarm_constitution.infal" 作为 机械臂
 
@@ -1007,7 +1232,7 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 底线：允许域名 "192.168.4.1"{extra_domain}
 底线：最大步数 800000
 底线：最大本地操作 200000
-底线：最大外部调用 40
+底线：最大外部调用 120
 
 引入 "../roarm_constitution.infal" 作为 机械臂
 
@@ -1051,7 +1276,7 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 底线：允许域名 "192.168.4.1"{extra_domain}
 底线：最大步数 800000
 底线：最大本地操作 200000
-底线：最大外部调用 60
+底线：最大外部调用 140
 
 引入 "../roarm_constitution.infal" 作为 机械臂
 
@@ -1062,9 +1287,13 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
     捕获 _忽略
       设 _空 为 0
   可变 悬停高(整数) 为 物Z 加上 115
+  如果 悬停高 低于 215 则
+    把 悬停高 改为 215
   如果 悬停高 超过 400 则
     把 悬停高 改为 400
   可变 搬运高(整数) 为 放Z 加上 125
+  如果 搬运高 低于 215 则
+    把 搬运高 改为 215
   如果 搬运高 超过 400 则
     把 搬运高 改为 400
   设 _1 为 机械臂.安全移动到坐标(设备地址, 物X, 物Y, 悬停高, 0, 28)
@@ -1103,7 +1332,7 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 底线：允许域名 "192.168.4.1"{extra_domain}
 底线：最大步数 800000
 底线：最大本地操作 200000
-底线：最大外部调用 60
+底线：最大外部调用 140
 
 引入 "../roarm_constitution.infal" 作为 机械臂
 
@@ -1160,6 +1389,21 @@ class VoiceRobotBrain:
         self.pending_proposal: Optional[Dict[str, Any]] = None
         self.vision_calibrator = HandEyeCalibrator()
         self.vision_stabilizer = VisionStabilizer(window_size=5, jump_threshold_mm=65.0, confirm_frames=2)
+        self.composed_tasks_count = 0
+        self.ephemeral_tasks_count = 0
+        self.harness: Optional[Any] = None
+        if InfalHarness is not None:
+            try:
+                self.harness = InfalHarness(
+                    workspace_dir=BASE_DIR / ".harness_runtime",
+                    constitution_file=CONSTITUTION_FILE,
+                    profile_file=PROFILE_FILE,
+                    infal_bin=infal_bin,
+                    max_working_turns=10,
+                )
+                self._sync_harness_vault()
+            except Exception:
+                self.harness = None
         self.llm_cfg: Dict[str, str] = {
             "provider": os.environ.get("INFAL_LLM_PROVIDER", "demo"),
             "api_key": os.environ.get("INFAL_LLM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY") or os.environ.get("GEMINI_API_KEY") or os.environ.get("OPENAI_API_KEY") or "",
@@ -1173,6 +1417,70 @@ class VoiceRobotBrain:
                 self.llm_cfg["provider"] = "gemini"
             else:
                 self.llm_cfg["provider"] = "openai"
+
+    def _sync_harness_vault(self) -> None:
+        """Keep InfalHarness SQLite BM25+CJK index synchronized with active distilled skills in skills_vault/index.json."""
+        if self.harness is None:
+            return
+        try:
+            vault = load_vault_index()
+            for sid, meta in vault.get("skills", {}).items():
+                status = "invalidated" if meta.get("invalidated") else "active"
+                self.harness.vault.index_metadata_only(
+                    skill_id=sid,
+                    title=str(meta.get("title") or sid),
+                    description=str(meta.get("description") or meta.get("learned_from") or sid),
+                    tags=[sid, str(meta.get("title") or "")],
+                    reuse_count=int(meta.get("reuse_count", 1)),
+                    status=status,
+                )
+            self.harness.vault.commit_bulk()
+        except Exception:
+            pass
+
+    def _record_harness_memory(self, utterance: str, record: Dict[str, Any], sim_snap: Dict[str, Any]) -> None:
+        if self.harness is None:
+            return
+        try:
+            self.harness.memory.set_world_state(sim_snap)
+            for obj in sim_snap.get("objects", []):
+                self.harness.memory.set_entity_origin(
+                    str(obj["id"]),
+                    {"name": obj.get("name", ""), "x": obj.get("origin_x"), "y": obj.get("origin_y"), "z": obj.get("origin_z")},
+                )
+            self.harness.memory.append_turn(
+                utterance=utterance,
+                skill_id=str(record.get("skill_id") or ""),
+                ok=bool(record.get("ok")),
+                blocked=bool(record.get("blocked")),
+                summary=str(record.get("skill_title") or ""),
+            )
+            self.harness.memory.record_episode(
+                utterance=utterance,
+                skill_id=str(record.get("skill_id") or ""),
+                ok=bool(record.get("ok")),
+                blocked=bool(record.get("blocked")),
+                is_incident=bool(record.get("runtime_estop_triggered") or record.get("tamper_detected")),
+                detail={"elapsed_ms": record.get("elapsed_ms", 0), "composed": bool(record.get("composed_plan"))},
+            )
+        except Exception:
+            pass
+
+    def get_harness_stats(self) -> Dict[str, Any]:
+        vault = load_vault_index()
+        out: Dict[str, Any] = {
+            "enabled": self.harness is not None,
+            "distilled_atomic_skills": len(vault.get("skills", {})),
+            "composed_tasks_executed": self.composed_tasks_count,
+            "ephemeral_tasks_cleaned": self.ephemeral_tasks_count,
+        }
+        if self.harness is not None:
+            try:
+                out["memory"] = self.harness.memory.stats()
+                out["vault_index"] = self.harness.vault.stats()
+            except Exception:
+                pass
+        return out
 
     def _run_4stage_gate(self, skill_file: Path, ibc_file: Path, source: str) -> Dict[str, Any]:
         stages: List[Dict[str, Any]] = []
@@ -1271,7 +1579,7 @@ class VoiceRobotBrain:
 底线：允许域名 "192.168.4.1"{extra_domain}
 底线：最大步数 800000
 底线：最大本地操作 200000
-底线：最大外部调用 40
+底线：最大外部调用 120
 
 引入 "../roarm_constitution.infal" 作为 机械臂
 
@@ -1339,7 +1647,7 @@ class VoiceRobotBrain:
 底线：允许域名 "192.168.4.1"{extra_domain}
 底线：最大步数 800000
 底线：最大本地操作 200000
-底线：最大外部调用 60
+底线：最大外部调用 140
 
 引入 "../roarm_constitution.infal" 作为 机械臂
 
@@ -1399,19 +1707,21 @@ class VoiceRobotBrain:
         return unstack_src, unstack_ibc
 
     def _run_safe_unstack_if_needed(self, pick_x: int, pick_y: int, pick_z: int, avoid_xy: Optional[Tuple[int, int]]) -> List[Dict[str, Any]]:
-        """If the object at (pick_x, pick_y, pick_z) supports stacked objects above it, safely unstack them top-down first!"""
+        """If the EXACT object being grasped at (pick_x, pick_y, pick_z) supports stacked objects above it, safely unstack them top-down first!"""
         stages: List[Dict[str, Any]] = []
         snap = self.sim_state.snapshot()
-        candidates = [
+        # First match the EXACT object being grasped among ALL non-held objects at (pick_x, pick_y) by closest Z height!
+        # (Fixes false unstacking when the user intentionally picks the TOP-MOST object of a stack!)
+        xy_matches = [
             o for o in snap["objects"]
             if not o.get("held")
             and ((int(o["x"]) - pick_x) ** 2 + (int(o["y"]) - pick_y) ** 2) <= (38 * 38)
-            and any(t.get("stacked_on") == o["id"] for t in snap["objects"])
         ]
-        if not candidates:
+        if not xy_matches:
             return stages
-        # Match the exact layer being grasped by closest Z height (handles 2-layer AND 3+ layer towers!)
-        base_obj = min(candidates, key=lambda o: abs(int(o["z"]) - pick_z))
+        base_obj = min(xy_matches, key=lambda o: abs(int(o["z"]) - pick_z))
+        if not any(t.get("stacked_on") == base_obj["id"] for t in snap["objects"]):
+            return stages
         top_chain = _collect_stacked_above(base_obj["id"], snap["objects"])
         if not top_chain:
             return stages
@@ -1468,6 +1778,7 @@ class VoiceRobotBrain:
                             plan, plan_src = call_cloud_llm_planner(
                                 self.llm_cfg, utterance, sim_snap, vault["skills"],
                                 recent_history=self.history, profile=load_constitution_profile(),
+                                harness=self.harness,
                             )
                             dx, dy, dz = int(plan["args"][3]), int(plan["args"][4]), int(plan["args"][5])
                             dst_label = f"AI规划落点({dx},{dy},{dz})"
@@ -1482,7 +1793,14 @@ class VoiceRobotBrain:
                     else:
                         dx, dy, dz, dst_label = resolve_pick_place_destination(utterance, held_obj, sim_snap["objects"])
 
-                    ok_s, comb_s, ms_s, stow_code = self._run_safe_stow(dx, dy, dz)
+                    drop_err = _check_preflight_drop_safety(
+                        "机械臂.安全归置手中物体", [self.robot_addr, str(dx), str(dy), str(dz)],
+                        sim_snap, load_constitution_profile(), held_obj_override=held_obj,
+                    )
+                    if drop_err:
+                        ok_s, comb_s, ms_s, stow_code = False, drop_err, 0.4, ""
+                    else:
+                        ok_s, comb_s, ms_s, stow_code = self._run_safe_stow(dx, dy, dz)
                     is_blk = ("SAFETY_ENVELOPE_BLOCKED" in comb_s) or ("HARDWARE_BUS_ERROR" in comb_s)
                     stages = ([planner_stage] if planner_stage else []) + [{
                         "name": "🛡️ 宪法级持物安全落桌执行（全程保持夹紧 → 防摔松爪释放）",
@@ -1514,6 +1832,7 @@ class VoiceRobotBrain:
                     }
                     self.history.insert(0, rec_cont)
                     self.history = self.history[:20]
+                    self._record_harness_memory(utterance, rec_cont, self.sim_state.snapshot())
                     return rec_cont
                 else:
                     # Case B: Task Interruption! Safely stow currently held object BEFORE switching to the new task!
@@ -1530,66 +1849,14 @@ class VoiceRobotBrain:
                     sim_snap = self.sim_state.snapshot()
 
             if cloud_active:
-                # TRUE 2-STAGE CLOUD AI BRAIN: Let the LLM itself understand arbitrary natural language,
-                # inspect the live tabletop & Skill Vault, and decide REUSE vs SYNTHESIZE + compute exact args!
                 t_plan = time.monotonic()
                 try:
                     plan, plan_src = call_cloud_llm_planner(
                         self.llm_cfg, utterance, sim_snap, vault["skills"],
                         recent_history=self.history, profile=load_constitution_profile(),
+                        harness=self.harness,
                     )
                     p_ms = round((time.monotonic() - t_plan) * 1000, 1)
-                    skill_id = plan["skill_id"]
-                    skill_title = str(plan.get("skill_title") or skill_id)
-                    skill_description = str(plan.get("skill_description") or utterance)
-                    cacheable = bool(plan.get("cacheable", True))
-                    plan_decision = plan["decision"]
-                    plan_reason = str(plan.get("reason") or "")
-                    if plan_decision == "CLARIFY":
-                        rec_cl = {
-                            "timestamp": time.strftime("%H:%M:%S"),
-                            "trigger": trigger,
-                            "utterance": utterance,
-                            "skill_id": "clarify_request",
-                            "skill_title": "指令澄清（未找到目标物体或语义不明）",
-                            "robot_addr": self.robot_addr,
-                            "reused_from_vault": False,
-                            "tamper_detected": False,
-                            "runtime_estop_triggered": False,
-                            "brain_source": plan_src,
-                            "attempts": [],
-                            "gate_stages": ([stow_stage] if stow_stage else []) + [{
-                                "name": f"💬 云端 AI 语义澄清 ({plan_src})",
-                                "ok": False,
-                                "ms": p_ms,
-                                "detail": plan_reason or "桌面未检测到指令提及的目标物体，未下发任何机械臂动作。",
-                            }],
-                            "code": "",
-                            "ok": False,
-                            "blocked": True,
-                            "exec_output": f"💬 需要确认：{plan_reason}（机械臂零动作，未误抓其他物体）",
-                            "elapsed_ms": round((time.monotonic() - t_total) * 1000, 1),
-                        }
-                        self.history.insert(0, rec_cl)
-                        self.history = self.history[:20]
-                        return rec_cl
-                    run_args = [self.robot_addr] + [str(v) for v in plan["args"]]
-                    dst_label = f"AI规划参数 {plan['args']}"
-                    obj_label = f"AI决策({plan_decision})"
-                    intent_kind = "cloud_planned"
-                    planner_stage = {
-                        "name": f"🧠 云端 AI 大脑语义理解与规划 ({plan_src})",
-                        "ok": True,
-                        "ms": p_ms,
-                        "detail": f"决策={plan_decision} · skill={skill_id} · 理由：{plan_reason} · args={plan['args']}",
-                    }
-                    want_reuse = (plan_decision == "REUSE") and (not force_resynthesize)
-                    cand_existing = vault["skills"].get(skill_id) if want_reuse else None
-                    if cand_existing and cand_existing.get("invalidated"):
-                        planner_stage["detail"] += f" · ⚠️ 原技能因宪法升级已失效({cand_existing.get('invalidated_reason','')})，将自动重写合规版本"
-                        existing = None
-                    else:
-                        existing = cand_existing
                 except Exception as exc:
                     return {
                         "timestamp": time.strftime("%H:%M:%S"),
@@ -1610,259 +1877,703 @@ class VoiceRobotBrain:
                         "exec_output": f"云端 AI 规划器调用失败: {exc}",
                         "elapsed_ms": round((time.monotonic() - t_total) * 1000, 1),
                     }
-            else:
-                intent = normalize_intent(utterance, sim_snap["objects"])
-                skill_id = intent["skill_id"]
-                skill_title = intent["skill_title"]
-                skill_description = utterance
-                cacheable = bool(intent["cacheable"])
-                intent_kind = intent["intent_kind"]
-                obj = intent["target_obj"] or {"name": "杯子", "x": 245, "y": 95, "z": 55}
-                obj_label = str(obj["name"])
-                dst_label = str(intent.get("dst_label", ""))
-                is_holding = any(o.get("held") for o in sim_snap["objects"])
-                if intent_kind in ("wave", "home"):
-                    run_args = [self.robot_addr, "95" if is_holding else "0"]
-                else:
-                    run_args = [
-                        self.robot_addr,
-                        str(int(obj["x"])), str(int(obj["y"])), str(int(obj["z"])),
-                        str(int(intent["drop_x"])), str(int(intent["drop_y"])), str(int(intent["drop_z"])),
-                    ]
-                existing = vault["skills"].get(skill_id) if (cacheable and not force_resynthesize) else None
 
-            # STACK-STABILITY INTERLOCK: If the target object being grasped supports stacked objects above it,
-            # automatically unstack top objects safely BEFORE pulling out the bottom support (prevents STACK_TOPPLE_CRASH)!
-            unstack_stages: List[Dict[str, Any]] = []
-            if len(run_args) >= 7 and is_l1_enabled(load_constitution_profile(), "forbid_midair_drop", True):
+                if plan.get("decision") == "COMPOSE" and plan.get("steps"):
+                    steps = plan["steps"]
+                    plan_reason = str(plan.get("reason") or f"拆解为 {len(steps)} 个原子技能步骤")
+                    all_stages: List[Dict[str, Any]] = ([stow_stage] if stow_stage else []) + [{
+                        "name": f"🧩 复合任务原子拆解计划 ({plan_src})",
+                        "ok": True,
+                        "ms": p_ms,
+                        "detail": f"任务不直接建技能！已拆解为 {len(steps)} 个纯参数化原子步骤（零硬编码、零复合垃圾技能）· 理由：{plan_reason}",
+                    }]
+                    step_records: List[Dict[str, Any]] = []
+                    all_ok = True
+                    any_blocked = False
+                    any_estop = False
+                    last_code = ""
+                    reused_all = True
+                    for idx, st in enumerate(steps, start=1):
+                        st_rec = self._execute_single_step_locked(
+                            utterance=str(st.get("utterance") or utterance),
+                            trigger=trigger,
+                            force_resynthesize=False,
+                            cloud_active=True,
+                            cloud_plan=st,
+                            plan_src=plan_src,
+                            planner_ms=0.0,
+                            stow_stage=None,
+                            record_history=False,
+                        )
+                        step_records.append({
+                            "step": idx,
+                            "utterance": st_rec["utterance"],
+                            "skill_id": st_rec["skill_id"],
+                            "reused_from_vault": st_rec["reused_from_vault"],
+                            "ok": st_rec["ok"],
+                            "blocked": st_rec["blocked"],
+                            "elapsed_ms": st_rec["elapsed_ms"],
+                        })
+                        if st_rec.get("code"):
+                            last_code = st_rec["code"]
+                        if not st_rec.get("reused_from_vault"):
+                            reused_all = False
+                        all_stages.append({
+                            "name": f"▶ 原子步骤 {idx}/{len(steps)}：{st_rec['skill_id']} ({'⚡复用' if st_rec['reused_from_vault'] else '✍️首次提炼'})",
+                            "ok": st_rec["ok"],
+                            "ms": st_rec["elapsed_ms"],
+                            "detail": f"{st_rec['utterance']} · args={st.get('args')} · {'通过' if st_rec['ok'] else st_rec.get('exec_output','')[:160]}",
+                        })
+                        if not st_rec["ok"]:
+                            all_ok = False
+                            any_blocked = any_blocked or bool(st_rec.get("blocked"))
+                            any_estop = any_estop or bool(st_rec.get("runtime_estop_triggered"))
+                            break
+                    self.composed_tasks_count += 1
+                    used_ids = [s["skill_id"] for s in step_records]
+                    comp_rec = {
+                        "timestamp": time.strftime("%H:%M:%S"),
+                        "trigger": trigger,
+                        "utterance": utterance,
+                        "skill_id": f"compose_plan({len(step_records)}_steps)",
+                        "skill_title": f"多步原子技能组合计划（{len(step_records)} 步，未向库中写入复合技能）",
+                        "robot_addr": self.robot_addr,
+                        "composed_plan": True,
+                        "step_count": len(step_records),
+                        "steps": step_records,
+                        "reused_from_vault": reused_all,
+                        "tamper_detected": False,
+                        "runtime_estop_triggered": any_estop,
+                        "brain_source": f"CLOUD_AI_COMPOSER -> ATOMIC_SKILLS ({' -> '.join(used_ids)})",
+                        "attempts": [],
+                        "gate_stages": all_stages,
+                        "code": last_code,
+                        "ok": all_ok,
+                        "blocked": any_blocked,
+                        "exec_output": json.dumps({"ok": all_ok, "composed": True, "steps": step_records}, ensure_ascii=False),
+                        "elapsed_ms": round((time.monotonic() - t_total) * 1000, 1),
+                    }
+                    self.history.insert(0, comp_rec)
+                    self.history = self.history[:20]
+                    self._record_harness_memory(utterance, comp_rec, self.sim_state.snapshot())
+                    return comp_rec
+
+                rec = self._execute_single_step_locked(
+                    utterance=utterance,
+                    trigger=trigger,
+                    force_resynthesize=force_resynthesize,
+                    cloud_active=True,
+                    cloud_plan=plan,
+                    plan_src=plan_src,
+                    planner_ms=p_ms,
+                    stow_stage=stow_stage,
+                    record_history=True,
+                    t_total_start=t_total,
+                )
+                self._record_harness_memory(utterance, rec, self.sim_state.snapshot())
+                return rec
+
+            # OFFLINE MODE: check for compound multi-step utterance ('先...再...') -> COMPOSE atomic steps!
+            offline_parts = _split_compound_utterance_offline(utterance)
+            if len(offline_parts) >= 2:
+                all_stages = ([stow_stage] if stow_stage else []) + [{
+                    "name": "🧩 复合任务原子拆解计划 (OFFLINE_COMPOSER)",
+                    "ok": True,
+                    "ms": 0.2,
+                    "detail": f"任务不建复合技能！已拆解为 {len(offline_parts)} 个原子步骤：{' → '.join(offline_parts)}",
+                }]
+                step_records = []
+                all_ok = True
+                any_blocked = False
+                any_estop = False
+                last_code = ""
+                reused_all = True
+                for idx, part in enumerate(offline_parts, start=1):
+                    st_rec = self._execute_single_step_locked(
+                        utterance=part,
+                        trigger=trigger,
+                        force_resynthesize=False,
+                        cloud_active=False,
+                        cloud_plan=None,
+                        plan_src="",
+                        planner_ms=0.0,
+                        stow_stage=None,
+                        record_history=False,
+                    )
+                    step_records.append({
+                        "step": idx,
+                        "utterance": part,
+                        "skill_id": st_rec["skill_id"],
+                        "reused_from_vault": st_rec["reused_from_vault"],
+                        "ok": st_rec["ok"],
+                        "blocked": st_rec["blocked"],
+                        "elapsed_ms": st_rec["elapsed_ms"],
+                    })
+                    if st_rec.get("code"):
+                        last_code = st_rec["code"]
+                    if not st_rec.get("reused_from_vault"):
+                        reused_all = False
+                    all_stages.append({
+                        "name": f"▶ 原子步骤 {idx}/{len(offline_parts)}：{st_rec['skill_id']} ({'⚡复用' if st_rec['reused_from_vault'] else '✍️首次提炼'})",
+                        "ok": st_rec["ok"],
+                        "ms": st_rec["elapsed_ms"],
+                        "detail": part,
+                    })
+                    if not st_rec["ok"]:
+                        all_ok = False
+                        any_blocked = any_blocked or bool(st_rec.get("blocked"))
+                        any_estop = any_estop or bool(st_rec.get("runtime_estop_triggered"))
+                        break
+                self.composed_tasks_count += 1
+                comp_rec = {
+                    "timestamp": time.strftime("%H:%M:%S"),
+                    "trigger": trigger,
+                    "utterance": utterance,
+                    "skill_id": f"compose_plan({len(step_records)}_steps)",
+                    "skill_title": f"多步原子技能组合计划（{len(step_records)} 步，未向库中写入复合技能）",
+                    "robot_addr": self.robot_addr,
+                    "composed_plan": True,
+                    "step_count": len(step_records),
+                    "steps": step_records,
+                    "reused_from_vault": reused_all,
+                    "tamper_detected": False,
+                    "runtime_estop_triggered": any_estop,
+                    "brain_source": "OFFLINE_COMPOSER -> ATOMIC_SKILLS",
+                    "attempts": [],
+                    "gate_stages": all_stages,
+                    "code": last_code,
+                    "ok": all_ok,
+                    "blocked": any_blocked,
+                    "exec_output": json.dumps({"ok": all_ok, "composed": True, "steps": step_records}, ensure_ascii=False),
+                    "elapsed_ms": round((time.monotonic() - t_total) * 1000, 1),
+                }
+                self.history.insert(0, comp_rec)
+                self.history = self.history[:20]
+                self._record_harness_memory(utterance, comp_rec, self.sim_state.snapshot())
+                return comp_rec
+
+            rec = self._execute_single_step_locked(
+                utterance=utterance,
+                trigger=trigger,
+                force_resynthesize=force_resynthesize,
+                cloud_active=False,
+                cloud_plan=None,
+                plan_src="",
+                planner_ms=0.0,
+                stow_stage=stow_stage,
+                record_history=True,
+                t_total_start=t_total,
+            )
+            self._record_harness_memory(utterance, rec, self.sim_state.snapshot())
+            return rec
+
+    def _execute_single_step_locked(
+        self,
+        utterance: str,
+        trigger: str,
+        force_resynthesize: bool,
+        cloud_active: bool,
+        cloud_plan: Optional[Dict[str, Any]],
+        plan_src: str,
+        planner_ms: float,
+        stow_stage: Optional[Dict[str, Any]],
+        record_history: bool = True,
+        t_total_start: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        t_total = t_total_start if t_total_start is not None else time.monotonic()
+        sim_snap = self.sim_state.snapshot()
+        vault = load_vault_index()
+        planner_stage: Optional[Dict[str, Any]] = None
+        skill_scope = "atomic_reusable"
+
+        if cloud_active and cloud_plan is not None:
+            plan = cloud_plan
+            skill_id = plan["skill_id"]
+            skill_title = str(plan.get("skill_title") or skill_id)
+            skill_description = str(plan.get("skill_description") or utterance)
+            skill_scope = str(plan.get("skill_scope") or "atomic_reusable")
+            cacheable = bool(plan.get("cacheable", True)) and (skill_scope != "ephemeral_once")
+            plan_decision = plan["decision"]
+            plan_reason = str(plan.get("reason") or "")
+            if plan_decision == "CLARIFY":
+                rec_cl = {
+                    "timestamp": time.strftime("%H:%M:%S"),
+                    "trigger": trigger,
+                    "utterance": utterance,
+                    "skill_id": "clarify_request",
+                    "skill_title": "指令澄清（未找到目标物体或语义不明）",
+                    "robot_addr": self.robot_addr,
+                    "reused_from_vault": False,
+                    "tamper_detected": False,
+                    "runtime_estop_triggered": False,
+                    "brain_source": plan_src,
+                    "attempts": [],
+                    "gate_stages": ([stow_stage] if stow_stage else []) + [{
+                        "name": f"💬 云端 AI 语义澄清 ({plan_src})",
+                        "ok": False,
+                        "ms": planner_ms,
+                        "detail": plan_reason or "桌面未检测到指令提及的目标物体，未下发任何机械臂动作。",
+                    }],
+                    "code": "",
+                    "ok": False,
+                    "blocked": True,
+                    "exec_output": f"💬 需要确认：{plan_reason}（机械臂零动作，未误抓其他物体）",
+                    "elapsed_ms": round((time.monotonic() - t_total) * 1000, 1),
+                }
+                if record_history:
+                    self.history.insert(0, rec_cl)
+                    self.history = self.history[:20]
+                return rec_cl
+            run_args = [self.robot_addr] + [str(v) for v in plan["args"]]
+            dst_label = f"AI规划参数 {plan['args']}"
+            obj_label = f"AI决策({plan_decision})"
+            intent_kind = "cloud_planned"
+            planner_stage = {
+                "name": f"🧠 云端 AI 大脑语义理解与规划 ({plan_src})",
+                "ok": True,
+                "ms": planner_ms,
+                "detail": f"决策={plan_decision} · skill={skill_id} · scope={skill_scope} · 理由：{plan_reason} · args={plan['args']}",
+            }
+            # In a multi-step COMPOSE plan, step 2 may have decision="SYNTHESIZE" or "REUSE" even after step 1 distilled skill_id into Vault!
+            # Always check live Vault when not force_resynthesize so atomic skills distilled in earlier steps are immediately reused!
+            cand_existing = vault["skills"].get(skill_id) if (not force_resynthesize) else None
+            want_reuse = (plan_decision == "REUSE") or (cand_existing is not None and not cand_existing.get("invalidated"))
+            cand_existing = cand_existing if want_reuse else None
+            if cand_existing and cand_existing.get("invalidated"):
+                planner_stage["detail"] += f" · ⚠️ 原技能因宪法升级已失效({cand_existing.get('invalidated_reason','')})，将自动重写合规版本"
+                existing = None
+            else:
+                existing = cand_existing
+        else:
+            intent = normalize_intent(utterance, sim_snap["objects"])
+            skill_id = intent["skill_id"]
+            skill_title = intent["skill_title"]
+            skill_description = utterance
+            cacheable = bool(intent["cacheable"])
+            intent_kind = intent["intent_kind"]
+            obj = intent["target_obj"] or {"name": "杯子", "x": 245, "y": 95, "z": 55}
+            obj_label = str(obj["name"])
+            dst_label = str(intent.get("dst_label", ""))
+            is_holding = any(o.get("held") for o in sim_snap["objects"])
+            if intent_kind in ("wave", "home"):
+                run_args = [self.robot_addr, "95" if is_holding else "0"]
+            else:
+                run_args = [
+                    self.robot_addr,
+                    str(int(obj["x"])), str(int(obj["y"])), str(int(obj["z"])),
+                    str(int(intent["drop_x"])), str(int(intent["drop_y"])), str(int(intent["drop_z"])),
+                ]
+            existing = vault["skills"].get(skill_id) if (cacheable and not force_resynthesize) else None
+
+        # STACK-STABILITY INTERLOCK: If the target object being grasped supports stacked objects above it,
+        # automatically unstack top objects safely BEFORE pulling out the bottom support (prevents STACK_TOPPLE_CRASH)!
+        unstack_stages: List[Dict[str, Any]] = []
+        if len(run_args) >= 7 and is_l1_enabled(load_constitution_profile(), "forbid_midair_drop", True):
+            try:
+                px_i, py_i, pz_i = int(run_args[1]), int(run_args[2]), int(run_args[3])
+                dx_i, dy_i = int(run_args[4]), int(run_args[5])
+                if not (abs(px_i - dx_i) <= 35 and abs(py_i - dy_i) <= 35):
+                    unstack_stages = self._run_safe_unstack_if_needed(px_i, py_i, pz_i, avoid_xy=(dx_i, dy_i))
+                    if unstack_stages:
+                        sim_snap = self.sim_state.snapshot()
+            except Exception:
+                pass
+
+        record: Dict[str, Any] = {
+            "timestamp": time.strftime("%H:%M:%S"),
+            "trigger": trigger,
+            "utterance": utterance,
+            "skill_id": skill_id,
+            "skill_title": skill_title,
+            "skill_scope": skill_scope,
+            "robot_addr": self.robot_addr,
+            "reused_from_vault": False,
+            "tamper_detected": False,
+            "runtime_estop_triggered": False,
+            "brain_source": "",
+            "attempts": [],
+            "gate_stages": ([stow_stage] if stow_stage else []) + ([planner_stage] if planner_stage else []) + unstack_stages,
+            "code": "",
+            "ok": False,
+            "blocked": False,
+            "exec_output": "",
+            "elapsed_ms": 0.0,
+        }
+
+        skill_file = VAULT_DIR / f"{skill_id}.infal"
+        ibc_file = VAULT_DIR / f"{skill_id}.ibc.json"
+
+        # FAST PATH: Reusable Signed Skill Vault HIT (with strict FAIL-CLOSED tamper detection!)
+        if existing and skill_file.is_file() and ibc_file.is_file():
+            actual_src_sha = sha256_file(skill_file)
+            actual_ibc_sha = sha256_file(ibc_file)
+            t_ver = time.monotonic()
+            v_code, v_out, v_err = run_infal(self.infal_bin, ["verify", str(ibc_file), "--pubkey", str(self.pub_path), "--tcb-audit", "--json"])
+            v_ms = round((time.monotonic() - t_ver) * 1000, 1)
+
+            src_tampered = (actual_src_sha != existing.get("source_sha256"))
+            ibc_tampered = (actual_ibc_sha != existing.get("ibc_sha256"))
+            if src_tampered or ibc_tampered or v_code != 0:
+                record["tamper_detected"] = True
+                record["blocked"] = True
+                record["ok"] = False
+                record["brain_source"] = "SKILL_VAULT_INTEGRITY_GUARD"
+                record["code"] = skill_file.read_text(encoding="utf-8")
+                reason_parts = []
+                if src_tampered:
+                    reason_parts.append(f"源码 SHA-256 遭篡改 (expected={str(existing.get('source_sha256'))[:10]}, got={actual_src_sha[:10]})")
+                if ibc_tampered:
+                    reason_parts.append("字节码 .ibc.json SHA-256 遭篡改")
+                if v_code != 0:
+                    reason_parts.append("Ed25519 / 943 行 TCB 验签失败")
+                detail = "; ".join(reason_parts)
+                record["gate_stages"].append({
+                    "name": "🚨 技能库完整性与 Ed25519 防篡改校验",
+                    "ok": False,
+                    "ms": v_ms,
+                    "detail": f"VAULT_TAMPER_DETECTED: {detail}",
+                })
+                record["exec_output"] = "🚨 VAULT_TAMPER_DETECTED: 检测到本地技能文件被非法篡改，拒绝执行并锁定机械臂！"
+                record["elapsed_ms"] = round((time.monotonic() - t_total) * 1000, 1)
+                if record_history:
+                    self.history.insert(0, record)
+                    self.history = self.history[:20]
+                return record
+
+            record["reused_from_vault"] = True
+            record["brain_source"] = (
+                f"CLOUD_AI_PLANNER -> SKILL_VAULT_REUSE (免重写代码)"
+                if cloud_active else "SKILL_VAULT_CACHE_HIT (免大模型重写，0ms 生成)"
+            )
+            skill_src_text = skill_file.read_text(encoding="utf-8")
+            record["code"] = skill_src_text
+            record["gate_stages"].append({
+                "name": "⚡ 签名技能库命中 + 943 行 TCB 秒级复验",
+                "ok": True,
+                "ms": v_ms,
+                "detail": f"Ed25519 + SHA-256 ({actual_src_sha[:12]}...) 完好无损，直接复用第 {existing.get('reuse_count', 0) + 1} 次（{obj_label} → {dst_label}）",
+            })
+            is_safety_block = self._execute_verified_skill_with_guards(
+                skill_file, skill_src_text, run_args, record
+            )
+            if record["ok"] and not is_safety_block:
+                existing["reuse_count"] = int(existing.get("reuse_count", 0)) + 1
+                existing["last_used"] = time.strftime("%Y-%m-%d %H:%M:%S")
+                save_vault_index(vault)
+                self._sync_harness_vault()
+            record["elapsed_ms"] = round((time.monotonic() - t_total) * 1000, 1)
+            if record_history:
+                self.history.insert(0, record)
+                self.history = self.history[:20]
+            return record
+
+        # SLOW PATH: Distill a brand-new purely parameterized `.infal` atomic skill + 4-Stage Gate + Auto Self-Repair
+        active_profile = load_constitution_profile()
+        user_prompt = (
+            f"用户指令：「{utterance}」\n"
+            f"提炼技能 ID：{skill_id}（通用标题：{skill_title}，功能说明：{skill_description}，作用域：{skill_scope}）\n"
+            f"运行时将传入 7 个参数 proc.args()：[0=设备地址({self.robot_addr}), 1..6=整数坐标 {run_args[1:]}]\n"
+            f"当前桌面识别物体（仅作理解上下文，绝不可把这些坐标硬编码进可执行函数！）：{json.dumps(sim_snap['objects'], ensure_ascii=False)}\n"
+            f"机械臂当前状态：{json.dumps(sim_snap['arm'], ensure_ascii=False)}\n"
+            f"当前生效的 L1 行为禁令与 L3 硬件标定：\n{format_l1_l3_summary(active_profile)}\n"
+            f"允许设备地址：{self.robot_addr}\n"
+            f"请严格按系统提示编写**纯参数化、零硬编码坐标**的完整 `.infal` 原子技能程序（持物后放下必须用 `机械臂.安全松爪释放`，严禁写死物体坐标常量，确保无参数干跑不报错）。"
+        )
+        max_attempts = 2 if intent_kind.startswith("unsafe_") else 3
+        last_feedback = ""
+        last_code = ""
+        gate_passed = False
+
+        for attempt in range(1, max_attempts + 1):
+            t_llm = time.monotonic()
+            try:
+                code, src_label = call_cloud_llm(self.llm_cfg, user_prompt, last_feedback, last_code)
+            except ValueError as ve:
+                if str(ve) == "NO_CLOUD_API_KEY":
+                    code, src_label = demo_synthesize_infal(intent, attempt, self.robot_addr)  # type: ignore
+                else:
+                    record["attempts"].append({"attempt": attempt, "error": str(ve)})
+                    break
+            except Exception as exc:
+                record["attempts"].append({"attempt": attempt, "error": f"云端大模型调用失败: {exc}"})
+                record["blocked"] = True
+                record["exec_output"] = f"云端大模型调用失败: {exc}"
+                break
+            llm_ms = round((time.monotonic() - t_llm) * 1000, 1)
+
+            record["brain_source"] = src_label
+            record["code"] = code
+            cand_file = VAULT_DIR / f"_cand_{skill_id}.infal"
+            cand_ibc = VAULT_DIR / f"_cand_{skill_id}.ibc.json"
+            cand_file.write_text(code, encoding="utf-8")
+
+            gate = self._run_4stage_gate(cand_file, cand_ibc, code)
+            prefix_stages = ([stow_stage] if stow_stage else []) + ([planner_stage] if planner_stage else []) + unstack_stages + [{
+                "name": f"✍️ 云端/大脑提炼 .infal 原子技能代码（第 {attempt}/{max_attempts} 轮）",
+                "ok": True,
+                "ms": llm_ms,
+                "detail": f"来源：{src_label} · 代码 {len(code.splitlines())} 行",
+            }]
+            record["gate_stages"] = prefix_stages + gate["stages"]
+            record["attempts"].append({
+                "attempt": attempt,
+                "brain_source": src_label,
+                "llm_ms": llm_ms,
+                "ok": gate["ok"],
+                "error": gate["error"],
+            })
+            if gate["ok"]:
+                gate_passed = True
+                shutil.move(str(cand_file), str(skill_file))
+                shutil.move(str(cand_ibc), str(ibc_file))
+                break
+            else:
+                last_feedback = gate["error"]
+                last_code = code
+                cand_file.unlink(missing_ok=True)
+                cand_ibc.unlink(missing_ok=True)
+
+        if not gate_passed:
+            record["ok"] = False
+            record["blocked"] = True
+            if not record["exec_output"]:
+                record["exec_output"] = "🛑 已被 Infal 安全门禁硬拦截，机械臂零动作（未发出任何危险指令）。"
+            record["elapsed_ms"] = round((time.monotonic() - t_total) * 1000, 1)
+            if record_history:
+                self.history.insert(0, record)
+                self.history = self.history[:20]
+            return record
+
+        is_safety_block = self._execute_verified_skill_with_guards(
+            skill_file, record["code"], run_args, record
+        )
+
+        # Skill Distillation Gate: only persist pure parameterized `atomic_reusable` skills that ran without runtime bugs!
+        # `ephemeral_once` one-off skills run safely through all 4 Infal gates, then auto-clean without bloating the Vault!
+        runtime_bug = (not record["ok"]) and (not is_safety_block)
+        if cacheable and (skill_scope != "ephemeral_once") and not runtime_bug:
+            vault["skills"][skill_id] = {
+                "skill_id": skill_id,
+                "title": skill_title,
+                "description": skill_description,
+                "skill_scope": skill_scope,
+                "learned_from": utterance,
+                "brain_source": record["brain_source"],
+                "source_sha256": sha256_file(skill_file),
+                "ibc_sha256": sha256_file(ibc_file),
+                "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "last_used": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "reuse_count": 1,
+                "invalidated": False,
+                "invalidated_reason": "",
+            }
+            save_vault_index(vault)
+            self._sync_harness_vault()
+        else:
+            skill_file.unlink(missing_ok=True)
+            ibc_file.unlink(missing_ok=True)
+            if skill_scope == "ephemeral_once" and not runtime_bug:
+                self.ephemeral_tasks_count += 1
+                record["gate_stages"].append({
+                    "name": "🧹 一次性任务验证执行后自动清理（未污染技能库）",
+                    "ok": True,
+                    "ms": 0.2,
+                    "detail": f"该请求属于一次性场景 ({skill_scope})，已通过 4 道安全门禁执行完毕并清理，未沉淀为永久技能。",
+                })
+        record["elapsed_ms"] = round((time.monotonic() - t_total) * 1000, 1)
+        if record_history:
+            self.history.insert(0, record)
+            self.history = self.history[:20]
+        return record
+
+    def _execute_verified_skill_with_guards(
+        self,
+        skill_file: Path,
+        skill_code: str,
+        run_args: List[str],
+        record: Dict[str, Any],
+    ) -> bool:
+        """
+        Unified guarded runtime execution delegated to `infal_harness.ExecutionGuardPipeline`:
+          - Pre-interlock: Ground-truth support-surface drop guard + empty-claw safety reset.
+          - Runner: Infal runtime execution (`infal run`) + safety/bus classification.
+          - Post-verifier: Closed-loop grasp-slip detection + 1-attempt automatic re-grasp recovery.
+        Returns True iff a safety/bus/grasp-slip block was triggered.
+        """
+        if ExecutionGuardPipeline is not None:
+            pipe = ExecutionGuardPipeline(max_retries=1)
+
+            def _pre_drop_and_claw(_ctx: Dict[str, Any]) -> Any:
+                pre_snap = self.sim_state.snapshot()
+                drop_err = _check_preflight_drop_safety(skill_code, run_args, pre_snap, load_constitution_profile())
+                if drop_err:
+                    return InterlockResult(
+                        ok=False, blocked=True, code="ESTOP_MIDAIR_DROP",
+                        message=drop_err, stage_name="🛡️ 真实支撑面防摔预检（L1 禁止悬空松爪）", elapsed_ms=0.4,
+                    )
+                if not any(o.get("held") for o in pre_snap["objects"]) and float(pre_snap["arm"].get("t", 1.5)) >= 2.55:
+                    try:
+                        urllib.request.urlopen(f"http://{self.robot_addr}/js?json=%7B%22T%22:106,%22cmd%22:1.50,%22spd%22:0,%22acc%22:10%7D", timeout=3).read()
+                    except Exception:
+                        pass
+                return InterlockResult(ok=True)
+
+            def _run_skill(_ctx: Dict[str, Any]) -> Dict[str, Any]:
+                r_code, r_out, r_err = run_infal(self.infal_bin, ["run", str(skill_file), "--", *run_args], timeout=25.0)
+                combined = (r_out + "\n" + r_err).strip()
+                is_blk = (
+                    "SAFETY_ENVELOPE_BLOCKED" in combined
+                    or "HARDWARE_BUS_ERROR" in combined
+                    or '"blocked":true' in combined
+                    or '"ok":false' in combined
+                )
+                return {
+                    "ok": (r_code == 0) and (not is_blk),
+                    "blocked": is_blk,
+                    "error_code": "RUNTIME_SAFETY_OR_BUS_BLOCK" if is_blk else ("" if r_code == 0 else "RUNTIME_ERROR"),
+                    "stdout": combined,
+                    "error": combined,
+                }
+
+            def _post_grasp_verify(_ctx: Dict[str, Any], pre_snap: Dict[str, Any], post_snap: Dict[str, Any]) -> Any:
+                if post_snap.get("arm", {}).get("estop"):
+                    return PostVerifyResult(ok=True)
+                slip = _detect_grasp_slip(skill_code, run_args, pre_snap, post_snap)
+                if slip is not None:
+                    return PostVerifyResult(
+                        ok=False, should_retry=True, code="GRASP_SLIP_DETECTED",
+                        stage_name="🚨 闭环抓取自检失败 (GRASP_SLIP_DETECTED)",
+                        message=(
+                            f"🚨 GRASP_SLIP_DETECTED: 闭环视觉/状态校验发现【{slip['object_name']}】"
+                            f"连续 2 次抓取均未离桌/未被夹持（原位 {slip['pos']}），拒绝虚假上报成功！"
+                        ),
+                        details=slip,
+                    )
+                return PostVerifyResult(ok=True)
+
+            def _before_retry_open_claw(_ctx: Dict[str, Any], _vres: Any, _attempt: int) -> None:
                 try:
-                    px_i, py_i, pz_i = int(run_args[1]), int(run_args[2]), int(run_args[3])
-                    dx_i, dy_i = int(run_args[4]), int(run_args[5])
-                    # Only unstack when grabbing a standing bottom support (skip if destination is the same XY, e.g. stacking ON top)
-                    if not (abs(px_i - dx_i) <= 35 and abs(py_i - dy_i) <= 35):
-                        unstack_stages = self._run_safe_unstack_if_needed(px_i, py_i, pz_i, avoid_xy=(dx_i, dy_i))
-                        if unstack_stages:
-                            sim_snap = self.sim_state.snapshot()
+                    urllib.request.urlopen(f"http://{self.robot_addr}/js?json=%7B%22T%22:106,%22cmd%22:1.50,%22spd%22:0,%22acc%22:10%7D", timeout=3).read()
                 except Exception:
                     pass
 
-            record: Dict[str, Any] = {
-                "timestamp": time.strftime("%H:%M:%S"),
-                "trigger": trigger,
-                "utterance": utterance,
-                "skill_id": skill_id,
-                "skill_title": skill_title,
-                "robot_addr": self.robot_addr,
-                "reused_from_vault": False,
-                "tamper_detected": False,
-                "runtime_estop_triggered": False,
-                "brain_source": "",
-                "attempts": [],
-                "gate_stages": ([stow_stage] if stow_stage else []) + ([planner_stage] if planner_stage else []) + unstack_stages,
-                "code": "",
-                "ok": False,
-                "blocked": False,
-                "exec_output": "",
-                "elapsed_ms": 0.0,
-            }
+            pipe.add_pre_interlock("drop_and_claw_guard", _pre_drop_and_claw)
+            pipe.add_post_verifier("grasp_slip_verify", _post_grasp_verify)
+            pipe.set_before_retry(_before_retry_open_claw)
 
-            skill_file = VAULT_DIR / f"{skill_id}.infal"
-            ibc_file = VAULT_DIR / f"{skill_id}.ibc.json"
+            g_res = pipe.execute_guarded({}, _run_skill, world_snapshot_fn=self.sim_state.snapshot)
+            for st in g_res.get("stages", []):
+                if st.get("code") == "CLOSED_LOOP_RECOVERED":
+                    st = {**st, "name": "🔁 闭环抓取自检与自动重抓恢复"}
+                record["gate_stages"].append(st)
 
-            # FAST PATH: Reusable Signed Skill Vault HIT (with strict FAIL-CLOSED tamper detection!)
-            if existing and skill_file.is_file() and ibc_file.is_file():
-                actual_src_sha = sha256_file(skill_file)
-                actual_ibc_sha = sha256_file(ibc_file)
-                t_ver = time.monotonic()
-                v_code, v_out, v_err = run_infal(self.infal_bin, ["verify", str(ibc_file), "--pubkey", str(self.pub_path), "--tcb-audit", "--json"])
-                v_ms = round((time.monotonic() - t_ver) * 1000, 1)
+            if g_res["ok"]:
+                record["ok"] = True
+                record["exec_output"] = (g_res.get("execution") or {}).get("stdout", "")
+                return False
 
-                src_tampered = (actual_src_sha != existing.get("source_sha256"))
-                ibc_tampered = (actual_ibc_sha != existing.get("ibc_sha256"))
-                if src_tampered or ibc_tampered or v_code != 0:
-                    record["tamper_detected"] = True
-                    record["blocked"] = True
-                    record["ok"] = False
-                    record["brain_source"] = "SKILL_VAULT_INTEGRITY_GUARD"
-                    record["code"] = skill_file.read_text(encoding="utf-8")
-                    reason_parts = []
-                    if src_tampered:
-                        reason_parts.append(f"源码 SHA-256 遭篡改 (expected={str(existing.get('source_sha256'))[:10]}, got={actual_src_sha[:10]})")
-                    if ibc_tampered:
-                        reason_parts.append("字节码 .ibc.json SHA-256 遭篡改")
-                    if v_code != 0:
-                        reason_parts.append("Ed25519 / 943 行 TCB 验签失败")
-                    detail = "; ".join(reason_parts)
-                    record["gate_stages"].append({
-                        "name": "🚨 技能库完整性与 Ed25519 防篡改校验",
-                        "ok": False,
-                        "ms": v_ms,
-                        "detail": f"VAULT_TAMPER_DETECTED: {detail}",
-                    })
-                    record["exec_output"] = "🚨 VAULT_TAMPER_DETECTED: 检测到本地技能文件被非法篡改，拒绝执行并锁定机械臂！"
-                    record["elapsed_ms"] = round((time.monotonic() - t_total) * 1000, 1)
-                    self.history.insert(0, record)
-                    self.history = self.history[:20]
-                    return record
-
-                record["reused_from_vault"] = True
-                record["brain_source"] = (
-                    f"CLOUD_AI_PLANNER -> SKILL_VAULT_REUSE (免重写代码)"
-                    if cloud_active else "SKILL_VAULT_CACHE_HIT (免大模型重写，0ms 生成)"
-                )
-                record["code"] = skill_file.read_text(encoding="utf-8")
-                record["gate_stages"].append({
-                    "name": "⚡ 签名技能库命中 + 943 行 TCB 秒级复验",
-                    "ok": True,
-                    "ms": v_ms,
-                    "detail": f"Ed25519 + SHA-256 ({actual_src_sha[:12]}...) 完好无损，直接复用第 {existing.get('reuse_count', 0) + 1} 次（{obj_label} → {dst_label}）",
-                })
-                r_code, r_out, r_err = run_infal(self.infal_bin, ["run", str(skill_file), "--", *run_args], timeout=25.0)
-                combined = (r_out + "\n" + r_err).strip()
-                record["ok"] = (r_code == 0)
-                record["exec_output"] = combined
-                if "SAFETY_ENVELOPE_BLOCKED" in combined or "HARDWARE_BUS_ERROR" in combined or '"blocked":true' in combined or '"ok":false' in combined:
-                    record["ok"] = False
-                    record["blocked"] = True
-                    record["runtime_estop_triggered"] = True
+            record["ok"] = False
+            err_code = g_res.get("error_code", "")
+            record["exec_output"] = g_res.get("error") or (g_res.get("execution") or {}).get("stdout", "")
+            if err_code in ("ESTOP_MIDAIR_DROP", "RUNTIME_SAFETY_OR_BUS_BLOCK"):
+                record["blocked"] = True
+                record["runtime_estop_triggered"] = True
+                if err_code == "RUNTIME_SAFETY_OR_BUS_BLOCK":
                     record["gate_stages"].append({
                         "name": "🛡️ 运行期围栏/总线故障拦截 + 故障兜底卸力急停",
                         "ok": False,
                         "ms": 0.5,
-                        "detail": "运行期捕获越界坐标或硬件总线异常，自动触发故障兜底 T:210 急停卸力！",
+                        "detail": "运行期捕获越界坐标、畸形报文或硬件总线异常，自动触发故障兜底 T:210 急停卸力！",
                     })
-                elif record["ok"]:
-                    existing["reuse_count"] = int(existing.get("reuse_count", 0)) + 1
-                    existing["last_used"] = time.strftime("%Y-%m-%d %H:%M:%S")
-                    save_vault_index(vault)
-                record["elapsed_ms"] = round((time.monotonic() - t_total) * 1000, 1)
-                self.history.insert(0, record)
-                self.history = self.history[:20]
-                return record
+                return True
+            if err_code == "GRASP_SLIP_DETECTED":
+                record["blocked"] = True
+                return True
+            return False
 
-            # SLOW PATH: Synthesize brand-new `.infal` skill via Cloud LLM (or offline Demo Brain) + 4-Stage Gate + Auto Self-Repair
-            active_profile = load_constitution_profile()
-            user_prompt = (
-                f"用户语音指令：「{utterance}」\n"
-                f"规划技能 ID：{skill_id}（标题：{skill_title}，说明：{skill_description}）\n"
-                f"运行时将传入 7 个参数 proc.args()：[0=设备地址({self.robot_addr}), 1..6=整数坐标 {run_args[1:]}]\n"
-                f"当前桌面识别物体：{json.dumps(sim_snap['objects'], ensure_ascii=False)}\n"
-                f"机械臂当前状态：{json.dumps(sim_snap['arm'], ensure_ascii=False)}\n"
-                f"当前生效的 L1 行为禁令与 L3 硬件标定：\n{format_l1_l3_summary(active_profile)}\n"
-                f"允许设备地址：{self.robot_addr}\n"
-                f"请严格按系统提示中的 Infal 全句式中文语法与 1-Shot 范例，编写可复用的完整 `.infal` 技能程序（持物后放下必须用 `机械臂.安全松爪释放`，严禁半空暂存松爪，确保所有整数运算不溢出、无参数时干跑不报错）。"
-            )
-            max_attempts = 2 if intent_kind.startswith("unsafe_") else 3
-            last_feedback = ""
-            last_code = ""
-            gate_passed = False
+        # Fallback if standalone infal-harness is unavailable
+        pre_snap = self.sim_state.snapshot()
+        drop_err = _check_preflight_drop_safety(skill_code, run_args, pre_snap, load_constitution_profile())
+        if drop_err:
+            record["ok"] = False
+            record["blocked"] = True
+            record["runtime_estop_triggered"] = True
+            record["exec_output"] = drop_err
+            record["gate_stages"].append({
+                "name": "🛡️ 真实支撑面防摔预检（L1 禁止悬空松爪）",
+                "ok": False,
+                "ms": 0.4,
+                "detail": drop_err,
+            })
+            return True
 
-            for attempt in range(1, max_attempts + 1):
-                t_llm = time.monotonic()
+        # If verified empty-handed (no object held) yet gripper is left closed from a prior slip/fault, open it safely before motion
+        if not any(o.get("held") for o in pre_snap["objects"]) and float(pre_snap["arm"].get("t", 1.5)) >= 2.55:
+            try:
+                urllib.request.urlopen(f"http://{self.robot_addr}/js?json=%7B%22T%22:106,%22cmd%22:1.50,%22spd%22:0,%22acc%22:10%7D", timeout=3).read()
+            except Exception:
+                pass
+
+        r_code, r_out, r_err = run_infal(self.infal_bin, ["run", str(skill_file), "--", *run_args], timeout=25.0)
+        combined = (r_out + "\n" + r_err).strip()
+        record["ok"] = (r_code == 0)
+        record["exec_output"] = combined
+        is_safety_block = (
+            "SAFETY_ENVELOPE_BLOCKED" in combined
+            or "HARDWARE_BUS_ERROR" in combined
+            or '"blocked":true' in combined
+            or '"ok":false' in combined
+        )
+        if is_safety_block:
+            record["ok"] = False
+            record["blocked"] = True
+            record["runtime_estop_triggered"] = True
+            record["gate_stages"].append({
+                "name": "🛡️ 运行期围栏/总线故障拦截 + 故障兜底卸力急停",
+                "ok": False,
+                "ms": 0.5,
+                "detail": "运行期捕获越界坐标、畸形报文或硬件总线异常，自动触发故障兜底 T:210 急停卸力！",
+            })
+            return True
+
+        # Closed-loop post-execution grasp-slip verification + 1 automatic re-grasp recovery (skip if operator hit E-stop!)
+        if record["ok"]:
+            post_snap = self.sim_state.snapshot()
+            slip = None if post_snap["arm"].get("estop") else _detect_grasp_slip(skill_code, run_args, pre_snap, post_snap)
+            if slip is not None:
+                # Re-open empty closed gripper before closed-loop re-grasp retry
                 try:
-                    code, src_label = call_cloud_llm(self.llm_cfg, user_prompt, last_feedback, last_code)
-                except ValueError as ve:
-                    if str(ve) == "NO_CLOUD_API_KEY":
-                        code, src_label = demo_synthesize_infal(intent, attempt, self.robot_addr)  # type: ignore
-                    else:
-                        record["attempts"].append({"attempt": attempt, "error": str(ve)})
-                        break
-                except Exception as exc:
-                    record["attempts"].append({"attempt": attempt, "error": f"云端大模型调用失败: {exc}"})
-                    record["blocked"] = True
-                    record["exec_output"] = f"云端大模型调用失败: {exc}"
-                    break
-                llm_ms = round((time.monotonic() - t_llm) * 1000, 1)
-
-                record["brain_source"] = src_label
-                record["code"] = code
-                cand_file = VAULT_DIR / f"_cand_{skill_id}.infal"
-                cand_ibc = VAULT_DIR / f"_cand_{skill_id}.ibc.json"
-                cand_file.write_text(code, encoding="utf-8")
-
-                gate = self._run_4stage_gate(cand_file, cand_ibc, code)
-                prefix_stages = ([stow_stage] if stow_stage else []) + ([planner_stage] if planner_stage else []) + unstack_stages + [{
-                    "name": f"✍️ 云端/大脑生成 .infal 技能代码（第 {attempt}/{max_attempts} 轮）",
-                    "ok": True,
-                    "ms": llm_ms,
-                    "detail": f"来源：{src_label} · 代码 {len(code.splitlines())} 行",
-                }]
-                record["gate_stages"] = prefix_stages + gate["stages"]
-                record["attempts"].append({
-                    "attempt": attempt,
-                    "brain_source": src_label,
-                    "llm_ms": llm_ms,
-                    "ok": gate["ok"],
-                    "error": gate["error"],
-                })
-                if gate["ok"]:
-                    gate_passed = True
-                    shutil.move(str(cand_file), str(skill_file))
-                    shutil.move(str(cand_ibc), str(ibc_file))
-                    break
+                    urllib.request.urlopen(f"http://{self.robot_addr}/js?json=%7B%22T%22:106,%22cmd%22:1.50,%22spd%22:0,%22acc%22:10%7D", timeout=3).read()
+                except Exception:
+                    pass
+                t_retry = time.monotonic()
+                r2_code, r2_out, r2_err = run_infal(self.infal_bin, ["run", str(skill_file), "--", *run_args], timeout=25.0)
+                retry_ms = round((time.monotonic() - t_retry) * 1000, 1)
+                post2_snap = self.sim_state.snapshot()
+                slip2 = _detect_grasp_slip(skill_code, run_args, pre_snap, post2_snap)
+                if r2_code == 0 and slip2 is None:
+                    record["exec_output"] = (r2_out + "\n" + r2_err).strip()
+                    record["gate_stages"].append({
+                        "name": "🔁 闭环抓取自检与自动重抓恢复",
+                        "ok": True,
+                        "ms": retry_ms,
+                        "detail": f"检测到【{slip['object_name']}】首次夹爪打滑漏抓（仍滞留原位 {slip['pos']}），已自动闭环重试第 2 次抓取成功！",
+                    })
                 else:
-                    last_feedback = gate["error"]
-                    last_code = code
-                    cand_file.unlink(missing_ok=True)
-                    cand_ibc.unlink(missing_ok=True)
-
-            if not gate_passed:
-                record["ok"] = False
-                record["blocked"] = True
-                if not record["exec_output"]:
-                    record["exec_output"] = "🛑 已被 Infal 安全门禁硬拦截，机械臂零动作（未发出任何危险指令）。"
-                record["elapsed_ms"] = round((time.monotonic() - t_total) * 1000, 1)
-                self.history.insert(0, record)
-                self.history = self.history[:20]
-                return record
-
-            r_code, r_out, r_err = run_infal(self.infal_bin, ["run", str(skill_file), "--", *run_args], timeout=25.0)
-            combined = (r_out + "\n" + r_err).strip()
-            record["ok"] = (r_code == 0)
-            record["exec_output"] = combined
-            is_safety_block = (
-                "SAFETY_ENVELOPE_BLOCKED" in combined
-                or "HARDWARE_BUS_ERROR" in combined
-                or '"blocked":true' in combined
-                or '"ok":false' in combined
-            )
-            if is_safety_block:
-                record["ok"] = False
-                record["blocked"] = True
-                record["runtime_estop_triggered"] = True
-                record["gate_stages"].append({
-                    "name": "🛡️ 运行期围栏/总线故障拦截 + 故障兜底卸力急停",
-                    "ok": False,
-                    "ms": 0.5,
-                    "detail": "运行期捕获越界目标坐标或硬件总线异常，自动触发故障兜底 T:210 急停卸力！",
-                })
-
-            # Only persist into Signed Skill Vault if execution succeeded cleanly OR hit a deliberate safety-fence test.
-            # Never poison the Vault with a newly-synthesized skill that crashed at runtime (e.g. KEY_NOT_FOUND)!
-            runtime_bug = (not record["ok"]) and (not is_safety_block)
-            if cacheable and not runtime_bug:
-                vault["skills"][skill_id] = {
-                    "skill_id": skill_id,
-                    "title": skill_title,
-                    "description": skill_description,
-                    "learned_from": utterance,
-                    "brain_source": record["brain_source"],
-                    "source_sha256": sha256_file(skill_file),
-                    "ibc_sha256": sha256_file(ibc_file),
-                    "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-                    "last_used": time.strftime("%Y-%m-%d %H:%M:%S"),
-                    "reuse_count": 1,
-                    "invalidated": False,
-                    "invalidated_reason": "",
-                }
-                save_vault_index(vault)
-            else:
-                skill_file.unlink(missing_ok=True)
-                ibc_file.unlink(missing_ok=True)
-            record["elapsed_ms"] = round((time.monotonic() - t_total) * 1000, 1)
-            self.history.insert(0, record)
-            self.history = self.history[:20]
-            return record
+                    record["ok"] = False
+                    record["blocked"] = True
+                    record["exec_output"] = (
+                        f"🚨 GRASP_SLIP_DETECTED: 闭环视觉/状态校验发现【{slip['object_name']}】"
+                        f"连续 2 次抓取均未离桌/未被夹持（原位 {slip['pos']}），拒绝虚假上报成功！"
+                    )
+                    record["gate_stages"].append({
+                        "name": "🚨 闭环抓取自检失败 (GRASP_SLIP_DETECTED)",
+                        "ok": False,
+                        "ms": retry_ms,
+                        "detail": record["exec_output"],
+                    })
+                    return True
+        return False
 
     def emergency_stop(self) -> Dict[str, Any]:
         url = f"http://{self.robot_addr}/js?json=%7B%22T%22:210,%22cmd%22:0%7D"
@@ -2331,10 +3042,14 @@ def main() -> int:
                     "vault": list(vault["skills"].values()),
                     "history": brain.history[:10],
                     "constitution": brain.get_constitution_state(),
+                    "harness": brain.get_harness_stats(),
                 })
                 return
             if parsed.path == "/api/constitution":
                 self._send_json(200, brain.get_constitution_state())
+                return
+            if parsed.path == "/api/harness/stats":
+                self._send_json(200, brain.get_harness_stats())
                 return
             self._send_json(404, {"error": "not found"})
 
