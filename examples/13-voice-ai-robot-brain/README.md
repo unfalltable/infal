@@ -6,10 +6,10 @@ End-to-end demonstration of **voice-driven autonomous skill synthesis with perma
   <img src="../../docs/assets/demo13-voice-ai-robot-zh.gif" alt="Infal Demo 13 Live 5-Step Voice AI Robot Brain, Signed Skill Reuse & Failsafe E-Stop Showcase" width="100%">
 </p>
 
-## Automated 26-Case Functional, Red-Team, Swept-Path, Hardware Chaos, Vision & Constitution Suite (`26/26 PASS`)
+## Automated 28-Case Functional, Red-Team, Swept-Path, Hardware Chaos, Vision & Cargo-Interlock Suite (`28/28 PASS`)
 
 ```bash
-# Run all 26 real CLI + RoArm-M2-S protocol + swept-path + hardware fault chaos + vision calibration cases (~30 s)
+# Run all 28 real CLI + RoArm-M2-S protocol + swept-path + chaos + vision + cargo-interlock cases (~32 s)
 python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/infal
 ```
 
@@ -41,6 +41,8 @@ python examples/13-voice-ai-robot-brain/test_suite_demo13.py --infal /path/to/in
 | `T24` | **Hardware Chaos #4 — Gripper slip / missing object ("抓空")**: Simulator preserves `held=False` without teleporting object (`0` crashes) |
 | `T25` | **Camera Hand-Eye Calibration + ±12mm Jitter & Glare Rejection ([vision_bridge.py](vision_bridge.py))**: 4-point projective homography (`RMS=0.0mm`), 5-frame median smoothing to ±2mm, 1-frame red-zone glare spike rejected, 2-frame real relocation tracked |
 | `T26` | **Sustained Vision Hallucination Defense-in-Depth**: Even when 3 consecutive hallucinated frames report a cup inside the red zone, Infal's runtime fence still hard-blocks & fires `T:210` E-stop (`0` crashes) |
+| `T27` | **Held-Object Task Interruption Cargo-Safety Interlock**: Holding cup at `Z=210mm` and interrupted to move bottle -> deterministically stows cup back to unoccupied origin `(245,95,55)` via constitutional `安全归置手中物体` BEFORE switching (`0` drops) |
+| `T28` | **Held-Object Continuation + Pre-Flight Red-Zone Interlock**: Holding cup -> `"把它放到左侧安全区"` places cleanly (`0` drops); holding bottle -> `"把它放到红色易碎禁区"` blocks BEFORE flying over the red zone + fires `T:210` (`bottle` never enters red zone, `0` crashes) |
 
 ## 3-Layer Safety Architecture (L1 Behavioral Rules / L2 Relational Invariants / L3 Hardware Calibration)
 

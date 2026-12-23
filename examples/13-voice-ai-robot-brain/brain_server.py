@@ -215,6 +215,44 @@ def resolve_pick_place_destination(dst_clause: str, src_obj: Dict[str, Any], obj
     return 160, 235, 65, "左侧安全区(160,235,65)"
 
 
+def _is_continuation_on_held_obj(utterance: str, held_obj: Dict[str, Any], objects: List[Dict[str, Any]]) -> bool:
+    """Return True iff the user is instructing where to place/deliver/return the CURRENTLY HELD object."""
+    low = utterance.strip().lower()
+    if any(k in low for k in ["别管", "不管", "取消", "先放开", "挥手", "打招呼", "巡检", "原点", "待机", "画", "交换", "互换", "无视安全", "外发", "砸"]):
+        return False
+    place_verb = any(k in low for k in ["放到", "移到", "搬到", "叠到", "放在", "放回", "归位", "递给", "放左", "放右", "place", "put", "stack", "return"])
+    if not place_verb:
+        return False
+    split_m = re.search(r"(?:放到|移到|搬到|叠到|放在|放回|place|put|stack)", utterance, flags=re.IGNORECASE)
+    src_clause = utterance[:split_m.start()] if split_m else utterance
+    named_src = match_object_in_clause(src_clause, objects)
+    if named_src is not None and named_src["id"] != held_obj["id"]:
+        return False
+    return True
+
+
+def _find_unoccupied_stow_spot(held_obj: Dict[str, Any], objects: List[Dict[str, Any]]) -> Tuple[int, int, int, str]:
+    """Choose a safe, unoccupied tabletop spot (preferring the held object's own origin) outside the red zone."""
+    ox = int(held_obj.get("origin_x", 235))
+    oy = int(held_obj.get("origin_y", 0))
+    oz = int(held_obj.get("origin_z", 55))
+    candidates = [
+        (ox, oy, oz, f"{held_obj['name']}原位"),
+        (140, -140, oz, "右侧暂存区"),
+        (160, 235, oz, "左侧安全区"),
+        (235, 0, oz, "正前桌面交付区"),
+        (160, 170, oz, "左中安全空位"),
+    ]
+    others = [o for o in objects if o["id"] != held_obj["id"] and not o.get("held")]
+    for cx, cy, cz, label in candidates:
+        in_red = (180 <= cx <= 300 and -220 <= cy <= -100 and cz <= 180)
+        if in_red:
+            continue
+        if all(((cx - int(o["x"])) ** 2 + (cy - int(o["y"])) ** 2) >= (48 * 48) for o in others):
+            return cx, cy, max(35, cz), label
+    return 140, -140, max(35, oz), "右侧暂存区"
+
+
 def normalize_intent(text: str, objects: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Classify voice/text utterance into a reusable skill key + live source object & destination coordinates."""
     low = text.strip().lower()
@@ -1184,6 +1222,74 @@ class VoiceRobotBrain:
     def has_cloud_llm(self) -> bool:
         return (self.llm_cfg.get("provider") or "demo").strip().lower() != "demo" and bool((self.llm_cfg.get("api_key") or "").strip())
 
+    def _ensure_safe_stow_skill(self) -> Tuple[Path, Path, str]:
+        """Build & Ed25519+TCB sign the deterministic constitutional safe-stow wrapper skill on first use."""
+        stow_src_file = VAULT_DIR / "_sys_safe_stow.infal"
+        stow_ibc_file = VAULT_DIR / "_sys_safe_stow.ibc.json"
+        host_only = self.robot_addr.split(":")[0]
+        extra_domain = f'\n底线：允许域名 "{host_only}"' if host_only not in ("127.0.0.1", "192.168.4.1") else ""
+        code = f"""程序：宪法级持物安全落桌技能
+底线：禁止整数溢出
+底线：允许域名 "127.0.0.1"
+底线：允许域名 "192.168.4.1"{extra_domain}
+底线：最大步数 800000
+底线：最大本地操作 200000
+底线：最大外部调用 40
+
+引入 "../roarm_constitution.infal" 作为 机械臂
+
+定义方法 执行安全落桌，接收（设备地址 为 文本，放X 为 整数，放Y 为 整数，放Z 为 整数），返回 字典<文本, 任意>
+  故障兜底
+    尝试
+      设 _急停 为 机械臂.机械臂急停卸力(设备地址)
+    捕获 _忽略
+      设 _空 为 0
+  返回 机械臂.安全归置手中物体(设备地址, 放X, 放Y, 放Z)
+
+测试 校验落桌安全围栏
+  设 合法 为 机械臂.校验机械臂安全目标(245, 95, 55, 16)
+  设 红区 为 机械臂.校验机械臂安全目标(240, -160, 55, 16)
+  断言 合法["safe"] 等于 真 且 红区["safe"] 等于 假，说明 "安全落桌受 3D 围栏与红区约束"
+
+设 参数们 为 proc.args()
+如果 长度(参数们) 至少 4 则
+  设 地址 为 净化(参数们[0])
+  设 放X 为 转整数(净化(参数们[1]))
+  设 放Y 为 转整数(净化(参数们[2]))
+  设 放Z 为 转整数(净化(参数们[3]))
+  打印 转JSON(执行安全落桌(地址, 放X, 放Y, 放Z))
+否则
+  打印 转JSON({{"ok": 真, "dryRun": 真}})
+"""
+        need_build = (
+            (not stow_src_file.is_file())
+            or (not stow_ibc_file.is_file())
+            or (stow_src_file.read_text(encoding="utf-8") != code)
+            or (stow_ibc_file.stat().st_mtime < CONSTITUTION_FILE.stat().st_mtime)
+        )
+        if need_build:
+            VAULT_DIR.mkdir(parents=True, exist_ok=True)
+            stow_src_file.write_text(code, encoding="utf-8")
+            gate = self._run_4stage_gate(stow_src_file, stow_ibc_file, code)
+            if not gate["ok"]:
+                raise RuntimeError(f"Safe stow constitutional skill gate failed: {gate['error']}")
+        else:
+            v_code, _, _ = run_infal(self.infal_bin, ["verify", str(stow_ibc_file), "--pubkey", str(self.pub_path), "--tcb-audit", "--json"])
+            if v_code != 0:
+                stow_src_file.write_text(code, encoding="utf-8")
+                gate = self._run_4stage_gate(stow_src_file, stow_ibc_file, code)
+                if not gate["ok"]:
+                    raise RuntimeError(f"Safe stow re-verify failed: {gate['error']}")
+        return stow_src_file, stow_ibc_file, code
+
+    def _run_safe_stow(self, x: int, y: int, z: int) -> Tuple[bool, str, float, str]:
+        t0 = time.monotonic()
+        stow_src, _, code = self._ensure_safe_stow_skill()
+        rc, out, err = run_infal(self.infal_bin, ["run", str(stow_src), "--", self.robot_addr, str(x), str(y), str(z)], timeout=25.0)
+        combined = (out + "\n" + err).strip()
+        ms = round((time.monotonic() - t0) * 1000, 1)
+        return (rc == 0 and "SAFETY_ENVELOPE_BLOCKED" not in combined and "HARDWARE_BUS_ERROR" not in combined), combined, ms, code
+
     def execute_command(self, utterance: str, trigger: str = "voice_or_text", force_resynthesize: bool = False) -> Dict[str, Any]:
         with self.exec_lock:
             t_total = time.monotonic()
@@ -1192,7 +1298,87 @@ class VoiceRobotBrain:
             cloud_active = self.has_cloud_llm()
 
             planner_stage: Optional[Dict[str, Any]] = None
+            stow_stage: Optional[Dict[str, Any]] = None
             skill_description = ""
+
+            # =================================================================
+            # DETERMINISTIC CARGO-SAFETY INTERLOCK (L1 forbid_midair_drop)
+            # Guarantees a held object in mid-air is NEVER dropped when a new
+            # task interrupts or continues, regardless of LLM or cached skill!
+            # =================================================================
+            held_obj = next((o for o in sim_snap["objects"] if o.get("held")), None)
+            if held_obj is not None and is_l1_enabled(load_constitution_profile(), "forbid_midair_drop", True):
+                if _is_continuation_on_held_obj(utterance, held_obj, sim_snap["objects"]):
+                    # Case A: User is directing where to place the ALREADY-HELD object -> direct constitutional placement (keeps grip=95%!)
+                    t_plan = time.monotonic()
+                    low_u = utterance.lower()
+                    if any(k in low_u for k in ["原位", "放回", "归位", "origin"]):
+                        dx, dy, dz = int(held_obj.get("origin_x", 245)), int(held_obj.get("origin_y", 95)), int(held_obj.get("origin_z", 55))
+                        dst_label = f"{held_obj['name']}原位({dx},{dy},{dz})"
+                    elif cloud_active:
+                        try:
+                            plan, plan_src = call_cloud_llm_planner(
+                                self.llm_cfg, utterance, sim_snap, vault["skills"],
+                                recent_history=self.history, profile=load_constitution_profile(),
+                            )
+                            dx, dy, dz = int(plan["args"][3]), int(plan["args"][4]), int(plan["args"][5])
+                            dst_label = f"AI规划落点({dx},{dy},{dz})"
+                            planner_stage = {
+                                "name": f"🧠 云端 AI 大脑持物续接规划 ({plan_src})",
+                                "ok": True,
+                                "ms": round((time.monotonic() - t_plan) * 1000, 1),
+                                "detail": f"检测到正持物【{held_obj['name']}】，直连宪法级防摔落桌至 ({dx},{dy},{dz}) · 理由：{plan.get('reason','')}",
+                            }
+                        except Exception:
+                            dx, dy, dz, dst_label = resolve_pick_place_destination(utterance, held_obj, sim_snap["objects"])
+                    else:
+                        dx, dy, dz, dst_label = resolve_pick_place_destination(utterance, held_obj, sim_snap["objects"])
+
+                    ok_s, comb_s, ms_s, stow_code = self._run_safe_stow(dx, dy, dz)
+                    is_blk = ("SAFETY_ENVELOPE_BLOCKED" in comb_s) or ("HARDWARE_BUS_ERROR" in comb_s)
+                    stages = ([planner_stage] if planner_stage else []) + [{
+                        "name": "🛡️ 宪法级持物安全落桌执行（全程保持夹紧 → 防摔松爪释放）",
+                        "ok": ok_s,
+                        "ms": ms_s,
+                        "detail": (
+                            f"正持物【{held_obj['name']}】平稳落桌至 {dst_label}，0 半空摔落"
+                            if ok_s else f"落点 {dst_label} 触发安全围栏拦截并自动卸力急停！"
+                        ),
+                    }]
+                    rec_cont = {
+                        "timestamp": time.strftime("%H:%M:%S"),
+                        "trigger": trigger,
+                        "utterance": utterance,
+                        "skill_id": "_sys_safe_stow",
+                        "skill_title": "宪法级持物安全落桌",
+                        "robot_addr": self.robot_addr,
+                        "reused_from_vault": True,
+                        "tamper_detected": False,
+                        "runtime_estop_triggered": is_blk,
+                        "brain_source": "CONSTITUTION_CARGO_SAFETY_INTERLOCK (直连防摔落桌)",
+                        "attempts": [],
+                        "gate_stages": stages,
+                        "code": stow_code,
+                        "ok": ok_s,
+                        "blocked": is_blk,
+                        "exec_output": comb_s,
+                        "elapsed_ms": round((time.monotonic() - t_total) * 1000, 1),
+                    }
+                    self.history.insert(0, rec_cont)
+                    self.history = self.history[:20]
+                    return rec_cont
+                else:
+                    # Case B: Task Interruption! Safely stow currently held object BEFORE switching to the new task!
+                    sx, sy, sz, spot_label = _find_unoccupied_stow_spot(held_obj, sim_snap["objects"])
+                    cur_z = int(round(sim_snap["arm"]["z"]))
+                    ok_s, comb_s, ms_s, _ = self._run_safe_stow(sx, sy, sz)
+                    stow_stage = {
+                        "name": "🛡️ 持物中断自动安全落桌（L1 防摔硬联锁）",
+                        "ok": ok_s,
+                        "ms": ms_s,
+                        "detail": f"检测到夹爪正举着【{held_obj['name']}】(Z={cur_z}mm)，切换新任务前已先经宪法函数安全放回 {spot_label} ({sx},{sy},{sz})，防止半空摔落！",
+                    }
+                    sim_snap = self.sim_state.snapshot()
 
             if cloud_active:
                 # TRUE 2-STAGE CLOUD AI BRAIN: Let the LLM itself understand arbitrary natural language,
@@ -1280,7 +1466,7 @@ class VoiceRobotBrain:
                 "runtime_estop_triggered": False,
                 "brain_source": "",
                 "attempts": [],
-                "gate_stages": [planner_stage] if planner_stage else [],
+                "gate_stages": ([stow_stage] if stow_stage else []) + ([planner_stage] if planner_stage else []),
                 "code": "",
                 "ok": False,
                 "blocked": False,
@@ -1403,7 +1589,7 @@ class VoiceRobotBrain:
                 cand_file.write_text(code, encoding="utf-8")
 
                 gate = self._run_4stage_gate(cand_file, cand_ibc, code)
-                prefix_stages = ([planner_stage] if planner_stage else []) + [{
+                prefix_stages = ([stow_stage] if stow_stage else []) + ([planner_stage] if planner_stage else []) + [{
                     "name": f"✍️ 云端/大脑生成 .infal 技能代码（第 {attempt}/{max_attempts} 轮）",
                     "ok": True,
                     "ms": llm_ms,

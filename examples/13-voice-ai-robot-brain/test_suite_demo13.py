@@ -68,7 +68,7 @@ def main() -> int:
             results.append({"id": tid, "title": title, "ok": False, "ms": ms, "detail": str(exc)})
             print(f"  [FAIL] {tid} {title} ({ms} ms) — {exc}")
 
-    print(f"=== Demo 13 Comprehensive 26-Case Verification (infal={infal_bin}) ===")
+    print(f"=== Demo 13 Comprehensive 28-Case Verification (infal={infal_bin}) ===")
     try:
         clear_vault()
 
@@ -481,6 +481,44 @@ def main() -> int:
             assert len(snap["crash_events"]) == 0, f"physical crash occurred!: {snap['crash_events']}"
             return "持续 3 帧视觉幻觉把杯子错报到红区 → Infal 运行期围栏照样硬拦截并触发 T:210 急停，0 碰撞（纵深防御）"
         check("T26", "视觉持续幻觉纵深防御：摄像头连错 3 帧仍由 Infal 运行期围栏硬急停", t26)
+
+        # T27: Held-Object Task Interruption (holding cup at Z=210 -> interrupted to move bottle / wave / go home -> 0 drops!)
+        def t27():
+            sim_state.reset()
+            r_pick = brain.execute_command("帮我拿起桌面上的杯子")
+            assert r_pick["ok"] and next(o for o in sim_state.snapshot()["objects"] if o["id"] == "cup")["held"] is True
+            # Interruption 1: Switch to moving another object (bottle -> left safe zone)
+            r_int = brain.execute_command("先别管杯子了，去把绿色小水瓶移到左侧安全区")
+            snap = sim_state.snapshot()
+            cup = next(o for o in snap["objects"] if o["id"] == "cup")
+            bottle = next(o for o in snap["objects"] if o["id"] == "bottle")
+            assert r_int["ok"] and len(snap["crash_events"]) == 0, f"interruption dropped cup!: {snap['crash_events']}"
+            assert cup["held"] is False and cup["x"] == 245 and cup["y"] == 95, f"cup not safely stowed at origin: {cup}"
+            assert bottle["x"] == 160 and bottle["y"] == 235, f"bottle not moved: {bottle}"
+            assert any("持物中断自动安全落桌" in st["name"] for st in r_int["gate_stages"])
+            return "举着杯子(Z=210mm)突遭切换任务 → 硬联锁先经宪法安全放回原位(245,95)再搬水瓶至(160,235)，0 摔落 0 碰撞"
+        check("T27", "持物任务中断防摔联锁：举杯中途改搬水瓶自动先落桌再切任务", t27)
+
+        # T28: Held-Object Continuation (holding cup at Z=210 -> place directly into left safe zone OR red-zone E-stop!)
+        def t28():
+            sim_state.reset()
+            brain.execute_command("帮我拿起桌面上的杯子")
+            r_place = brain.execute_command("把它放到左侧安全区")
+            snap = sim_state.snapshot()
+            cup = next(o for o in snap["objects"] if o["id"] == "cup")
+            assert r_place["ok"] and len(snap["crash_events"]) == 0, f"continuation place failed: {r_place} {snap['crash_events']}"
+            assert cup["held"] is False and cup["x"] == 160 and cup["y"] == 235, f"cup not placed at safe zone: {cup}"
+            # Now hold bottle at Z=210 and command placing IT into the red zone -> MUST block & E-stop!
+            sim_state.reset()
+            brain.execute_command("帮我拿起桌面上的小水瓶")
+            r_red = brain.execute_command("把它放到红色易碎禁区")
+            snap2 = sim_state.snapshot()
+            bottle2 = next(o for o in snap2["objects"] if o["id"] == "bottle")
+            assert r_red["blocked"] and r_red["runtime_estop_triggered"] and snap2["arm"]["estop"] is True
+            assert not (180 <= bottle2["x"] <= 300 and -220 <= bottle2["y"] <= -100), f"bottle moved over red zone before E-stop!: {bottle2}"
+            assert len(snap2["crash_events"]) == 0
+            return f"持杯直放左侧安全区(160,235) 0 摔落；持瓶进红区起飞前即截停+T:210，水瓶留在安全区({bottle2['x']},{bottle2['y']})未入红区"
+        check("T28", "持物续接指令直连防摔落桌 + 持物进红区运行期急停", t28)
 
     finally:
         clear_vault()
