@@ -113,6 +113,16 @@ class RoArmSimState:
             if best is not None:
                 best["held"] = True
                 best["stacked_on"] = None
+                # Real stack physics: pulling out a supporting object while another object rests on top causes STACK_TOPPLE_CRASH!
+                for top in self.objects:
+                    if top["id"] != best["id"] and top.get("stacked_on") == best["id"]:
+                        self.crash_events.append({
+                            "time": time.strftime("%H:%M:%S"),
+                            "reason": f"STACK_TOPPLE_CRASH (强行抽走底层支撑物 {best['name']} 导致顶部的 {top['name']} 倾倒摔落！)",
+                            "cmd": {"T": 106, "pulled_support": best["id"], "toppled_object": top["id"]},
+                        })
+                        top["stacked_on"] = None
+                        top["z"] = int(top.get("origin_z", 45))
         elif was_closed and not is_closed and held_obj is not None:
             # Release object: check support height below and detect real MIDAIR_DROP_CRASH!
             release_z = round(self.z)

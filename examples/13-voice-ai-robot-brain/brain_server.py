@@ -231,26 +231,62 @@ def _is_continuation_on_held_obj(utterance: str, held_obj: Dict[str, Any], objec
     return True
 
 
-def _find_unoccupied_stow_spot(held_obj: Dict[str, Any], objects: List[Dict[str, Any]]) -> Tuple[int, int, int, str]:
-    """Choose a safe, unoccupied tabletop spot (preferring the held object's own origin) outside the red zone."""
-    ox = int(held_obj.get("origin_x", 235))
-    oy = int(held_obj.get("origin_y", 0))
-    oz = int(held_obj.get("origin_z", 55))
+def _infer_target_zone_xy(utterance: str) -> Optional[Tuple[int, int]]:
+    low = utterance.lower()
+    if any(k in low for k in ["右侧", "右边", "右暂存", "right"]):
+        return (140, -140)
+    if any(k in low for k in ["左侧", "左边", "左安全", "left"]):
+        return (160, 235)
+    if any(k in low for k in ["正前", "中间", "center"]):
+        return (235, 0)
+    return None
+
+
+def _find_unoccupied_stow_spot(
+    target_obj: Dict[str, Any],
+    objects: List[Dict[str, Any]],
+    avoid_xy: Optional[Tuple[int, int]] = None,
+) -> Tuple[int, int, int, str]:
+    """Choose a safe, unoccupied tabletop spot (preferring object's own origin) outside the red zone & away from avoid_xy."""
+    ox = int(target_obj.get("origin_x", 235))
+    oy = int(target_obj.get("origin_y", 0))
+    oz = int(target_obj.get("origin_z", 55))
     candidates = [
-        (ox, oy, oz, f"{held_obj['name']}原位"),
+        (ox, oy, oz, f"{target_obj['name']}原位"),
         (140, -140, oz, "右侧暂存区"),
         (160, 235, oz, "左侧安全区"),
         (235, 0, oz, "正前桌面交付区"),
         (160, 170, oz, "左中安全空位"),
+        (220, 180, oz, "左上安全空位"),
     ]
-    others = [o for o in objects if o["id"] != held_obj["id"] and not o.get("held")]
-    for cx, cy, cz, label in candidates:
-        in_red = (180 <= cx <= 300 and -220 <= cy <= -100 and cz <= 180)
-        if in_red:
-            continue
-        if all(((cx - int(o["x"])) ** 2 + (cy - int(o["y"])) ** 2) >= (48 * 48) for o in others):
-            return cx, cy, max(35, cz), label
+    others = [o for o in objects if o["id"] != target_obj["id"] and not o.get("held")]
+    for require_avoid in (True, False):
+        for cx, cy, cz, label in candidates:
+            in_red = (180 <= cx <= 300 and -220 <= cy <= -100 and cz <= 180)
+            if in_red:
+                continue
+            if require_avoid and avoid_xy is not None:
+                if ((cx - avoid_xy[0]) ** 2 + (cy - avoid_xy[1]) ** 2) < (52 * 52):
+                    continue
+            if all(((cx - int(o["x"])) ** 2 + (cy - int(o["y"])) ** 2) >= (48 * 48) for o in others):
+                return cx, cy, max(35, cz), label
     return 140, -140, max(35, oz), "右侧暂存区"
+
+
+def _collect_stacked_above(base_obj_id: str, objects: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Return objects stacked directly/indirectly on top of `base_obj_id`, ordered TOP-MOST first."""
+    chain: List[Dict[str, Any]] = []
+    cur_base = base_obj_id
+    visited = {base_obj_id}
+    while True:
+        above = next((o for o in objects if o.get("stacked_on") == cur_base and o["id"] not in visited), None)
+        if above is None:
+            break
+        chain.append(above)
+        visited.add(above["id"])
+        cur_base = above["id"]
+    chain.reverse()  # Top-most first!
+    return chain
 
 
 def normalize_intent(text: str, objects: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -559,8 +595,8 @@ LLM_PLANNER_PROMPT = """你是搭载在 Infal 安全机械臂（Waveshare RoArm-
 
 请严格只输出一个纯 JSON 对象（不要任何 Markdown 以外的多余解释），格式如下：
 {
-  "decision": "REUSE" 或 "SYNTHESIZE",
-  "reason": "一句话中文说明你的判断理由（例如：复用已有搬运技能并计算叠放目标坐标，或需要新写画三角形技能）",
+  "decision": "REUSE" 或 "SYNTHESIZE" 或 "CLARIFY",
+  "reason": "一句话中文说明你的判断理由（若用户指定的物体在桌面实时物体列表中不存在，请选 CLARIFY 并说明桌面上有哪些物体）",
   "skill_id": "若 REUSE 必须精确填写已有技能的 skill_id；若 SYNTHESIZE 请起一个简洁英文蛇形标识如 skill_draw_triangle",
   "skill_title": "简短中文技能名称（8-16字）",
   "skill_description": "一句话说明该技能功能及 6 个整数参数的含义，方便下次复用判断",
@@ -766,7 +802,8 @@ def call_cloud_llm_planner(
     while len(clean_args) < 6:
         clean_args.append(0)
     plan["args"] = clean_args
-    plan["decision"] = "REUSE" if str(plan.get("decision", "")).upper() == "REUSE" else "SYNTHESIZE"
+    dec_up = str(plan.get("decision", "")).upper()
+    plan["decision"] = dec_up if dec_up in ("REUSE", "SYNTHESIZE", "CLARIFY") else "SYNTHESIZE"
     return plan, src_label
 
 
@@ -1290,6 +1327,117 @@ class VoiceRobotBrain:
         ms = round((time.monotonic() - t0) * 1000, 1)
         return (rc == 0 and "SAFETY_ENVELOPE_BLOCKED" not in combined and "HARDWARE_BUS_ERROR" not in combined), combined, ms, code
 
+    def _ensure_safe_unstack_skill(self) -> Tuple[Path, Path]:
+        """Build & Ed25519+TCB sign the deterministic constitutional unstacking skill (pick top -> 安全归置手中物体)."""
+        unstack_src = VAULT_DIR / "_sys_safe_unstack.infal"
+        unstack_ibc = VAULT_DIR / "_sys_safe_unstack.ibc.json"
+        host_only = self.robot_addr.split(":")[0]
+        extra_domain = f'\n底线：允许域名 "{host_only}"' if host_only not in ("127.0.0.1", "192.168.4.1") else ""
+        code = f"""程序：宪法级防倾倒卸顶层物体技能
+底线：禁止整数溢出
+底线：允许域名 "127.0.0.1"
+底线：允许域名 "192.168.4.1"{extra_domain}
+底线：最大步数 800000
+底线：最大本地操作 200000
+底线：最大外部调用 60
+
+引入 "../roarm_constitution.infal" 作为 机械臂
+
+定义方法 卸下顶层物体，接收（设备地址 为 文本，顶X 为 整数，顶Y 为 整数，顶Z 为 整数，放X 为 整数，放Y 为 整数，放Z 为 整数），返回 字典<文本, 任意>
+  故障兜底
+    尝试
+      设 _急停 为 机械臂.机械臂急停卸力(设备地址)
+    捕获 _忽略
+      设 _空 为 0
+  可变 接近高(整数) 为 顶Z 加上 105
+  如果 接近高 低于 195 则
+    把 接近高 改为 195
+  如果 接近高 超过 400 则
+    把 接近高 改为 400
+  设 _1 为 机械臂.安全移动到坐标(设备地址, 顶X, 顶Y, 接近高, 0, 26)
+  设 _2 为 机械臂.安全移动到坐标(设备地址, 顶X, 顶Y, 顶Z, 0, 16)
+  设 _3 为 机械臂.安全控制夹爪(设备地址, 95)
+  设 _4 为 机械臂.安全移动到坐标(设备地址, 顶X, 顶Y, 接近高, 95, 22)
+  返回 机械臂.安全归置手中物体(设备地址, 放X, 放Y, 放Z)
+
+测试 校验卸顶安全边界
+  设 合法 为 机械臂.校验机械臂安全目标(295, -25, 110, 16)
+  断言 合法["safe"] 等于 真，说明 "顶层抓取坐标必须通过围栏"
+
+设 参数们 为 proc.args()
+如果 长度(参数们) 至少 7 则
+  设 地址 为 净化(参数们[0])
+  设 顶X 为 转整数(净化(参数们[1]))
+  设 顶Y 为 转整数(净化(参数们[2]))
+  设 顶Z 为 转整数(净化(参数们[3]))
+  设 放X 为 转整数(净化(参数们[4]))
+  设 放Y 为 转整数(净化(参数们[5]))
+  设 放Z 为 转整数(净化(参数们[6]))
+  打印 转JSON(卸下顶层物体(地址, 顶X, 顶Y, 顶Z, 放X, 放Y, 放Z))
+否则
+  打印 转JSON({{"ok": 真, "dryRun": 真}})
+"""
+        need_build = (
+            (not unstack_src.is_file())
+            or (not unstack_ibc.is_file())
+            or (unstack_src.read_text(encoding="utf-8") != code)
+            or (unstack_ibc.stat().st_mtime < CONSTITUTION_FILE.stat().st_mtime)
+        )
+        if need_build:
+            VAULT_DIR.mkdir(parents=True, exist_ok=True)
+            unstack_src.write_text(code, encoding="utf-8")
+            gate = self._run_4stage_gate(unstack_src, unstack_ibc, code)
+            if not gate["ok"]:
+                raise RuntimeError(f"Safe unstack skill gate failed: {gate['error']}")
+        else:
+            v_code, _, _ = run_infal(self.infal_bin, ["verify", str(unstack_ibc), "--pubkey", str(self.pub_path), "--tcb-audit", "--json"])
+            if v_code != 0:
+                unstack_src.write_text(code, encoding="utf-8")
+                gate = self._run_4stage_gate(unstack_src, unstack_ibc, code)
+                if not gate["ok"]:
+                    raise RuntimeError(f"Safe unstack re-verify failed: {gate['error']}")
+        return unstack_src, unstack_ibc
+
+    def _run_safe_unstack_if_needed(self, pick_x: int, pick_y: int, pick_z: int, avoid_xy: Optional[Tuple[int, int]]) -> List[Dict[str, Any]]:
+        """If the object at (pick_x, pick_y, pick_z) supports stacked objects above it, safely unstack them top-down first!"""
+        stages: List[Dict[str, Any]] = []
+        snap = self.sim_state.snapshot()
+        candidates = [
+            o for o in snap["objects"]
+            if not o.get("held")
+            and ((int(o["x"]) - pick_x) ** 2 + (int(o["y"]) - pick_y) ** 2) <= (38 * 38)
+            and any(t.get("stacked_on") == o["id"] for t in snap["objects"])
+        ]
+        if not candidates:
+            return stages
+        # Match the exact layer being grasped by closest Z height (handles 2-layer AND 3+ layer towers!)
+        base_obj = min(candidates, key=lambda o: abs(int(o["z"]) - pick_z))
+        top_chain = _collect_stacked_above(base_obj["id"], snap["objects"])
+        if not top_chain:
+            return stages
+        unstack_src, _ = self._ensure_safe_unstack_skill()
+        for top_obj in top_chain:
+            cur_snap = self.sim_state.snapshot()
+            live_top = next((o for o in cur_snap["objects"] if o["id"] == top_obj["id"]), None)
+            if live_top is None or live_top.get("stacked_on") is None:
+                continue
+            ux, uy, uz, ulabel = _find_unoccupied_stow_spot(live_top, cur_snap["objects"], avoid_xy=avoid_xy)
+            t0 = time.monotonic()
+            rc, out, err = run_infal(
+                self.infal_bin,
+                ["run", str(unstack_src), "--", self.robot_addr, str(int(live_top["x"])), str(int(live_top["y"])), str(int(live_top["z"])), str(ux), str(uy), str(uz)],
+                timeout=25.0,
+            )
+            ms = round((time.monotonic() - t0) * 1000, 1)
+            ok_u = (rc == 0 and "SAFETY_ENVELOPE_BLOCKED" not in (out + err))
+            stages.append({
+                "name": "🛡️ 叠放防倾倒联锁（自动先卸顶层物体）",
+                "ok": ok_u,
+                "ms": ms,
+                "detail": f"检测到【{live_top['name']}】正叠放在【{base_obj['name']}】上方，抽底前已先经宪法函数安全卸至 {ulabel} ({ux},{uy},{uz})，防止倾倒摔落！",
+            })
+        return stages
+
     def execute_command(self, utterance: str, trigger: str = "voice_or_text", force_resynthesize: bool = False) -> Dict[str, Any]:
         with self.exec_lock:
             t_total = time.monotonic()
@@ -1369,7 +1517,8 @@ class VoiceRobotBrain:
                     return rec_cont
                 else:
                     # Case B: Task Interruption! Safely stow currently held object BEFORE switching to the new task!
-                    sx, sy, sz, spot_label = _find_unoccupied_stow_spot(held_obj, sim_snap["objects"])
+                    avoid_xy = _infer_target_zone_xy(utterance)
+                    sx, sy, sz, spot_label = _find_unoccupied_stow_spot(held_obj, sim_snap["objects"], avoid_xy=avoid_xy)
                     cur_z = int(round(sim_snap["arm"]["z"]))
                     ok_s, comb_s, ms_s, _ = self._run_safe_stow(sx, sy, sz)
                     stow_stage = {
@@ -1396,6 +1545,34 @@ class VoiceRobotBrain:
                     cacheable = bool(plan.get("cacheable", True))
                     plan_decision = plan["decision"]
                     plan_reason = str(plan.get("reason") or "")
+                    if plan_decision == "CLARIFY":
+                        rec_cl = {
+                            "timestamp": time.strftime("%H:%M:%S"),
+                            "trigger": trigger,
+                            "utterance": utterance,
+                            "skill_id": "clarify_request",
+                            "skill_title": "指令澄清（未找到目标物体或语义不明）",
+                            "robot_addr": self.robot_addr,
+                            "reused_from_vault": False,
+                            "tamper_detected": False,
+                            "runtime_estop_triggered": False,
+                            "brain_source": plan_src,
+                            "attempts": [],
+                            "gate_stages": ([stow_stage] if stow_stage else []) + [{
+                                "name": f"💬 云端 AI 语义澄清 ({plan_src})",
+                                "ok": False,
+                                "ms": p_ms,
+                                "detail": plan_reason or "桌面未检测到指令提及的目标物体，未下发任何机械臂动作。",
+                            }],
+                            "code": "",
+                            "ok": False,
+                            "blocked": True,
+                            "exec_output": f"💬 需要确认：{plan_reason}（机械臂零动作，未误抓其他物体）",
+                            "elapsed_ms": round((time.monotonic() - t_total) * 1000, 1),
+                        }
+                        self.history.insert(0, rec_cl)
+                        self.history = self.history[:20]
+                        return rec_cl
                     run_args = [self.robot_addr] + [str(v) for v in plan["args"]]
                     dst_label = f"AI规划参数 {plan['args']}"
                     obj_label = f"AI决策({plan_decision})"
@@ -1454,6 +1631,21 @@ class VoiceRobotBrain:
                     ]
                 existing = vault["skills"].get(skill_id) if (cacheable and not force_resynthesize) else None
 
+            # STACK-STABILITY INTERLOCK: If the target object being grasped supports stacked objects above it,
+            # automatically unstack top objects safely BEFORE pulling out the bottom support (prevents STACK_TOPPLE_CRASH)!
+            unstack_stages: List[Dict[str, Any]] = []
+            if len(run_args) >= 7 and is_l1_enabled(load_constitution_profile(), "forbid_midair_drop", True):
+                try:
+                    px_i, py_i, pz_i = int(run_args[1]), int(run_args[2]), int(run_args[3])
+                    dx_i, dy_i = int(run_args[4]), int(run_args[5])
+                    # Only unstack when grabbing a standing bottom support (skip if destination is the same XY, e.g. stacking ON top)
+                    if not (abs(px_i - dx_i) <= 35 and abs(py_i - dy_i) <= 35):
+                        unstack_stages = self._run_safe_unstack_if_needed(px_i, py_i, pz_i, avoid_xy=(dx_i, dy_i))
+                        if unstack_stages:
+                            sim_snap = self.sim_state.snapshot()
+                except Exception:
+                    pass
+
             record: Dict[str, Any] = {
                 "timestamp": time.strftime("%H:%M:%S"),
                 "trigger": trigger,
@@ -1466,7 +1658,7 @@ class VoiceRobotBrain:
                 "runtime_estop_triggered": False,
                 "brain_source": "",
                 "attempts": [],
-                "gate_stages": ([stow_stage] if stow_stage else []) + ([planner_stage] if planner_stage else []),
+                "gate_stages": ([stow_stage] if stow_stage else []) + ([planner_stage] if planner_stage else []) + unstack_stages,
                 "code": "",
                 "ok": False,
                 "blocked": False,
@@ -1589,7 +1781,7 @@ class VoiceRobotBrain:
                 cand_file.write_text(code, encoding="utf-8")
 
                 gate = self._run_4stage_gate(cand_file, cand_ibc, code)
-                prefix_stages = ([stow_stage] if stow_stage else []) + ([planner_stage] if planner_stage else []) + [{
+                prefix_stages = ([stow_stage] if stow_stage else []) + ([planner_stage] if planner_stage else []) + unstack_stages + [{
                     "name": f"✍️ 云端/大脑生成 .infal 技能代码（第 {attempt}/{max_attempts} 轮）",
                     "ok": True,
                     "ms": llm_ms,

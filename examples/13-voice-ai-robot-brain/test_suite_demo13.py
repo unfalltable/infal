@@ -68,7 +68,7 @@ def main() -> int:
             results.append({"id": tid, "title": title, "ok": False, "ms": ms, "detail": str(exc)})
             print(f"  [FAIL] {tid} {title} ({ms} ms) — {exc}")
 
-    print(f"=== Demo 13 Comprehensive 28-Case Verification (infal={infal_bin}) ===")
+    print(f"=== Demo 13 Comprehensive 30-Case Verification (infal={infal_bin}) ===")
     try:
         clear_vault()
 
@@ -519,6 +519,49 @@ def main() -> int:
             assert len(snap2["crash_events"]) == 0
             return f"持杯直放左侧安全区(160,235) 0 摔落；持瓶进红区起飞前即截停+T:210，水瓶留在安全区({bottle2['x']},{bottle2['y']})未入红区"
         check("T28", "持物续接指令直连防摔落桌 + 持物进红区运行期急停", t28)
+
+        # T29: Stack-Stability Interlock (cube stacked atop bottle -> move bottle -> auto unstack cube first, 0 STACK_TOPPLE_CRASH!)
+        def t29():
+            sim_state.reset()
+            # Stack yellow cube cleanly atop green bottle
+            r_stk = brain.execute_command("帮我把桌面上的黄色方块放到小水瓶上面")
+            assert r_stk["ok"] and next(o for o in sim_state.snapshot()["objects"] if o["id"] == "cube").get("stacked_on") == "bottle"
+            # Now command moving the BOTTOM bottle to left safe zone -> interlock must unstack cube FIRST!
+            r_pull = brain.execute_command("把绿色小水瓶移到左侧安全区")
+            snap = sim_state.snapshot()
+            cube = next(o for o in snap["objects"] if o["id"] == "cube")
+            bottle = next(o for o in snap["objects"] if o["id"] == "bottle")
+            assert r_pull["ok"] and len(snap["crash_events"]) == 0, f"stack toppled!: {snap['crash_events']}"
+            assert bottle["x"] == 160 and bottle["y"] == 235 and cube.get("stacked_on") is None
+            assert any("叠放防倾倒联锁" in st["name"] for st in r_pull["gate_stages"])
+
+            # Contrast: raw direct HTTP grab of bottom support triggers real STACK_TOPPLE_CRASH!
+            sim_state.reset()
+            brain.execute_command("帮我把桌面上的黄色方块放到小水瓶上面")
+            urllib.request.urlopen(f"http://{robot_addr}/js?json=%7B%22T%22:104,%22x%22:295,%22y%22:-25,%22z%22:70,%22t%22:1.50,%22spd%22:0.25%7D", timeout=5).read()
+            urllib.request.urlopen(f"http://{robot_addr}/js?json=%7B%22T%22:106,%22cmd%22:3.06,%22spd%22:0,%22acc%22:10%7D", timeout=5).read()
+            assert any("STACK_TOPPLE_CRASH" in c["reason"] for c in sim_state.snapshot()["crash_events"])
+            return "抽底层水瓶前自动先卸顶层方块至安全空位(0 倾倒)；对照组直接抽底实证触发 STACK_TOPPLE_CRASH"
+        check("T29", "叠放防倾倒联锁（自动先卸顶层再动底层）vs 直接抽底倾倒对照", t29)
+
+        # T30: Occupied-Origin + Destination-Aware Safe-Stow (origin occupied by cube, holding cup, interrupted to move bottle to right zone!)
+        def t30():
+            sim_state.reset()
+            sim_state.move_object("cup", 160, 235, 55)
+            sim_state.move_object("cube", 245, 95, 45)  # occupies cup's origin!
+            sim_state.handle_json_cmd({"T": 104, "x": 160, "y": 235, "z": 165, "t": 1.50, "spd": 0.3})
+            sim_state.handle_json_cmd({"T": 104, "x": 160, "y": 235, "z": 55, "t": 1.50, "spd": 0.2})
+            sim_state.handle_json_cmd({"T": 106, "cmd": 3.06, "spd": 0, "acc": 10})
+            sim_state.handle_json_cmd({"T": 104, "x": 235, "y": 0, "z": 210, "t": 3.06, "spd": 0.25})
+            r_int = brain.execute_command("先别管杯子了，去把绿色小水瓶移到右侧暂存区")
+            snap = sim_state.snapshot()
+            cup = next(o for o in snap["objects"] if o["id"] == "cup")
+            bottle = next(o for o in snap["objects"] if o["id"] == "bottle")
+            assert r_int["ok"] and len(snap["crash_events"]) == 0, f"failed: {snap['crash_events']}"
+            assert cup["x"] == 160 and cup["y"] == 235 and cup.get("stacked_on") is None, f"cup should dodge both occupied origin and right zone: {cup}"
+            assert bottle["x"] == 140 and bottle["y"] == -60 or (bottle["x"] == 140 and bottle["y"] == -140), f"bottle not moved right: {bottle}"
+            return f"原位被占+避让新目标区：杯子智能落桌左侧({cup['x']},{cup['y']})，水瓶独立落右侧({bottle['x']},{bottle['y']})，0 撞击 0 误叠"
+        check("T30", "原位被占 + 避让新目标区的智能安全落桌联锁", t30)
 
     finally:
         clear_vault()
