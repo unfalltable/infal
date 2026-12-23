@@ -617,6 +617,15 @@ pub fn run_static_bytecode_checks(pkg: &PbcPackage) -> Vec<String> {
         errors.push("MISSING_HALT: Program must contain at least one HALT instruction.".to_string());
     }
 
+    for (&sym_pc, sym_name) in &pkg.fn_symbols {
+        if sym_pc >= len {
+            errors.push(format!(
+                "INVALID_FN_SYMBOL_PC: fnSymbol '{}' entryPc={} out of range (code len={}).",
+                sym_name, sym_pc, len
+            ));
+        }
+    }
+
     let mut seen_exports: HashSet<&str> = HashSet::new();
     for exp in &pkg.exports {
         if exp.name.trim().is_empty() {
@@ -723,6 +732,19 @@ pub fn verify_pbc_against_policy(pkg: &PbcPackage, policy: &PolicyCap) -> Verifi
         errors.push("TAMPER_DETECTED: EXPORTS SHA-256 does not match PROOF_CERT.".to_string());
     }
 
+    match (&pkg.raw_fn_symbols_json, &pkg.proof.fn_symbols_sha256) {
+        (Some(raw), Some(cert_fs)) => {
+            let expected_fs = sha256_hex(raw.to_typed_json().as_bytes());
+            if expected_fs != *cert_fs {
+                errors.push("TAMPER_DETECTED: FN_SYMBOLS SHA-256 does not match PROOF_CERT.".to_string());
+            }
+        }
+        (Some(_), None) | (None, Some(_)) => {
+            errors.push("TAMPER_DETECTED: FN_SYMBOLS presence mismatch with PROOF_CERT.".to_string());
+        }
+        (None, None) => {}
+    }
+
     match (&pkg.raw_method_table_json, &pkg.proof.method_table_sha256) {
         (Some(raw), Some(cert_mt)) => {
             let expected_mt = sha256_hex(raw.to_typed_json().as_bytes());
@@ -760,6 +782,9 @@ pub fn verify_pbc_against_policy(pkg: &PbcPackage, policy: &PolicyCap) -> Verifi
         ("invariantsSha256".to_string(), JsonValue::String(pkg.proof.invariants_sha256.clone())),
         ("exportsSha256".to_string(), JsonValue::String(pkg.proof.exports_sha256.clone())),
     ];
+    if let Some(ref fs_hash) = pkg.proof.fn_symbols_sha256 {
+        cert_fields.push(("fnSymbolsSha256".to_string(), JsonValue::String(fs_hash.clone())));
+    }
     if let Some(ref mt) = pkg.proof.method_table_sha256 {
         cert_fields.push(("methodTableSha256".to_string(), JsonValue::String(mt.clone())));
     }

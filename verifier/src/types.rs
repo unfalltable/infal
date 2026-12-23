@@ -377,6 +377,7 @@ pub struct ProofCertificate {
     pub manifest_sha256: String,
     pub invariants_sha256: String,
     pub exports_sha256: String,
+    pub fn_symbols_sha256: Option<String>,
     pub method_table_sha256: Option<String>,
     pub fn_effects_sha256: Option<String>,
     pub static_checks_passed: Vec<String>,
@@ -693,6 +694,7 @@ pub struct PbcPackage {
     pub raw_manifest_json: JsonValue,
     pub raw_invariants_json: JsonValue,
     pub raw_exports_json: JsonValue,
+    pub raw_fn_symbols_json: Option<JsonValue>,
     pub raw_method_table_json: Option<JsonValue>,
     pub raw_fn_effects_json: Option<JsonValue>,
 }
@@ -753,6 +755,7 @@ impl PbcPackage {
             .get("exports")
             .cloned()
             .unwrap_or_else(|| JsonValue::Array(Vec::new()));
+        let raw_fn_symbols_json = root.get("fnSymbols").cloned();
         let raw_method_table_json = root.get("methodTable").cloned();
         let raw_fn_effects_json = root.get("fnEffects").cloned();
 
@@ -777,6 +780,7 @@ impl PbcPackage {
                         | "manifestSha256"
                         | "invariantsSha256"
                         | "exportsSha256"
+                        | "fnSymbolsSha256"
                         | "methodTableSha256"
                         | "fnEffectsSha256"
                         | "staticChecksPassed"
@@ -796,6 +800,10 @@ impl PbcPackage {
             manifest_sha256: req_str(proof_obj, "manifestSha256")?,
             invariants_sha256: req_str(proof_obj, "invariantsSha256")?,
             exports_sha256: req_str(proof_obj, "exportsSha256")?,
+            fn_symbols_sha256: proof_obj
+                .get("fnSymbolsSha256")
+                .and_then(|x| x.as_str())
+                .map(|s| s.to_string()),
             method_table_sha256: proof_obj
                 .get("methodTableSha256")
                 .and_then(|x| x.as_str())
@@ -1003,6 +1011,7 @@ impl PbcPackage {
             raw_manifest_json,
             raw_invariants_json,
             raw_exports_json,
+            raw_fn_symbols_json,
             raw_method_table_json,
             raw_fn_effects_json,
         })

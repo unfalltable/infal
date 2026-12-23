@@ -993,7 +993,7 @@ pub const SYMBOL_ALIAS_TABLE: &[(&str, &str)] = &[
     ("unique", "list.unique"),
     ("反转", "list.reverse"),
     ("reverse", "list.reverse"),
-    ("切片", "list.slice"),
+    ("切片", "str.slice"),
     ("list_slice", "list.slice"),
     ("连接", "list.concat"),
     ("concat", "list.concat"),
@@ -1515,21 +1515,21 @@ pub const ALL_NL_ACTION_SPECS: &[NlActionSpec] = &[
     },
     NlActionSpec {
         primary: "#数据结构",
-        keywords: &["数据结构", "结构体", "类型", "struct", "構造体", "estructura"],
+        keywords: &["数据结构", "定义数据结构", "结构体", "定义结构体", "类型", "struct", "構造体", "estructura"],
         kind: "struct",
         summary: "Declare single-line or multi-line typed struct (`#数据结构 订单，编号: 文本，金额: 整数`)",
         example: "#数据结构 订单，编号: 文本，金额: 整数\n#令 单 = 订单 { 编号: \"A1\", 金额: 100 }\n#打印 单.金额\n",
     },
     NlActionSpec {
         primary: "#枚举",
-        keywords: &["枚举", "enum", "列挙", "enumeracion", "enumeración"],
+        keywords: &["枚举", "定义枚举", "enum", "列挙", "enumeracion", "enumeración"],
         kind: "enum",
         summary: "Declare single-line algebraic enum (`#枚举 状态：待支付 / 已支付(单号: 文本)`)",
         example: "#枚举 状态：待支付 / 已支付(单号: 文本)\n#令 态 = 状态.待支付\n#匹配 态\n  #情况 状态.待支付\n    #打印 1\n  #情况 状态.已支付(单号)\n    #打印 单号\n",
     },
     NlActionSpec {
         primary: "#特征",
-        keywords: &["特征", "接口", "trait", "トレイト", "rasgo"],
+        keywords: &["特征", "定义特征", "接口", "定义接口", "trait", "トレイト", "rasgo"],
         kind: "trait",
         summary: "Declare polymorphic trait with abstract and default `#方法`/`#fn` signatures (`#特征 可计算面积` / `#trait Area`)",
         example: "#数据结构 矩形，宽: 整数，高: 整数\n#特征 可计算面积\n  #方法 面积，纯函数，参数（自身），返回 整数\n#实现 可计算面积 为 矩形\n  #方法 面积，纯函数，参数（自身），返回 整数\n    #返回 自身.宽 * 自身.高\n#令 图形 = 矩形 { 宽: 3, 高: 4 }\n#打印 图形.面积()\n",
@@ -2306,7 +2306,7 @@ pub const PRIMER_CORE_MD: &str = r#"# Infal Quality-First Language Primer (`infa
 1. **Mutability (`#var` vs `#let`)**: `#let` is **strictly immutable**. ANY variable, `List`, or `Map` that you modify with `#set`, `#push`, `#inc`, `#set xs[i] = v`, or `#set m[k] = v` **MUST** be declared with `#var` (or `#let mut`). Function parameters are also immutable — copy into `#var local = param` first if you need to mutate them.
 2. **Comments & Blocks**: Comments MUST use `//`. **NEVER** write `# comment`, `#file: ...`, or `## header`. Blocks end by dedenting — **NEVER** write `#end`, `#endif`, `#endfn`, or `{ }`.
 3. **Stdlib is Built-In**: `str`, `list`, `map`, `math`, `json`, `time`, `validate`, `sanitize`, `adt`, `rt`, `db`, `net`, `fs`, `tx`, `crypto`, `regex` are built-in namespaces. **NEVER** write `#import "./std"` or `#import "map"`. Only `#import "./helper.infal" as helper` for local `.infal` files (and mark called functions `public`).
-4. **Map Keys & Safe Lookup**: `Map<str, V>` keys **MUST be `str`** (convert int keys via `to_string(k)`). Direct `m[k]` traps `KEY_NOT_FOUND` on missing keys! Check `map.has(m, k)` first, OR use `adt.unwrap_or(map.get(m, k), default_val)`. Note: `map.get(m, k)` returns `Option<V>` — do NOT compare `map.get(m, k) >= 0` directly; unwrap first!
+4. **Map Keys & Safe Lookup**: `Map<K, V>` supports `str`, `i64`, and `bool` keys (note: `Map<str, V>` is canonical for JSON serialization). Direct `m[k]` traps `KEY_NOT_FOUND` on missing keys! Check `map.has(m, k)` first, OR use `adt.unwrap_or(map.get(m, k), default_val)`. Note: `map.get(m, k)` returns `Option<V>` — do NOT compare `map.get(m, k) >= 0` directly; unwrap first!
 5. **Contracts (`#requires` / `#ensures`)**: Must be valid boolean expressions referencing ONLY parameters (and `result` in `#ensures`) — NEVER local variables. Use `map.has(result, "ok")`, `len(result) >= 0`, `result >= 0`.
 6. **Integer Division & Parsing**: `/` always returns `f64`. Use `idiv(a, b)` for integer division and `a % b` for modulo. `to_int(s)` traps on empty or non-digit strings — validate digits first (e.g. `validate.regex(s, "^-?[0-9]+$")` or check non-empty digits) before calling `to_int(s)`.
 7. **Reserved Literals**: Never name variables `true`, `false`, `null`, `result`, or `self`.
@@ -2373,7 +2373,8 @@ pub const PRIMER_CORE_MD: &str = r#"# Infal Quality-First Language Primer (`infa
 ## Built-In Stdlib Quick Reference
 - **General**: `len(x)`, `typeof(x)`, `to_string(x)`, `to_int(s)`, `to_number(s)`, `idiv(a, b)`, `math.abs(x)`, `math.min(a, b)`, `math.max(a, b)`, `math.floor(x)`, `math.ceil(x)`.
 - **String (`str.*`)**: `str.split(s, sep)`, `str.join(xs, sep)`, `str.trim(s)`, `str.lower(s)`, `str.upper(s)`, `str.contains(s, sub)`, `str.starts_with(s, pre)`, `str.ends_with(s, suf)`, `str.replace(s, from, to)`, `str.slice(s, start, end)`, `str.index_of(s, sub)`.
-- **List (`list.*`)**: `list.new()`, `list.sort(xs)`, `list.reverse(xs)`, `list.contains(xs, v)`, `list.concat(a, b)`, `list.slice(xs, start, end)`, `list.sum(xs)`, `list.join(xs, sep)`.
+- **List (`list.*`)**: `list.new()`, `list.sort(xs)`, `list.reverse(xs)`, `list.contains(xs, v)`, `list.concat(a, b)`, `list.slice(xs, start, end)`, `list.sum(xs)`, `list.join(xs, sep)`, plus higher-order combinators `list.map(xs, fn)` / `list.filter(xs, fn)` / `list.reduce(xs, init, fn)` / `list.any(xs, fn)` / `list.all(xs, fn)` / `list.find(xs, fn)` (`Option<T>`).
+- **Regex & Channels**: `regex.match(pat, s)`, `regex.find_all(pat, s)`, `regex.replace(pat, s, repl)` (ReDoS-bounded, supports lazy `*?`/`+?`); `chan.new(cap)`, `chan.send(ch, v)`, `chan.recv(ch)`, `task.spawn(fn, args)`, `task.join(id)`.
 - **Map (`map.*`) & Option/Result (`adt.*`)**: `map.new()`, `map.has(m, k)`, `map.get(m, k)` (`Option<V>`), `map.keys(m)`, `map.values(m)`, `map.delete(m, k)`, `map.merge(a, b)`; `adt.is_some(opt)`, `adt.unwrap(opt)`, `adt.unwrap_or(opt, def)`.
 - **JSON & Time**: `json.parse(s)`, `json.stringify(v)`, `time.now_ms()`, `rt.now_us()`.
 - **Taint, Validation & PII**:
@@ -2393,7 +2394,7 @@ pub const PRIMER_CORE_ZH_MD: &str = r#"# Infal 高质量编程速查（`infal pr
 1. **可变性（`#可变` vs `#令`）**：`#令` 声明的变量**严格不可变**。只要后面会对变量、列表或字典执行 `#修改`、`#追加`、`#递增`、`#修改 xs[i] = v`、`#修改 m[k] = v`，声明时**必须**用 `#可变`（或 `#令 可变`）！函数参数也默认不可变，如需修改请先复制到 `#可变 局部 = 参数`。
 2. **注释与代码块**：注释必须用 `//`，**严禁**写 `# 注释`、`#：标题`、`#file: ...` 或 `## 标题`。代码块靠减少缩进结束，**严禁**写 `#end`、`#结束` 或 `{ }`。
 3. **标准库开箱即用**：`str`、`list`、`map`、`math`、`json`、`time`、`validate`、`sanitize`、`adt`、`rt`、`db`、`net`、`fs`、`tx` 均为内置命名空间，**无需也不应**写 `#引入 "./std"`！只有引入同目录自写模块时才写 `#引入 "./helper.infal" 作为 helper`（被调用方法须标 `公开`）。
-4. **字典键类型与安全查表**：`字典<文本, V>` 的键**必须是文本**（整数键请用 `转文本(k)` 或 `to_string(k)`）。直接 `m[k]` 缺键会触发异常；请先用 `map.has(m, k)` 判断，或用 `adt.unwrap_or(map.get(m, k), 默认值)`。注意：`map.get(m, k)` 返回 `可选<V>`，不能直接写 `map.get(m, k) 大于等于 0`，必须先解包！
+4. **字典键类型与安全查表**：`字典<K, V>` 支持 `文本`、`整数`、`布尔` 键（如需直接序列化为 JSON 推荐使用 `文本` 键）。直接 `m[k]` 缺键会触发异常；请先用 `map.has(m, k)` 判断，或用 `adt.unwrap_or(map.get(m, k), 默认值)`。注意：`map.get(m, k)` 返回 `可选<V>`，不能直接写 `map.get(m, k) 大于等于 0`，必须先解包！
 5. **契约写法（`#前置` / `#后置`）**：契约中只能写合法布尔表达式，且只能引用参数或 `返回值`/`结果`（严禁引用局部变量）。写 `#后置：map.has(返回值, "ok")，说明 "含 ok 字段"`，不要写 `#后置：等于 map.has(...)` 或 `结果 包含 "ok"`。
 6. **整数除法与转整数**：`/` 永远返回小数 `f64`；整除请用 `idiv(a, b)`，取余用 `%`。`to_int(s)` 遇到空串或非数字会抛错，转换前请先校验（或放在 `#尝试`/`#捕获` 内）。
 7. **保留字面量**：严禁把变量命名为 `空`（即 `null`）、`真`（`true`）、`假`（`false`）或 `返回值`/`自身`。
