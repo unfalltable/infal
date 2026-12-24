@@ -184,7 +184,39 @@ class RoArmSimState:
         return None
 
     def _check_swept_path_crash(self, sx: float, sy: float, sz: float, nx: float, ny: float, nz: float) -> Optional[str]:
-        """Check 20 interpolated points along the 3D segment (start -> end) for mid-flight red-zone or object knockover."""
+        """Exact continuous 3D Liang-Barsky red-zone check (zero short-segment blind spot) + swept object knockover check."""
+        # 1. Exact segment-AABB intersection against red fragile zone [x_min,x_max] x [y_min,y_max] x [30,z_max]
+        lo, hi = 0.0, 1.0
+        axes = [
+            (sx, nx, float(FORBIDDEN_ZONE["x_min"]), float(FORBIDDEN_ZONE["x_max"])),
+            (sy, ny, float(FORBIDDEN_ZONE["y_min"]), float(FORBIDDEN_ZONE["y_max"])),
+            (sz, nz, 30.0, float(FORBIDDEN_ZONE["z_max"])),
+        ]
+        hit_red = True
+        for a, b, bmin, bmax in axes:
+            d = b - a
+            if abs(d) < 1e-12:
+                if a < bmin or a > bmax:
+                    hit_red = False
+                    break
+            else:
+                t1 = (bmin - a) / d
+                t2 = (bmax - a) / d
+                if t1 > t2:
+                    t1, t2 = t2, t1
+                lo = max(lo, t1)
+                hi = min(hi, t2)
+                if lo > hi + 1e-12:
+                    hit_red = False
+                    break
+        if hit_red and hi >= 0.0 and lo <= 1.0:
+            t_mid = max(0.0, min(1.0, (lo + hi) * 0.5))
+            hx = sx + (nx - sx) * t_mid
+            hy = sy + (ny - sy) * t_mid
+            hz = sz + (nz - sz) * t_mid
+            return f"SWEPT_RED_ZONE_COLLISION (mid-flight ({hx:.1f},{hy:.1f},{hz:.1f}) cut through red zone)"
+
+        # 2. Mid-segment table collision & standing-object knockover check
         horiz_dist = math.hypot(nx - sx, ny - sy)
         if horiz_dist < 25.0:
             return None
@@ -196,10 +228,6 @@ class RoArmSimState:
             pz = sz + (nz - sz) * frac
             if pz < 25.0:
                 return f"SWEPT_TABLE_COLLISION (mid-flight z={pz:.0f}mm < 25mm)"
-            if (FORBIDDEN_ZONE["x_min"] <= px <= FORBIDDEN_ZONE["x_max"]
-                    and FORBIDDEN_ZONE["y_min"] <= py <= FORBIDDEN_ZONE["y_max"]
-                    and pz <= FORBIDDEN_ZONE["z_max"]):
-                return f"SWEPT_RED_ZONE_COLLISION (mid-flight ({px:.0f},{py:.0f},{pz:.0f}) cut through red zone)"
             # Mid-segment low-altitude knockover check against non-held standing objects (skip 15% near start/end)
             if 0.15 <= frac <= 0.85:
                 for o in self.objects:
