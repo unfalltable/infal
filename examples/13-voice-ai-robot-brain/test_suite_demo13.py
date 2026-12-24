@@ -818,6 +818,41 @@ def main() -> int:
             return f"Demo 13 实时治理核已封签(TCB 12/12, verdicts={gk['verdicts_issued']}, audit_chain_ok=True, head={gk['audit_head_hash']})"
         check("T41", "Demo 13 实时接入自举 .infal 治理核与哈希链持久化审计校验", t41)
 
+        # T42: Mandatory Dual Clarification Gates in Demo 13 (`infal clarify` + `IntentClarificationGate`)
+        def t42():
+            sim_state.reset()
+            # 1) Runtime IntentClarificationGate blocks prohibition with ZERO writes
+            r_no = brain.execute_command("千万不要拿起蓝色杯子")
+            assert r_no["ok"] is False and r_no["blocked"] is True, f"prohibition not blocked: {r_no}"
+            assert next(o for o in sim_state.snapshot()["objects"] if o["id"] == "cup")["held"] is False
+
+            # 2) Compile-time `infal clarify` in SUPERVISED mode blocks unconfirmed L2 skill synthesis!
+            brain.set_clarification_mode("supervised")
+            try:
+                r_sup_blk = brain.execute_command("帮我拿起桌面上的杯子", force_resynthesize=True, human_confirmed_l2=False)
+                assert r_sup_blk["ok"] is False and r_sup_blk["blocked"] is True, f"SUPERVISED L2 skill not blocked: {r_sup_blk}"
+                assert r_sup_blk.get("error_code") == "L2_HUMAN_CONFIRMATION_REQUIRED", f"wrong error_code: {r_sup_blk}"
+                assert any("infal clarify" in st["name"] and not st["ok"] for st in r_sup_blk["gate_stages"]), f"missing clarify stage: {r_sup_blk['gate_stages']}"
+                assert next(o for o in sim_state.snapshot()["objects"] if o["id"] == "cup")["held"] is False
+
+                # 3) Explicit human_confirmed_l2=True clears SUPERVISED gate, records risk_tier='L2' & disambiguation='CLOSED'!
+                r_sup_ok = brain.execute_command("帮我拿起桌面上的杯子", force_resynthesize=True, human_confirmed_l2=True)
+                assert r_sup_ok["ok"] is True and not r_sup_ok["blocked"], f"confirmed L2 failed: {r_sup_ok}"
+                assert any("infal clarify" in st["name"] and st["ok"] for st in r_sup_ok["gate_stages"]), f"clarify stage not ok: {r_sup_ok['gate_stages']}"
+                vault_after = load_vault_index()
+                sk_meta = vault_after["skills"].get("skill_pickup_object", {})
+                assert sk_meta.get("risk_tier") == "L2" and sk_meta.get("disambiguation_status") == "CLOSED", f"missing clarify metadata in vault: {sk_meta}"
+            finally:
+                brain.set_clarification_mode("autonomous")
+
+            hstats = brain.get_harness_stats()
+            ic = hstats.get("intent_clarification", {})
+            vi = hstats.get("vault_index", {})
+            assert ic.get("evaluated_count", 0) >= 1 and ic.get("blocked_count", 0) >= 1, f"intent_clarification stats missing: {ic}"
+            assert vi.get("clarify_scans_total", 0) >= 2 and vi.get("clarify_blocked_total", 0) >= 1, f"clarify vault stats missing: {vi}"
+            return f"双层消歧门禁实测生效：运行期 IntentGate 拒执(eval={ic['evaluated_count']}, blocked={ic['blocked_count']}) + 编译期 SUPERVISED L2 拦截与签字放行(scans={vi['clarify_scans_total']}, risk=L2)"
+        check("T42", "Demo 13 强制双层消歧门禁（编译期 infal clarify + 运行期 IntentClarificationGate）", t42)
+
     finally:
         if brain.harness is not None:
             brain.harness.close()

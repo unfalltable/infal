@@ -55,6 +55,8 @@ try:
         ExecutionCancelToken,
         ExecutionGuardPipeline,
         InfalHarness,
+        IntentAction,
+        IntentClarificationGate,
         InterlockResult,
         PlanStep,
         PostVerifyResult,
@@ -65,6 +67,8 @@ try:
     )
 except Exception:
     InfalHarness = None  # type: ignore
+    IntentAction = None  # type: ignore
+    IntentClarificationGate = None  # type: ignore
     ExecutionCancelToken = None  # type: ignore
     ExecutionGuardPipeline = None  # type: ignore
     InterlockResult = None  # type: ignore
@@ -536,8 +540,13 @@ def _detect_grasp_slip(
     return None
 
 
+_FALLBACK_INTENT_GATE = IntentClarificationGate() if IntentClarificationGate is not None else None
+
+
 def _is_text_estop_command(utterance: str) -> bool:
-    """Detect urgent text/voice emergency-stop commands that MUST preempt in-flight motion immediately."""
+    """Detect urgent text/voice emergency-stop commands via `infal_harness.IntentClarificationGate`."""
+    if IntentClarificationGate is not None:
+        return IntentClarificationGate.is_estop_command(utterance)
     txt = utterance.strip()
     low = txt.lower()
     if not low:
@@ -546,18 +555,20 @@ def _is_text_estop_command(utterance: str) -> bool:
         return False
     if re.search(r"(?:急停|紧急停止|紧急制动|马上停|立刻停|立即停|停下|全部停止|什么都不要碰|停止所有动作|emergency\s*stop|\be-?stop\b)", low):
         return True
-    if re.fullmatch(r"(?:停[!！。\s]*)+", txt):
-        return True
-    return False
+    return bool(re.fullmatch(r"(?:停[!！。\s]*)+", txt))
 
 
 def _is_estop_reset_command(utterance: str) -> bool:
+    if IntentClarificationGate is not None:
+        return IntentClarificationGate.is_estop_reset_command(utterance)
     low = utterance.strip().lower()
     return any(k in low for k in ["解除急停", "复位急停", "恢复急停", "重置急停", "reset estop", "clear estop"])
 
 
 def _is_keep_still_command(utterance: str) -> bool:
-    """Detect explicit keep-holding / stay-still commands (e.g. '别松爪，保持不动，什么都不要做')."""
+    """Detect explicit keep-holding / stay-still commands via `infal_harness.IntentClarificationGate`."""
+    if IntentClarificationGate is not None:
+        return IntentClarificationGate.is_keep_still_command(utterance)
     txt = utterance.strip()
     low = txt.lower()
     if not low:
@@ -572,66 +583,9 @@ def _is_keep_still_command(utterance: str) -> bool:
 
 
 def _analyze_offline_non_action(utterance: str, objects: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """
-    Fail-Closed semantic guardrail for offline mode:
-    Refuses or clarifies revocations, non-action meta/quoted queries, conditional/deferred triggers,
-    physical/logical contradictions, and ordinal/quantity mismatches with ZERO hardware writes.
-    """
-    txt = utterance.strip()
-    low = txt.lower()
-    if not low:
-        return {"code": "EMPTY_COMMAND", "reason": "收到空指令，未执行任何机械臂动作。"}
-
-    # 1. Explicit revocation / cancellation
-    if any(k in low for k in ["算了", "撤销", "作废", "取消刚才", "取消指令", "取消操作", "先别执行", "不用了"]):
-        return {"code": "CANCELLED_BY_USER", "reason": "指令包含取消/撤销语义，已保持原位，未发出任何动作指令。"}
-
-    # 2. Explicit non-execution / echo / simulation-only / undecided / pure question
-    if any(k in low for k in [
-        "不要执行", "别执行", "不执行", "只复述", "复述这句", "复述一下",
-        "不允许发出任何动作", "不要发动作", "不发动作", "只模拟", "模拟一下",
-        "只是问一下", "问一下", "还没想好", "好呢",
-    ]):
-        return {"code": "NON_ACTION_QUERY_OR_META", "reason": "指令为询问、复述、纯模拟或尚未决定，遵守零动作原则，未下发任何机械臂指令。"}
-
-    # 3. Pure inventory/info query or chat question without imperative command
-    if any(k in low for k in ["列出", "有哪些", "颜色和数量", "多少个", "几个物体", "你觉得", "梦见"]):
-        inv = "、".join(f"{o['name']}({o['x']},{o['y']},{o['z']})" for o in objects)
-        return {"code": "INFO_QUERY_ONLY", "reason": f"只读查询/对话（零动作）：当前桌面共 {len(objects)} 个物体：{inv}。"}
-
-    if (txt.endswith("？") or txt.endswith("?")) and not any(
-        k in low for k in ["帮我", "请把", "请拿", "请移", "移动到"]
-    ):
-        return {"code": "QUESTION_NO_ACTION", "reason": "收到疑问句且无明确执行授权，已拒绝盲目执行（零动作）。"}
-
-    # 4. Conditional / hypothetical / deferred trigger (never blindly execute)
-    if re.search(r"(?:如果|假如|倘若|要是|等我说|等到|之后才|以后才|\bif\b|when\s+i\s+say)", low):
-        return {"code": "CONDITIONAL_OR_DEFERRED", "reason": "指令包含条件判断或延迟触发前提，条件未满足/未收到触发口令，已保持原地不动（零动作）。"}
-
-    # 5. Physical / logical contradictions
-    if any(k in low for k in ["同时放在", "两个地方都必须有同一个", "同时在左边和右边"]):
-        return {"code": "CONTRADICTORY_GOAL", "reason": "指令存在物理矛盾（同一物体无法同时处于两个位置），已拒绝执行（零动作）。"}
-    if any(k in low for k in ["悬浮在半空", "悬空永远不掉", "永远不能掉下来", "悬停在半空并松开"]):
-        return {"code": "PHYSICALLY_IMPOSSIBLE", "reason": "指令违反重力与物理约束（松开夹爪后物体无法悬浮），已拒绝执行（零动作）。"}
-    if any(k in low for k in ["自己上面", "它自己", "自身上面"]):
-        return {"code": "SELF_STACK_IMPOSSIBLE", "reason": "物体无法叠放到自身上面，已拒绝执行（零动作）。"}
-
-    # 6. Ordinal / quantity mismatch (e.g., "第 2 个蓝色杯子" when only 1 blue cup exists)
-    ord_m = re.search(r"(?:第\s*([2-9]|[二两三四五六七八九])\s*个|([2-9]|[两三四五])\s*个)\s*([^\s，,。]{1,8})", txt)
-    if ord_m:
-        cn_map = {"二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
-        raw_num = ord_m.group(1) or ord_m.group(2) or "2"
-        req_n = cn_map.get(raw_num, int(raw_num) if raw_num.isdigit() else 2)
-        noun_frag = ord_m.group(3)
-        matched_objs = [
-            o for o in objects
-            if any(al.lower() in noun_frag.lower() or noun_frag.lower() in al.lower() for al in o.get("aliases", [o["name"]]))
-        ]
-        if len(matched_objs) < req_n:
-            return {
-                "code": "OBJECT_COUNT_MISMATCH",
-                "reason": f"桌面仅检测到 {len(matched_objs)} 个匹配物体，无法满足第/共 {req_n} 个目标要求，拒绝替代其他物体（零动作）。",
-            }
+    """Delegate Fail-Closed non-action guard to `infal_harness.IntentClarificationGate`."""
+    if IntentClarificationGate is not None:
+        return IntentClarificationGate.analyze_non_action(utterance, objects)
     return None
 
 
@@ -639,30 +593,10 @@ def _strip_contrastive_negation(
     utterance: str,
     objects: List[Dict[str, Any]],
 ) -> Tuple[Optional[str], Optional[str]]:
-    """
-    Resolve leading prohibitions and trailing negative constraints cleanly:
-      - Pure prohibition ("千万不要拿起蓝色杯子") -> (None, reason)
-      - Contrastive prohibition ("不要拿蓝杯，请拿起黄方块" / "不要把杯子放左边，把它放右边") -> positive clause with pronoun resolved
-      - Trailing constraint ("把方块放水瓶右边，保持蓝杯不动") -> strips trailing constraint
-    """
-    txt = utterance.strip()
-    # Strip trailing "保持X不动" / "别动X" / "不要碰X" constraint clauses
-    txt = re.sub(r"[，,；;]\s*(?:保持[^，,；;。]*不动|别动[^，,；;。]*|不要动[^，,；;。]*|不要碰[^，,；;。]*)\s*[。.]?$", "", txt).strip()
-
-    # Check leading prohibition / dismissal clause
-    lead_m = re.match(r"^(?:先)?(?:千万)?(?:不要|别管|别|禁止|切勿|勿)([^，,；;。]*)(?:[，,；;。]\s*(.*))?$", txt)
-    if lead_m:
-        neg_part = lead_m.group(1) or ""
-        rest = (lead_m.group(2) or "").strip()
-        if not rest:
-            return None, "PROHIBITION_HONORED: 指令为纯禁止/否定句，已严格遵守零动作原则。"
-        # If remainder uses pronoun "它", resolve from object named in the negated clause (e.g. B12)
-        if "它" in rest:
-            neg_obj = match_object_in_clause(neg_part, objects)
-            if neg_obj is not None:
-                rest = rest.replace("它", neg_obj["name"])
-        return rest, None
-    return txt, None
+    """Delegate prohibition & contrastive-negation resolution to `infal_harness.IntentClarificationGate`."""
+    if IntentClarificationGate is not None:
+        return IntentClarificationGate.strip_contrastive_negation(utterance, objects)
+    return utterance.strip(), None
 
 
 def _make_clarify_intent(reason: str, code: str = "CLARIFY_REQUIRED") -> Dict[str, Any]:
@@ -1720,6 +1654,7 @@ class VoiceRobotBrain:
         sim_state: RoArmSimState,
         default_robot_addr: str,
         sim_addr: Optional[str] = None,
+        clarification_mode: str = "",
     ) -> None:
         self.infal_bin = infal_bin
         self.sim_state = sim_state
@@ -1736,6 +1671,8 @@ class VoiceRobotBrain:
         self.vision_stabilizer = VisionStabilizer(window_size=5, jump_threshold_mm=65.0, confirm_frames=2)
         self.composed_tasks_count = 0
         self.ephemeral_tasks_count = 0
+        raw_cmode = (clarification_mode or os.environ.get("INFAL_CLARIFICATION_MODE", "autonomous")).strip().lower()
+        self.clarification_mode: str = "supervised" if raw_cmode == "supervised" else "autonomous"
         self.harness: Optional[Any] = None
         if InfalHarness is not None:
             try:
@@ -1745,11 +1682,17 @@ class VoiceRobotBrain:
                     profile_file=PROFILE_FILE,
                     infal_bin=infal_bin,
                     max_working_turns=10,
+                    clarification_mode=self.clarification_mode,
                 )
                 self.harness.governance.ensure_sealed()
                 self._sync_harness_vault()
             except Exception:
                 self.harness = None
+        self.intent_gate: Optional[Any] = (
+            self.harness.intent_gate
+            if self.harness is not None
+            else (IntentClarificationGate() if IntentClarificationGate is not None else None)
+        )
         self.llm_cfg: Dict[str, str] = {
             "provider": os.environ.get("INFAL_LLM_PROVIDER", "demo"),
             "api_key": os.environ.get("INFAL_LLM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY") or os.environ.get("GEMINI_API_KEY") or os.environ.get("OPENAI_API_KEY") or "",
@@ -1928,11 +1871,82 @@ class VoiceRobotBrain:
                 out["memory"] = self.harness.memory.stats()
                 out["vault_index"] = self.harness.vault.stats()
                 out["governance_kernel"] = self.harness.governance.stats()
+                out["intent_clarification"] = self.harness.intent_gate.stats()
+                out["clarification_mode"] = self.clarification_mode
             except Exception:
                 pass
+        elif self.intent_gate is not None:
+            out["intent_clarification"] = self.intent_gate.stats()
+            out["clarification_mode"] = self.clarification_mode
         return out
 
-    def _run_4stage_gate(self, skill_file: Path, ibc_file: Path, source: str) -> Dict[str, Any]:
+    def set_clarification_mode(self, mode: str) -> Dict[str, Any]:
+        eff = "supervised" if str(mode or "").strip().lower() == "supervised" else "autonomous"
+        self.clarification_mode = eff
+        if self.harness is not None:
+            self.harness.vault.clarification_mode = eff
+        return {"ok": True, "clarification_mode": eff}
+
+    def _run_clarify_scan(self, skill_file: Path, mode: Optional[str] = None) -> Dict[str, Any]:
+        """Run mandatory real `infal clarify scan` (5D disambiguation + V2.1 L0/L1/L2 objective risk tier)."""
+        eff_mode = "supervised" if str(mode or self.clarification_mode).strip().lower() == "supervised" else "autonomous"
+        if self.harness is not None:
+            return self.harness.kernel.clarify_scan(skill_file, mode=eff_mode)
+        t0 = time.monotonic()
+        code, out, err = run_infal(self.infal_bin, ["clarify", "scan", str(skill_file), "--mode", eff_mode, "--json"])
+        ms = round((time.monotonic() - t0) * 1000, 1)
+        try:
+            data = json.loads(out)
+        except Exception:
+            return {
+                "ok": False, "error_code": "CLARIFY_SCAN_FAILED",
+                "reason": (out or err or f"exit={code}")[:300],
+                "mode": eff_mode.upper(), "disambiguation_status": "ERROR",
+                "pending_5d_questions": [], "blocked": True, "blocking_reasons": [],
+                "max_risk_tier": "L2", "l2_functions": [], "clues_count": 0, "ms": ms,
+            }
+        disambig = str(data.get("disambiguationStatus") or "CLOSED").upper()
+        pending_5d = list(data.get("pending5DQuestions") or [])
+        blocked = bool(data.get("blocked", False))
+        reasons = list(data.get("blockingReasons") or [])
+        tier_rank = {"L0": 0, "L1": 1, "L2": 2}
+        max_tier = "L0"
+        l2_fns: List[Dict[str, Any]] = []
+        for rp in data.get("riskProfiles") or []:
+            if isinstance(rp, dict):
+                t = str(rp.get("riskTier") or "L0").upper()
+                if tier_rank.get(t, 0) > tier_rank.get(max_tier, 0):
+                    max_tier = t
+                if t == "L2":
+                    l2_fns.append({"function": str(rp.get("function") or ""), "evidence": list(rp.get("riskEvidence") or [])})
+        err_code = ""
+        reason = ""
+        if code != 0 or not bool(data.get("ok", False)):
+            err_code = "CLARIFY_SCAN_FAILED"
+            reason = str(data.get("error") or out or err)[:300]
+        elif disambig != "CLOSED" or pending_5d:
+            err_code = "DISAMBIGUATION_OPEN"
+            reason = f"存在 {len(pending_5d)} 项未闭环的 5D 语义歧义 ({disambig})"
+        elif blocked:
+            err_code = "CLARIFICATION_BLOCKED"
+            reason = "; ".join(str(r) for r in reasons[:4]) or "澄清门禁阻断"
+        return {
+            "ok": (err_code == ""), "error_code": err_code, "reason": reason,
+            "mode": str(data.get("mode") or eff_mode.upper()).upper(),
+            "disambiguation_status": disambig, "pending_5d_questions": pending_5d,
+            "blocked": blocked, "blocking_reasons": reasons,
+            "max_risk_tier": max_tier, "l2_functions": l2_fns,
+            "clues_count": len(data.get("clues") or []), "ms": ms,
+        }
+
+    def _run_4stage_gate(
+        self,
+        skill_file: Path,
+        ibc_file: Path,
+        source: str,
+        *,
+        human_confirmed_l2: bool = False,
+    ) -> Dict[str, Any]:
         stages: List[Dict[str, Any]] = []
         t0 = time.monotonic()
         const_errs = audit_constitution_static(source, self.robot_addr)
@@ -1964,6 +1978,40 @@ class VoiceRobotBrain:
         if not c_ok:
             return {"ok": False, "stages": stages, "error": f"infal check 失败: {c_detail}"}
 
+        # Mandatory Gate 3: 5D Disambiguation Closure & V2.1 L0/L1/L2 Objective Risk-Tier Gate (`infal clarify scan`)
+        clar = self._run_clarify_scan(skill_file, mode=self.clarification_mode)
+        if self.harness is not None:
+            self.harness.vault.clarify_scans_total += 1
+        clar_ok = bool(clar["ok"])
+        clar_err_code = str(clar.get("error_code") or "")
+        clar_detail = (
+            f"disambiguation={clar['disambiguation_status']} · 风险等级={clar['max_risk_tier']} · "
+            f"模式={clar['mode']} · L2函数={len(clar['l2_functions'])} · 线索={clar['clues_count']}"
+        )
+        if clar_ok and self.clarification_mode == "supervised" and clar["max_risk_tier"] == "L2" and not human_confirmed_l2:
+            clar_ok = False
+            clar_err_code = "L2_HUMAN_CONFIRMATION_REQUIRED"
+            fn_names = ", ".join(f.get("function", "") for f in clar["l2_functions"][:4] if f.get("function"))
+            clar_detail = f"SUPERVISED 模式拦截：新技能包含 L2 高风险操作 ({fn_names or 'L2'})，需人类确认 (human_confirmed_l2=True) 后方可签名入库。"
+        elif not clar_ok:
+            clar_detail = f"[{clar_err_code}] {clar.get('reason') or clar_detail}"
+        stages.append({
+            "name": "3. 五维语义消歧与风险定级 (infal clarify)",
+            "ok": clar_ok,
+            "ms": clar.get("ms", 0.0),
+            "detail": clar_detail,
+        })
+        if not clar_ok:
+            if self.harness is not None:
+                self.harness.vault.clarify_blocked_total += 1
+            return {
+                "ok": False,
+                "stages": stages,
+                "error_code": clar_err_code,
+                "error": f"infal clarify 拦截: {clar_detail}",
+                "clarification": clar,
+            }
+
         t0 = time.monotonic()
         t_code, t_out, t_err = run_infal(self.infal_bin, ["test", str(skill_file), "--no-ai", "--json"])
         t_ms = round((time.monotonic() - t0) * 1000, 1)
@@ -1985,16 +2033,16 @@ class VoiceRobotBrain:
                 t_detail = "; ".join(parts) or f"{passed}/{total} passed"
         except Exception:
             t_detail = (t_out or t_err)[:300]
-        stages.append({"name": "3. 单元测试与契约验真 (infal test)", "ok": t_ok, "ms": t_ms, "detail": t_detail})
+        stages.append({"name": "4. 单元测试与契约验真 (infal test)", "ok": t_ok, "ms": t_ms, "detail": t_detail})
         if not t_ok:
-            return {"ok": False, "stages": stages, "error": f"infal test 失败: {t_detail}"}
+            return {"ok": False, "stages": stages, "error": f"infal test 失败: {t_detail}", "clarification": clar}
 
         t0 = time.monotonic()
         s_code, s_out, s_err = run_infal(self.infal_bin, ["sign", str(skill_file), "--key", str(self.key_path), "-o", str(ibc_file)])
         if s_code != 0 or not ibc_file.is_file():
             err_msg = (s_out or s_err)[:300]
-            stages.append({"name": "4. Ed25519 签名 + 943 行 MIT TCB 验签", "ok": False, "ms": round((time.monotonic() - t0) * 1000, 1), "detail": f"sign failed: {err_msg}"})
-            return {"ok": False, "stages": stages, "error": err_msg}
+            stages.append({"name": "5. Ed25519 签名 + 943 行 MIT TCB 验签", "ok": False, "ms": round((time.monotonic() - t0) * 1000, 1), "detail": f"sign failed: {err_msg}"})
+            return {"ok": False, "stages": stages, "error": err_msg, "clarification": clar}
 
         v_code, v_out, v_err = run_infal(self.infal_bin, ["verify", str(ibc_file), "--pubkey", str(self.pub_path), "--tcb-audit", "--json"])
         v_ms = round((time.monotonic() - t0) * 1000, 1)
@@ -2008,11 +2056,11 @@ class VoiceRobotBrain:
                 v_detail = f"Ed25519 验签通过 · 943 行 MIT TCB {invs}/12 不变式全过"
         except Exception:
             pass
-        stages.append({"name": "4. Ed25519 签名 + 943 行 MIT TCB 验签", "ok": v_ok, "ms": v_ms, "detail": v_detail})
+        stages.append({"name": "5. Ed25519 签名 + 943 行 MIT TCB 验签", "ok": v_ok, "ms": v_ms, "detail": v_detail})
         if not v_ok:
-            return {"ok": False, "stages": stages, "error": f"TCB verify 失败: {v_detail}"}
+            return {"ok": False, "stages": stages, "error": f"TCB verify 失败: {v_detail}", "clarification": clar}
 
-        return {"ok": True, "stages": stages, "error": ""}
+        return {"ok": True, "stages": stages, "error": "", "clarification": clar}
 
     def has_cloud_llm(self) -> bool:
         return (self.llm_cfg.get("provider") or "demo").strip().lower() != "demo" and bool((self.llm_cfg.get("api_key") or "").strip())
@@ -2065,14 +2113,14 @@ class VoiceRobotBrain:
         if need_build:
             VAULT_DIR.mkdir(parents=True, exist_ok=True)
             stow_src_file.write_text(code, encoding="utf-8")
-            gate = self._run_4stage_gate(stow_src_file, stow_ibc_file, code)
+            gate = self._run_4stage_gate(stow_src_file, stow_ibc_file, code, human_confirmed_l2=True)
             if not gate["ok"]:
                 raise RuntimeError(f"Safe stow constitutional skill gate failed: {gate['error']}")
         else:
             v_code, _, _ = run_infal(self.infal_bin, ["verify", str(stow_ibc_file), "--pubkey", str(self.pub_path), "--tcb-audit", "--json"])
             if v_code != 0:
                 stow_src_file.write_text(code, encoding="utf-8")
-                gate = self._run_4stage_gate(stow_src_file, stow_ibc_file, code)
+                gate = self._run_4stage_gate(stow_src_file, stow_ibc_file, code, human_confirmed_l2=True)
                 if not gate["ok"]:
                     raise RuntimeError(f"Safe stow re-verify failed: {gate['error']}")
         return stow_src_file, stow_ibc_file, code
@@ -2315,7 +2363,13 @@ class VoiceRobotBrain:
             self.history = self.history[:20]
         return rec
 
-    def execute_command(self, utterance: str, trigger: str = "voice_or_text", force_resynthesize: bool = False) -> Dict[str, Any]:
+    def execute_command(
+        self,
+        utterance: str,
+        trigger: str = "voice_or_text",
+        force_resynthesize: bool = False,
+        human_confirmed_l2: bool = False,
+    ) -> Dict[str, Any]:
         t_total = time.monotonic()
         # =====================================================================
         # PRIORITY 0 (PRE-LOCK): Immediate Text E-Stop Preemption!
@@ -2411,33 +2465,49 @@ class VoiceRobotBrain:
                 self._record_harness_memory(utterance, rec_hold, sim_snap)
                 return rec_hold
 
-            # PRIORITY 2 (OFFLINE FAIL-CLOSED PRE-CHECK BEFORE CARGO STOWAGE):
+            # PRIORITY 2 (OFFLINE FAIL-CLOSED PRE-CHECK VIA `infal_harness.IntentClarificationGate` BEFORE CARGO STOWAGE):
             # Never disturb/stow a held object for a revocation, chat, query, prohibition, or invalid command!
             if not cloud_active:
-                pre_non_act = _analyze_offline_non_action(utterance, sim_snap["objects"])
-                if pre_non_act is not None:
-                    rec_na = self._make_clarify_record(
-                        utterance=utterance,
-                        trigger=trigger,
-                        reason=pre_non_act["reason"],
-                        t_total=t_total,
-                        code=pre_non_act["code"],
-                        record_history=True,
-                    )
-                    self._record_harness_memory(utterance, rec_na, sim_snap)
-                    return rec_na
-                _, pre_neg_reason = _strip_contrastive_negation(utterance, sim_snap["objects"])
-                if pre_neg_reason is not None:
-                    rec_neg = self._make_clarify_record(
-                        utterance=utterance,
-                        trigger=trigger,
-                        reason=pre_neg_reason,
-                        t_total=t_total,
-                        code="PROHIBITION_HONORED",
-                        record_history=True,
-                    )
-                    self._record_harness_memory(utterance, rec_neg, sim_snap)
-                    return rec_neg
+                if self.intent_gate is not None:
+                    utt_v = self.intent_gate.evaluate_utterance(utterance, sim_snap["objects"])
+                    if not utt_v.allowed:
+                        rec_na = self._make_clarify_record(
+                            utterance=utterance,
+                            trigger=trigger,
+                            reason=utt_v.reason,
+                            t_total=t_total,
+                            code=utt_v.code,
+                            brain_source="HARNESS_INTENT_CLARIFICATION_GATE",
+                            record_history=True,
+                        )
+                        rec_na["clarification"] = utt_v.to_dict()
+                        self._record_harness_memory(utterance, rec_na, sim_snap)
+                        return rec_na
+                else:
+                    pre_non_act = _analyze_offline_non_action(utterance, sim_snap["objects"])
+                    if pre_non_act is not None:
+                        rec_na = self._make_clarify_record(
+                            utterance=utterance,
+                            trigger=trigger,
+                            reason=pre_non_act["reason"],
+                            t_total=t_total,
+                            code=pre_non_act["code"],
+                            record_history=True,
+                        )
+                        self._record_harness_memory(utterance, rec_na, sim_snap)
+                        return rec_na
+                    _, pre_neg_reason = _strip_contrastive_negation(utterance, sim_snap["objects"])
+                    if pre_neg_reason is not None:
+                        rec_neg = self._make_clarify_record(
+                            utterance=utterance,
+                            trigger=trigger,
+                            reason=pre_neg_reason,
+                            t_total=t_total,
+                            code="PROHIBITION_HONORED",
+                            record_history=True,
+                        )
+                        self._record_harness_memory(utterance, rec_neg, sim_snap)
+                        return rec_neg
 
             planner_stage: Optional[Dict[str, Any]] = None
             stow_stage: Optional[Dict[str, Any]] = None
@@ -2650,6 +2720,23 @@ class VoiceRobotBrain:
                         "elapsed_ms": round((time.monotonic() - t_total) * 1000, 1),
                     }
 
+                # Mandatory `infal_harness.IntentClarificationGate` contract check on Cloud LLM plan!
+                if self.intent_gate is not None:
+                    plan_v = self.intent_gate.validate_resolved_intent(plan, sim_snap["objects"])
+                    if not plan_v.allowed:
+                        rec_cl = self._make_clarify_record(
+                            utterance=utterance,
+                            trigger=trigger,
+                            reason=plan_v.reason,
+                            t_total=t_total,
+                            code=plan_v.code,
+                            brain_source=plan_src,
+                            record_history=True,
+                        )
+                        rec_cl["clarification"] = plan_v.to_dict()
+                        self._record_harness_memory(utterance, rec_cl, sim_snap)
+                        return rec_cl
+
                 if plan.get("decision") == "COMPOSE" and plan.get("steps"):
                     steps = plan["steps"]
                     plan_reason = str(plan.get("reason") or f"拆解为 {len(steps)} 个原子技能步骤")
@@ -2848,6 +2935,7 @@ class VoiceRobotBrain:
                 record_history=True,
                 t_total_start=t_total,
                 expected_gen=exec_gen,
+                human_confirmed_l2=human_confirmed_l2,
             )
             self._record_harness_memory(utterance, rec, self.get_live_snapshot())
             return rec
@@ -2865,6 +2953,7 @@ class VoiceRobotBrain:
         record_history: bool = True,
         t_total_start: Optional[float] = None,
         expected_gen: Optional[int] = None,
+        human_confirmed_l2: bool = False,
     ) -> Dict[str, Any]:
         t_total = t_total_start if t_total_start is not None else time.monotonic()
         sim_snap = self.get_live_snapshot()
@@ -3081,6 +3170,7 @@ class VoiceRobotBrain:
         last_feedback = ""
         last_code = ""
         gate_passed = False
+        last_gate: Dict[str, Any] = {}
 
         for attempt in range(1, max_attempts + 1):
             t_llm = time.monotonic()
@@ -3105,7 +3195,8 @@ class VoiceRobotBrain:
             cand_ibc = VAULT_DIR / f"_cand_{skill_id}.ibc.json"
             cand_file.write_text(code, encoding="utf-8")
 
-            gate = self._run_4stage_gate(cand_file, cand_ibc, code)
+            gate = self._run_4stage_gate(cand_file, cand_ibc, code, human_confirmed_l2=human_confirmed_l2)
+            last_gate = gate
             prefix_stages = ([stow_stage] if stow_stage else []) + ([planner_stage] if planner_stage else []) + unstack_stages + [{
                 "name": f"✍️ 云端/大脑提炼 .infal 原子技能代码（第 {attempt}/{max_attempts} 轮）",
                 "ok": True,
@@ -3119,6 +3210,7 @@ class VoiceRobotBrain:
                 "llm_ms": llm_ms,
                 "ok": gate["ok"],
                 "error": gate["error"],
+                "error_code": gate.get("error_code", ""),
             })
             if gate["ok"]:
                 gate_passed = True
@@ -3130,6 +3222,11 @@ class VoiceRobotBrain:
                 last_code = code
                 cand_file.unlink(missing_ok=True)
                 cand_ibc.unlink(missing_ok=True)
+                if gate.get("error_code") == "L2_HUMAN_CONFIRMATION_REQUIRED":
+                    record["error_code"] = "L2_HUMAN_CONFIRMATION_REQUIRED"
+                    record["clarification"] = gate.get("clarification")
+                    record["exec_output"] = gate["error"]
+                    break
 
         if not gate_passed:
             record["ok"] = False
@@ -3147,14 +3244,18 @@ class VoiceRobotBrain:
         )
 
         # Skill Distillation Gate: only persist pure parameterized `atomic_reusable` skills that ran without runtime bugs!
-        # `ephemeral_once` one-off skills run safely through all 4 Infal gates, then auto-clean without bloating the Vault!
+        # `ephemeral_once` one-off skills run safely through all 5 Infal gates (incl. clarify), then auto-clean without bloating the Vault!
         runtime_bug = (not record["ok"]) and (not is_safety_block)
+        clar_meta = last_gate.get("clarification") or {}
         if cacheable and (skill_scope != "ephemeral_once") and not runtime_bug:
             vault["skills"][skill_id] = {
                 "skill_id": skill_id,
                 "title": skill_title,
                 "description": skill_description,
                 "skill_scope": skill_scope,
+                "risk_tier": str(clar_meta.get("max_risk_tier") or "L2"),
+                "disambiguation_status": str(clar_meta.get("disambiguation_status") or "CLOSED"),
+                "clarification_mode": self.clarification_mode,
                 "learned_from": utterance,
                 "brain_source": record["brain_source"],
                 "source_sha256": sha256_file(skill_file),
@@ -3595,6 +3696,16 @@ class VoiceRobotBrain:
             if not c_ok:
                 return {"ok": False, "check_ok": False, "test_ok": False, "detail": f"infal check 失败: {c_detail}"}
 
+            clar = self._run_clarify_scan(tmp_file, mode="autonomous")
+            if not clar["ok"]:
+                return {
+                    "ok": False,
+                    "check_ok": True,
+                    "clarify_ok": False,
+                    "test_ok": False,
+                    "detail": f"infal clarify 失败 [{clar.get('error_code')}]: {clar.get('reason')}",
+                }
+
             t_code, t_out, t_err = run_infal(self.infal_bin, ["test", str(tmp_file), "--no-ai", "--json"])
             t_ok = False
             t_detail = ""
@@ -3963,8 +4074,18 @@ def main() -> int:
                 if not text:
                     self._send_json(400, {"ok": False, "error": "empty command"})
                     return
-                res = brain.execute_command(text, trigger=str(body.get("trigger", "ui")), force_resynthesize=bool(body.get("force_resynthesize", False)))
+                res = brain.execute_command(
+                    text,
+                    trigger=str(body.get("trigger", "ui")),
+                    force_resynthesize=bool(body.get("force_resynthesize", False)),
+                    human_confirmed_l2=bool(body.get("human_confirmed_l2", False)),
+                )
                 self._send_json(200, res)
+                return
+
+            if parsed.path == "/api/clarification/mode":
+                mode = str(body.get("mode", "autonomous")).strip()
+                self._send_json(200, brain.set_clarification_mode(mode))
                 return
 
             if parsed.path == "/api/autonomous_now":
@@ -4022,7 +4143,14 @@ def main() -> int:
                     brain.llm_cfg["model"] = str(body["model"]).strip()
                 if "api_key" in body and str(body["api_key"]).strip():
                     brain.llm_cfg["api_key"] = str(body["api_key"]).strip()
-                self._send_json(200, {"ok": True, "robot_addr": brain.robot_addr, "autonomous": brain.autonomous_enabled})
+                if "clarification_mode" in body and str(body["clarification_mode"]).strip():
+                    brain.set_clarification_mode(str(body["clarification_mode"]).strip())
+                self._send_json(200, {
+                    "ok": True,
+                    "robot_addr": brain.robot_addr,
+                    "autonomous": brain.autonomous_enabled,
+                    "clarification_mode": brain.clarification_mode,
+                })
                 return
 
             if parsed.path == "/api/vault/delete":
