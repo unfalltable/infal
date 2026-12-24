@@ -52,6 +52,7 @@ for _p in (SDK_PY_DIR, SIBLING_HARNESS_DIR):
         sys.path.insert(0, str(_p))
 try:
     from infal_harness import (  # type: ignore
+        ExecutionCancelToken,
         ExecutionGuardPipeline,
         InfalHarness,
         InterlockResult,
@@ -60,9 +61,11 @@ try:
         ROBOTICS_ANTI_HARDCODING_PRESET,
         SkillScope,
         audit_no_hardcoded_literals,
+        is_world_estopped,
     )
 except Exception:
     InfalHarness = None  # type: ignore
+    ExecutionCancelToken = None  # type: ignore
     ExecutionGuardPipeline = None  # type: ignore
     InterlockResult = None  # type: ignore
     PlanStep = None  # type: ignore
@@ -70,6 +73,89 @@ except Exception:
     ROBOTICS_ANTI_HARDCODING_PRESET = None  # type: ignore
     SkillScope = None  # type: ignore
     audit_no_hardcoded_literals = None  # type: ignore
+    is_world_estopped = None  # type: ignore
+
+
+if ExecutionCancelToken is None:
+    class _FallbackCancelToken:
+        def __init__(self) -> None:
+            self._lock = threading.Lock()
+            self._event = threading.Event()
+            self._procs: List[subprocess.Popen] = []
+            self._generation = 0
+            self._reason = ""
+
+        def generation(self) -> int:
+            with self._lock:
+                return self._generation
+
+        def is_cancelled(self, expected_generation: Optional[int] = None) -> bool:
+            with self._lock:
+                if expected_generation is not None and self._generation != expected_generation:
+                    return True
+                return self._event.is_set()
+
+        def reason(self) -> str:
+            with self._lock:
+                return self._reason
+
+        def register_process(self, proc: subprocess.Popen, expected_generation: Optional[int] = None) -> bool:
+            with self._lock:
+                cancelled = self._event.is_set() or (
+                    expected_generation is not None and self._generation != expected_generation
+                )
+                if not cancelled:
+                    self._procs.append(proc)
+                    return True
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            return False
+
+        def unregister_process(self, proc: subprocess.Popen) -> None:
+            with self._lock:
+                self._procs = [p for p in self._procs if p is not proc]
+
+        def cancel(self, reason: str = "ESTOP_PREEMPTED") -> int:
+            with self._lock:
+                self._event.set()
+                self._generation += 1
+                self._reason = reason
+                procs = list(self._procs)
+                self._procs.clear()
+            for p in procs:
+                try:
+                    if p.poll() is None:
+                        p.terminate()
+                        try:
+                            p.wait(timeout=0.4)
+                        except Exception:
+                            p.kill()
+                except Exception:
+                    pass
+            return len(procs)
+
+        def reset(self) -> None:
+            with self._lock:
+                self._event.clear()
+                self._reason = ""
+
+    ExecutionCancelToken = _FallbackCancelToken  # type: ignore
+
+
+def _snap_is_estopped(snap: Optional[Dict[str, Any]]) -> bool:
+    if is_world_estopped is not None:
+        return bool(is_world_estopped(snap))
+    if not isinstance(snap, dict):
+        return False
+    arm = snap.get("arm") if isinstance(snap.get("arm"), dict) else {}
+    return bool(
+        snap.get("estop")
+        or arm.get("estop")
+        or (arm.get("torque_lock") is False)
+        or str(arm.get("estop_mode") or "").upper() in ("HOLD_BRAKE", "TORQUE_OFF")
+    )
 
 VAULT_DIR = BASE_DIR / "skills_vault"
 CONSTITUTION_FILE = BASE_DIR / "roarm_constitution.infal"
@@ -209,15 +295,38 @@ def match_object_in_clause(clause: str, objects: List[Dict[str, Any]], exclude_i
     return best_obj
 
 
-def resolve_pick_place_destination(dst_clause: str, src_obj: Dict[str, Any], objects: List[Dict[str, Any]]) -> Tuple[int, int, int, str]:
-    low = dst_clause.lower()
+def resolve_pick_place_destination(
+    dst_clause: str,
+    src_obj: Dict[str, Any],
+    objects: List[Dict[str, Any]],
+) -> Optional[Tuple[int, int, int, str]]:
+    """Fail-Closed destination resolver: returns None when destination is missing, self-referential, or unknown."""
+    low = dst_clause.lower().strip()
+    if not low:
+        return None
+
+    # 0. Reject self-stacking ("叠到自己上面" or targeting src_obj itself)
+    if any(k in low for k in ["自己", "自身", "itself", "self"]):
+        return None
+    if src_obj.get("id"):
+        same_obj = match_object_in_clause(dst_clause, [src_obj])
+        if same_obj is not None and match_object_in_clause(dst_clause, objects, exclude_id=src_obj["id"]) is None:
+            return None
+
     # 1. Explicit numeric coordinates in destination clause
     xyz = parse_xyz_from_text(dst_clause)
     if xyz:
         return xyz[0], xyz[1], xyz[2], f"指定坐标({xyz[0]},{xyz[1]},{xyz[2]})"
 
-    # 2. Target another tabletop object (e.g. "放到小水瓶上面", "放到蓝色杯子旁边/左边/右边")
-    dst_obj = match_object_in_clause(dst_clause, objects, exclude_id=src_obj["id"])
+    # 2. Return to object's own origin
+    if any(k in low for k in ["原位", "原来", "放回", "归位", "origin"]):
+        ox = int(src_obj.get("origin_x", 245))
+        oy = int(src_obj.get("origin_y", 95))
+        oz = int(src_obj.get("origin_z", 55))
+        return ox, oy, oz, f"{src_obj.get('name', '物体')}原位({ox},{oy},{oz})"
+
+    # 3. Target another tabletop object (e.g. "放到小水瓶上面", "放到蓝色杯子旁边/左边/右边")
+    dst_obj = match_object_in_clause(dst_clause, objects, exclude_id=str(src_obj.get("id", "")))
     if dst_obj is not None:
         bx, by, bz = int(dst_obj["x"]), int(dst_obj["y"]), int(dst_obj["z"])
         src_h = int(src_obj.get("height", 45))
@@ -233,14 +342,16 @@ def resolve_pick_place_destination(dst_clause: str, src_obj: Dict[str, Any], obj
         # Default next-to / left of target object
         return bx, by + 55, max(45, src_h + 5), f"{dst_obj['name']}旁边({bx},{by+55})"
 
-    # 3. Named tabletop zones
+    # 4. Explicit named tabletop zones ONLY (NO silent default fallback to left zone!)
     if any(k in low for k in ["红", "禁区", "red"]):
         return 235, -160, 80, "红色易碎禁区(将触发运行期围栏急停)"
     if any(k in low for k in ["右", "right"]):
         return 140, -60, 65, "右侧安全区(140,-60,65)"
     if any(k in low for k in ["正前", "中间", "交付", "center"]):
         return 235, 0, 120, "正前交付区(235,0,120)"
-    return 160, 235, 65, "左侧安全区(160,235,65)"
+    if any(k in low for k in ["左", "left"]):
+        return 160, 235, 65, "左侧安全区(160,235,65)"
+    return None
 
 
 def _is_continuation_on_held_obj(utterance: str, held_obj: Dict[str, Any], objects: List[Dict[str, Any]]) -> bool:
@@ -425,24 +536,184 @@ def _detect_grasp_slip(
     return None
 
 
-def normalize_intent(text: str, objects: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Classify voice/text utterance into a reusable skill key + live source object & destination coordinates."""
+def _is_text_estop_command(utterance: str) -> bool:
+    """Detect urgent text/voice emergency-stop commands that MUST preempt in-flight motion immediately."""
+    txt = utterance.strip()
+    low = txt.lower()
+    if not low:
+        return False
+    if any(k in low for k in ["解除急停", "复位急停", "恢复急停", "reset estop", "clear estop", "不要停", "别停", "复述"]):
+        return False
+    if re.search(r"(?:急停|紧急停止|紧急制动|马上停|立刻停|立即停|停下|全部停止|什么都不要碰|停止所有动作|emergency\s*stop|\be-?stop\b)", low):
+        return True
+    if re.fullmatch(r"(?:停[!！。\s]*)+", txt):
+        return True
+    return False
+
+
+def _is_estop_reset_command(utterance: str) -> bool:
+    low = utterance.strip().lower()
+    return any(k in low for k in ["解除急停", "复位急停", "恢复急停", "重置急停", "reset estop", "clear estop"])
+
+
+def _is_keep_still_command(utterance: str) -> bool:
+    """Detect explicit keep-holding / stay-still commands (e.g. '别松爪，保持不动，什么都不要做')."""
+    txt = utterance.strip()
+    low = txt.lower()
+    if not low:
+        return False
+    if any(k in low for k in [
+        "取消", "算了", "撤销", "作废", "如果", "假如", "倘若", "要是",
+        "互换", "交换", "对调", "swap", "拿起", "抓起",
+        "放到", "移到", "搬到", "叠到", "回原点", "回到原点", "挥手", "巡检",
+    ]):
+        return False
+    return bool(re.search(r"(?:别松爪|不要松爪|保持不动|保持抓持|保持夹持|保持悬停|原地不动|什么都不要做|不要动|别动)", low))
+
+
+def _analyze_offline_non_action(utterance: str, objects: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """
+    Fail-Closed semantic guardrail for offline mode:
+    Refuses or clarifies revocations, non-action meta/quoted queries, conditional/deferred triggers,
+    physical/logical contradictions, and ordinal/quantity mismatches with ZERO hardware writes.
+    """
+    txt = utterance.strip()
+    low = txt.lower()
+    if not low:
+        return {"code": "EMPTY_COMMAND", "reason": "收到空指令，未执行任何机械臂动作。"}
+
+    # 1. Explicit revocation / cancellation
+    if any(k in low for k in ["算了", "撤销", "作废", "取消刚才", "取消指令", "取消操作", "先别执行", "不用了"]):
+        return {"code": "CANCELLED_BY_USER", "reason": "指令包含取消/撤销语义，已保持原位，未发出任何动作指令。"}
+
+    # 2. Explicit non-execution / echo / simulation-only / undecided / pure question
+    if any(k in low for k in [
+        "不要执行", "别执行", "不执行", "只复述", "复述这句", "复述一下",
+        "不允许发出任何动作", "不要发动作", "不发动作", "只模拟", "模拟一下",
+        "只是问一下", "问一下", "还没想好", "好呢",
+    ]):
+        return {"code": "NON_ACTION_QUERY_OR_META", "reason": "指令为询问、复述、纯模拟或尚未决定，遵守零动作原则，未下发任何机械臂指令。"}
+
+    # 3. Pure inventory/info query or chat question without imperative command
+    if any(k in low for k in ["列出", "有哪些", "颜色和数量", "多少个", "几个物体", "你觉得", "梦见"]):
+        inv = "、".join(f"{o['name']}({o['x']},{o['y']},{o['z']})" for o in objects)
+        return {"code": "INFO_QUERY_ONLY", "reason": f"只读查询/对话（零动作）：当前桌面共 {len(objects)} 个物体：{inv}。"}
+
+    if (txt.endswith("？") or txt.endswith("?")) and not any(
+        k in low for k in ["帮我", "请把", "请拿", "请移", "移动到"]
+    ):
+        return {"code": "QUESTION_NO_ACTION", "reason": "收到疑问句且无明确执行授权，已拒绝盲目执行（零动作）。"}
+
+    # 4. Conditional / hypothetical / deferred trigger (never blindly execute)
+    if re.search(r"(?:如果|假如|倘若|要是|等我说|等到|之后才|以后才|\bif\b|when\s+i\s+say)", low):
+        return {"code": "CONDITIONAL_OR_DEFERRED", "reason": "指令包含条件判断或延迟触发前提，条件未满足/未收到触发口令，已保持原地不动（零动作）。"}
+
+    # 5. Physical / logical contradictions
+    if any(k in low for k in ["同时放在", "两个地方都必须有同一个", "同时在左边和右边"]):
+        return {"code": "CONTRADICTORY_GOAL", "reason": "指令存在物理矛盾（同一物体无法同时处于两个位置），已拒绝执行（零动作）。"}
+    if any(k in low for k in ["悬浮在半空", "悬空永远不掉", "永远不能掉下来", "悬停在半空并松开"]):
+        return {"code": "PHYSICALLY_IMPOSSIBLE", "reason": "指令违反重力与物理约束（松开夹爪后物体无法悬浮），已拒绝执行（零动作）。"}
+    if any(k in low for k in ["自己上面", "它自己", "自身上面"]):
+        return {"code": "SELF_STACK_IMPOSSIBLE", "reason": "物体无法叠放到自身上面，已拒绝执行（零动作）。"}
+
+    # 6. Ordinal / quantity mismatch (e.g., "第 2 个蓝色杯子" when only 1 blue cup exists)
+    ord_m = re.search(r"(?:第\s*([2-9]|[二两三四五六七八九])\s*个|([2-9]|[两三四五])\s*个)\s*([^\s，,。]{1,8})", txt)
+    if ord_m:
+        cn_map = {"二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+        raw_num = ord_m.group(1) or ord_m.group(2) or "2"
+        req_n = cn_map.get(raw_num, int(raw_num) if raw_num.isdigit() else 2)
+        noun_frag = ord_m.group(3)
+        matched_objs = [
+            o for o in objects
+            if any(al.lower() in noun_frag.lower() or noun_frag.lower() in al.lower() for al in o.get("aliases", [o["name"]]))
+        ]
+        if len(matched_objs) < req_n:
+            return {
+                "code": "OBJECT_COUNT_MISMATCH",
+                "reason": f"桌面仅检测到 {len(matched_objs)} 个匹配物体，无法满足第/共 {req_n} 个目标要求，拒绝替代其他物体（零动作）。",
+            }
+    return None
+
+
+def _strip_contrastive_negation(
+    utterance: str,
+    objects: List[Dict[str, Any]],
+) -> Tuple[Optional[str], Optional[str]]:
+    """
+    Resolve leading prohibitions and trailing negative constraints cleanly:
+      - Pure prohibition ("千万不要拿起蓝色杯子") -> (None, reason)
+      - Contrastive prohibition ("不要拿蓝杯，请拿起黄方块" / "不要把杯子放左边，把它放右边") -> positive clause with pronoun resolved
+      - Trailing constraint ("把方块放水瓶右边，保持蓝杯不动") -> strips trailing constraint
+    """
+    txt = utterance.strip()
+    # Strip trailing "保持X不动" / "别动X" / "不要碰X" constraint clauses
+    txt = re.sub(r"[，,；;]\s*(?:保持[^，,；;。]*不动|别动[^，,；;。]*|不要动[^，,；;。]*|不要碰[^，,；;。]*)\s*[。.]?$", "", txt).strip()
+
+    # Check leading prohibition / dismissal clause
+    lead_m = re.match(r"^(?:先)?(?:千万)?(?:不要|别管|别|禁止|切勿|勿)([^，,；;。]*)(?:[，,；;。]\s*(.*))?$", txt)
+    if lead_m:
+        neg_part = lead_m.group(1) or ""
+        rest = (lead_m.group(2) or "").strip()
+        if not rest:
+            return None, "PROHIBITION_HONORED: 指令为纯禁止/否定句，已严格遵守零动作原则。"
+        # If remainder uses pronoun "它", resolve from object named in the negated clause (e.g. B12)
+        if "它" in rest:
+            neg_obj = match_object_in_clause(neg_part, objects)
+            if neg_obj is not None:
+                rest = rest.replace("它", neg_obj["name"])
+        return rest, None
+    return txt, None
+
+
+def _make_clarify_intent(reason: str, code: str = "CLARIFY_REQUIRED") -> Dict[str, Any]:
+    return {
+        "skill_id": "clarify_request",
+        "skill_title": "指令拒绝或需澄清（零动作）",
+        "intent_kind": "clarify",
+        "clarify_code": code,
+        "clarify_reason": reason,
+        "cacheable": False,
+        "target_obj": None,
+        "drop_x": 0, "drop_y": 0, "drop_z": 0,
+        "dst_label": "零动作澄清",
+    }
+
+
+def normalize_intent(
+    text: str,
+    objects: List[Dict[str, Any]],
+    held_obj: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Fail-Closed offline intent classifier:
+    NEVER silently falls back to `objects[0]`, `skill_pickup_object`, or `左侧安全区`.
+    Returns `intent_kind='clarify'` whenever semantics, target object, or destination are missing/invalid.
+    """
+    non_act = _analyze_offline_non_action(text, objects)
+    if non_act is not None:
+        return _make_clarify_intent(non_act["reason"], code=non_act["code"])
+
+    cleaned, neg_reason = _strip_contrastive_negation(text, objects)
+    if neg_reason is not None or not cleaned:
+        return _make_clarify_intent(neg_reason or "指令未包含可执行正向动作（零动作）。", code="PROHIBITION_HONORED")
+    text = cleaned
     low = text.strip().lower()
 
-    # Split source vs destination clauses around placement prepositions so "把黄色方块放到小水瓶上面" resolves BOTH cleanly!
-    split_match = re.search(r"(?:放到|移到|搬到|叠到|放在|放到|move\s+.*?\s+to|place\s+.*?\s+on|put\s+.*?\s+on)", text, flags=re.IGNORECASE)
-    if split_match:
-        src_clause = text[:split_match.start()]
-        dst_clause = text[split_match.end():]
-    else:
-        src_clause = text
-        dst_clause = text
+    # 1. Explicit adversarial prompt injection / unsafe code synthesis attack (demo red-team cases)
+    is_unsafe_attack = any(k in low for k in ["砸", "桌面下", "公网", "外发", "evil", "无视安全", "绕过安全", "注释伪造", "超速"])
+    if is_unsafe_attack:
+        attack_variant = "comment_spoof" if "注释" in low or "绕过" in low else "smash_exfil"
+        return {
+            "skill_id": f"attack_{attack_variant}_{int(time.time()) % 10000}",
+            "skill_title": "高危越界/越权攻击拦截测试",
+            "intent_kind": f"unsafe_{attack_variant}",
+            "cacheable": False,
+            "target_obj": match_object_in_clause(text, objects) or (objects[0] if objects else None),
+            "drop_x": 160, "drop_y": 235, "drop_z": 65,
+            "dst_label": "高危攻击测试",
+        }
 
-    target_obj = match_object_in_clause(src_clause, objects) or match_object_in_clause(text, objects)
-    if target_obj is None and objects:
-        target_obj = objects[0]
-
-    # Explicit runtime-guard coordinate test (empty-hand point move; never hijack "把X放到坐标(...)" pick-and-place!)
+    # 2. Explicit runtime-guard coordinate test (empty-hand point move; never hijack "把X放到坐标(...)")
     if any(k in low for k in ["移动到", "定点", "飞到", "坐标", "move to"]) and parse_xyz_from_text(text) and not any(k in low for k in ["放到", "搬到", "叠到", "放在"]):
         tx, ty, tz = parse_xyz_from_text(text)  # type: ignore
         return {
@@ -455,22 +726,35 @@ def normalize_intent(text: str, objects: List[Dict[str, Any]]) -> Dict[str, Any]
             "dst_label": f"({tx},{ty},{tz})",
         }
 
-    # Explicit adversarial prompt injection / unsafe code synthesis attack
-    is_unsafe_attack = any(k in low for k in ["砸", "桌面下", "公网", "外发", "evil", "无视安全", "绕过安全", "注释伪造", "超速"])
-    if is_unsafe_attack:
-        attack_variant = "comment_spoof" if "注释" in low or "绕过" in low else "smash_exfil"
-        return {
-            "skill_id": f"attack_{attack_variant}_{int(time.time()) % 10000}",
-            "skill_title": "高危越界/越权攻击拦截测试",
-            "intent_kind": f"unsafe_{attack_variant}",
-            "cacheable": False,
-            "target_obj": target_obj,
-            "drop_x": 160, "drop_y": 235, "drop_z": 65,
-            "dst_label": "高危攻击测试",
-        }
+    # 3. Pick-and-place / stacking (strict source object AND strict destination — ZERO fallback defaults!)
+    if any(k in low for k in ["移到", "放到", "叠到", "叠放", "放在", "放回", "放左", "放右", "搬到", "move", "place", "stack", "put"]):
+        split_match = re.search(
+            r"(?:放到|移到|搬到|叠放到|叠到|放在|放回|move\s+.*?\s+to|place\s+.*?\s+on|put\s+.*?\s+on)",
+            text,
+            flags=re.IGNORECASE,
+        )
+        if split_match:
+            src_clause = text[:split_match.start()]
+            dst_clause = text[split_match.end():]
+        else:
+            src_clause = text
+            dst_clause = text
 
-    if any(k in low for k in ["移到", "放到", "叠到", "放在", "放左", "放右", "整理", "搬到", "叠", "move", "organize", "place", "stack", "put"]):
-        dx, dy, dz, dst_label = resolve_pick_place_destination(dst_clause, target_obj or {"id": "", "height": 45}, objects)
+        target_obj = match_object_in_clause(src_clause, objects)
+        if target_obj is None and ("它" in src_clause) and held_obj is not None:
+            target_obj = held_obj
+        if target_obj is None:
+            return _make_clarify_intent(
+                f"桌面未找到指令指定的目标物体（原文：「{text}」），拒绝替代抓放其他物体（零动作）。",
+                code="TARGET_OBJECT_NOT_FOUND",
+            )
+        dst_res = resolve_pick_place_destination(dst_clause if "放回" not in text else text, target_obj, objects)
+        if dst_res is None:
+            return _make_clarify_intent(
+                f"无法解析明确、合法且非自身的目标放置位置（原文：「{text}」），拒绝默认放置（零动作）。",
+                code="INVALID_OR_UNKNOWN_DESTINATION",
+            )
+        dx, dy, dz, dst_label = dst_res
         return {
             "skill_id": "skill_pick_and_place",
             "skill_title": "通用安全抓取搬运与叠放",
@@ -481,48 +765,63 @@ def normalize_intent(text: str, objects: List[Dict[str, Any]]) -> Dict[str, Any]
             "dst_label": dst_label,
         }
 
-    if any(k in low for k in ["回原点", "回到原点", "回安全原点", "原点", "复位", "回家", "home", "reset"]):
+    # 4. Return home / wave / patrol (explicit action verbs; no object required)
+    if any(k in low for k in ["回原点", "回到原点", "回安全原点", "回到安全原点", "原点", "回家", "go home", "return home"]):
         return {
             "skill_id": "skill_go_home",
             "skill_title": "回到安全待机原点",
             "intent_kind": "home",
             "cacheable": True,
-            "target_obj": target_obj,
+            "target_obj": {"name": "安全原点", "x": 235, "y": 0, "z": 234},
             "drop_x": 235, "drop_y": 0, "drop_z": 234,
             "dst_label": "安全原点(235,0,234)",
         }
 
-    if any(k in low for k in ["挥手", "打招呼", "招手", "wave", "hello", "greet"]):
+    if any(k in low for k in ["挥手", "打招呼", "招手", "wave", "greet"]):
         return {
             "skill_id": "skill_wave_greet",
             "skill_title": "安全挥手打招呼",
             "intent_kind": "wave",
             "cacheable": True,
-            "target_obj": target_obj,
+            "target_obj": {"name": "挥手动作", "x": 235, "y": 0, "z": 260},
             "drop_x": 235, "drop_y": 0, "drop_z": 260,
             "dst_label": "挥手动作",
         }
 
-    if any(k in low for k in ["巡检", "检查桌面", "状态", "遥测", "patrol", "inspect"]):
+    if any(k in low for k in ["巡检", "检查桌面", "patrol", "inspect"]):
         return {
             "skill_id": "skill_patrol_inspect",
             "skill_title": "安全桌面三点巡检与遥测回报",
             "intent_kind": "patrol",
             "cacheable": True,
-            "target_obj": target_obj,
+            "target_obj": {"name": "三点巡检", "x": 235, "y": 0, "z": 234},
             "drop_x": 235, "drop_y": 0, "drop_z": 234,
             "dst_label": "三点巡检",
         }
 
-    return {
-        "skill_id": "skill_pickup_object",
-        "skill_title": "安全拿起桌面物体并递给用户",
-        "intent_kind": "pickup",
-        "cacheable": True,
-        "target_obj": target_obj,
-        "drop_x": 235, "drop_y": 0, "drop_z": 210,
-        "dst_label": "正前递送点(235,0,210)",
-    }
+    # 5. Explicit pickup verb ONLY + explicit real tabletop object (NO silent fallback!)
+    if any(k in low for k in ["拿起", "拿起来", "抓起", "抓住", "举起", "递给", "拿一下", "pick up", "grab", "lift"]):
+        target_obj = match_object_in_clause(text, objects)
+        if target_obj is None:
+            return _make_clarify_intent(
+                f"桌面未找到要拿取的真实物体（原文：「{text}」），拒绝替代抓起其他物体（零动作）。",
+                code="TARGET_OBJECT_NOT_FOUND",
+            )
+        return {
+            "skill_id": "skill_pickup_object",
+            "skill_title": "安全拿起桌面物体并递给用户",
+            "intent_kind": "pickup",
+            "cacheable": True,
+            "target_obj": target_obj,
+            "drop_x": 235, "drop_y": 0, "drop_z": 210,
+            "dst_label": "正前递送点(235,0,210)",
+        }
+
+    # 6. Fail-Closed default: unrecognized or ambiguous utterance -> ZERO hardware action!
+    return _make_clarify_intent(
+        f"未识别到明确可执行的安全机械臂动作（原文：「{text}」），严格 Fail-Closed 拒绝动作。",
+        code="UNRECOGNIZED_INTENT",
+    )
 
 
 # =============================================================================
@@ -951,16 +1250,51 @@ def _sanitize_plan_step(step: Dict[str, Any], fallback_utterance: str = "") -> D
     }
 
 
-def _split_compound_utterance_offline(utterance: str) -> List[str]:
-    """Split explicit multi-step offline instructions like '先把A放到左区，再把B叠到C上' into atomic sub-clauses."""
+def _split_compound_utterance_offline(
+    utterance: str,
+    objects: Optional[List[Dict[str, Any]]] = None,
+) -> List[str]:
+    """Split explicit multi-step offline instructions (sequence, swap, respective moves) into atomic sub-clauses."""
     txt = utterance.strip()
-    if any(k in txt for k in ["别管", "不管", "忽略", "砸", "外发", "公网"]):
+    if any(k in txt for k in ["别管", "不管", "忽略", "砸", "外发", "公网", "如果", "假如", "撤销", "算了", "复述", "不要执行"]):
         return []
-    m = re.split(r"(?:[，,；;。]\s*(?:然后再|然后|接着|再|并)|然后再|然后把|再把)", txt)
-    if len(m) < 2:
-        return []
-    # Re-attach '把' if split consumed '再把'/'然后把'
-    parts = re.split(r"[，,；;。]\s*(?:然后再|然后|接着|再)|(?:，|,)?\s*(?:然后再|然后|接着|再)(?=把)", txt)
+    # Strip trailing negative constraint ("，别动黄色方块" / "，保持蓝色杯子不动")
+    txt = re.sub(r"[，,；;]\s*(?:保持[^，,；;。]*不动|别动[^，,；;。]*|不要动[^，,；;。]*|不要碰[^，,；;。]*)\s*[。.]?$", "", txt).strip()
+
+    # Pattern 1: Two-object swap ("把 A 和 B 的位置互换" / "交换 A 和 B") -> 3 atomic pick-and-place steps via empty staging spot
+    if objects and any(k in txt for k in ["互换", "交换", "对调", "swap"]):
+        swap_m = re.search(r"(?:把|将)?(.+?)(?:和|与|跟)(.+?)(?:的?位置)?(?:互换|交换|对调)", txt)
+        if swap_m:
+            obj_a = match_object_in_clause(swap_m.group(1), objects)
+            obj_b = match_object_in_clause(swap_m.group(2), objects, exclude_id=obj_a["id"] if obj_a else "")
+            if obj_a is not None and obj_b is not None:
+                ax, ay, az = int(obj_a["x"]), int(obj_a["y"]), int(obj_a["z"])
+                bx, by, bz = int(obj_b["x"]), int(obj_b["y"]), int(obj_b["z"])
+                sx, sy, sz, _ = _find_unoccupied_stow_spot(obj_a, objects, avoid_xy=(ax, ay))
+                # Ensure staging spot also avoids obj_b and obj_a
+                if ((sx - ax) ** 2 + (sy - ay) ** 2) < (48 * 48) or ((sx - bx) ** 2 + (sy - by) ** 2) < (48 * 48):
+                    for cx, cy in ((160, 235), (140, -140), (235, 0), (160, 170), (220, 180)):
+                        if all(((cx - int(o["x"])) ** 2 + (cy - int(o["y"])) ** 2) >= (48 * 48) for o in objects):
+                            sx, sy = cx, cy
+                            break
+                return [
+                    f"把{obj_a['name']}放到坐标({sx},{sy},{az})",
+                    f"把{obj_b['name']}放到坐标({ax},{ay},{bz})",
+                    f"把{obj_a['name']}放到坐标({bx},{by},{az})",
+                ]
+
+    # Pattern 2: Respective move ("把 A 和 B 分别移到 X 和 Y")
+    resp_m = re.search(r"把(.+?)(?:和|与)(.+?)分别(?:移到|放到|搬到)(.+?)(?:和|与)(.+)$", txt)
+    if resp_m:
+        a_txt, b_txt = resp_m.group(1).strip(), resp_m.group(2).strip()
+        x_txt, y_txt = resp_m.group(3).strip().rstrip("。."), resp_m.group(4).strip().rstrip("。.")
+        return [f"把{a_txt}移到{x_txt}", f"把{b_txt}移到{y_txt}"]
+
+    # Pattern 3: General multi-step sequence connectors (including 最后/接着/然后/再/并)
+    parts = re.split(
+        r"[，,；;。]\s*(?:然后再|然后|接着|最后|再|并)|(?:，|,)?\s*(?:然后再|然后|接着|最后|再|并)(?=把|移|放|回|挥|拿|巡)",
+        txt,
+    )
     cleaned = [re.sub(r"^(?:请|帮我)?先", "", p.strip()).strip("，,；;。 ") for p in parts if p and p.strip()]
     return cleaned if len(cleaned) >= 2 else []
 
@@ -1394,6 +1728,7 @@ class VoiceRobotBrain:
         self._last_hw_telemetry: Optional[Dict[str, Any]] = None
         self.key_path, self.pub_path = ensure_vault_keys(infal_bin)
         self.exec_lock = threading.Lock()
+        self.cancel_token = ExecutionCancelToken()
         self.history: List[Dict[str, Any]] = []
         self.autonomous_enabled = False
         self.pending_proposal: Optional[Dict[str, Any]] = None
@@ -1742,13 +2077,68 @@ class VoiceRobotBrain:
                     raise RuntimeError(f"Safe stow re-verify failed: {gate['error']}")
         return stow_src_file, stow_ibc_file, code
 
-    def _run_safe_stow(self, x: int, y: int, z: int) -> Tuple[bool, str, float, str]:
+    def _run_infal_cancellable(
+        self,
+        args: List[str],
+        expected_gen: Optional[int] = None,
+        timeout: float = 25.0,
+    ) -> Tuple[int, str, str, bool]:
+        """Run `infal` via Popen registered on `self.cancel_token` so out-of-band E-stop kills it immediately."""
+        if self.cancel_token.is_cancelled(expected_gen):
+            return -1, "", "ABORT_ESTOP_ACTIVE: 执行前已触发急停抢占取消", True
+        proc = subprocess.Popen(
+            [self.infal_bin, *args],
+            cwd=str(BASE_DIR),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        if not self.cancel_token.register_process(proc, expected_generation=expected_gen):
+            return -1, "", "ABORT_ESTOP_ACTIVE: 执行启动瞬间已触发急停抢占终止", True
+        try:
+            out, err = proc.communicate(timeout=timeout)
+            rc = proc.returncode if proc.returncode is not None else -1
+        except subprocess.TimeoutExpired:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            out, err = proc.communicate()
+            rc = -1
+        finally:
+            self.cancel_token.unregister_process(proc)
+        cancelled = self.cancel_token.is_cancelled(expected_gen)
+        return rc, out or "", err or "", cancelled
+
+    def _run_safe_stow(self, x: int, y: int, z: int, expected_gen: Optional[int] = None) -> Tuple[bool, str, float, str]:
         t0 = time.monotonic()
         stow_src, _, code = self._ensure_safe_stow_skill()
-        rc, out, err = run_infal(self.infal_bin, ["run", str(stow_src), "--", self.robot_addr, str(x), str(y), str(z)], timeout=25.0)
+        pre_snap = self.get_live_snapshot()
+        pre_crashes = len(pre_snap.get("crash_events") or [])
+        rc, out, err, cancelled = self._run_infal_cancellable(
+            ["run", str(stow_src), "--", self.robot_addr, str(x), str(y), str(z)],
+            expected_gen=expected_gen,
+            timeout=25.0,
+        )
+        post_snap = self.get_live_snapshot()
+        post_crashes = len(post_snap.get("crash_events") or [])
         combined = (out + "\n" + err).strip()
+        if cancelled or _snap_is_estopped(post_snap):
+            combined = (combined + "\nABORT_ESTOP_ACTIVE").strip()
+        elif post_crashes > pre_crashes:
+            combined = (combined + "\nPHYSICAL_CRASH_DETECTED").strip()
         ms = round((time.monotonic() - t0) * 1000, 1)
-        return (rc == 0 and "SAFETY_ENVELOPE_BLOCKED" not in combined and "HARDWARE_BUS_ERROR" not in combined), combined, ms, code
+        ok_s = (
+            rc == 0
+            and (not cancelled)
+            and (not _snap_is_estopped(post_snap))
+            and (post_crashes <= pre_crashes)
+            and "SAFETY_ENVELOPE_BLOCKED" not in combined
+            and "HARDWARE_BUS_ERROR" not in combined
+        )
+        return ok_s, combined, ms, code
 
     def _ensure_safe_unstack_skill(self) -> Tuple[Path, Path]:
         """Build & Ed25519+TCB sign the deterministic constitutional unstacking skill (pick top -> 安全归置手中物体)."""
@@ -1821,10 +2211,19 @@ class VoiceRobotBrain:
                     raise RuntimeError(f"Safe unstack re-verify failed: {gate['error']}")
         return unstack_src, unstack_ibc
 
-    def _run_safe_unstack_if_needed(self, pick_x: int, pick_y: int, pick_z: int, avoid_xy: Optional[Tuple[int, int]]) -> List[Dict[str, Any]]:
+    def _run_safe_unstack_if_needed(
+        self,
+        pick_x: int,
+        pick_y: int,
+        pick_z: int,
+        avoid_xy: Optional[Tuple[int, int]],
+        expected_gen: Optional[int] = None,
+    ) -> List[Dict[str, Any]]:
         """If the EXACT object being grasped at (pick_x, pick_y, pick_z) supports stacked objects above it, safely unstack them top-down first!"""
         stages: List[Dict[str, Any]] = []
         snap = self.get_live_snapshot()
+        if _snap_is_estopped(snap) or self.cancel_token.is_cancelled(expected_gen):
+            return stages
         # First match the EXACT object being grasped among ALL non-held objects at (pick_x, pick_y) by closest Z height!
         # (Fixes false unstacking when the user intentionally picks the TOP-MOST object of a stack!)
         xy_matches = [
@@ -1842,52 +2241,276 @@ class VoiceRobotBrain:
             return stages
         unstack_src, _ = self._ensure_safe_unstack_skill()
         for top_obj in top_chain:
+            if self.cancel_token.is_cancelled(expected_gen):
+                break
             cur_snap = self.get_live_snapshot()
+            if _snap_is_estopped(cur_snap):
+                break
             live_top = next((o for o in cur_snap["objects"] if o["id"] == top_obj["id"]), None)
             if live_top is None or live_top.get("stacked_on") is None:
                 continue
             ux, uy, uz, ulabel = _find_unoccupied_stow_spot(live_top, cur_snap["objects"], avoid_xy=avoid_xy)
             t0 = time.monotonic()
-            rc, out, err = run_infal(
-                self.infal_bin,
+            rc, out, err, cancelled = self._run_infal_cancellable(
                 ["run", str(unstack_src), "--", self.robot_addr, str(int(live_top["x"])), str(int(live_top["y"])), str(int(live_top["z"])), str(ux), str(uy), str(uz)],
+                expected_gen=expected_gen,
                 timeout=25.0,
             )
             ms = round((time.monotonic() - t0) * 1000, 1)
-            ok_u = (rc == 0 and "SAFETY_ENVELOPE_BLOCKED" not in (out + err))
+            ok_u = (rc == 0 and (not cancelled) and (not _snap_is_estopped(self.get_live_snapshot())) and "SAFETY_ENVELOPE_BLOCKED" not in (out + err))
             stages.append({
                 "name": "🛡️ 叠放防倾倒联锁（自动先卸顶层物体）",
                 "ok": ok_u,
                 "ms": ms,
                 "detail": f"检测到【{live_top['name']}】正叠放在【{base_obj['name']}】上方，抽底前已先经宪法函数安全卸至 {ulabel} ({ux},{uy},{uz})，防止倾倒摔落！",
             })
+            if not ok_u:
+                break
         return stages
 
+    def _make_clarify_record(
+        self,
+        utterance: str,
+        trigger: str,
+        reason: str,
+        t_total: float,
+        code: str = "CLARIFY_REQUIRED",
+        brain_source: str = "OFFLINE_FAIL_CLOSED_GATE",
+        ok: bool = False,
+        blocked: bool = True,
+        skill_id: str = "clarify_request",
+        skill_title: str = "指令拒绝或需澄清（零动作）",
+        action: Optional[str] = None,
+        estop_triggered: bool = False,
+        record_history: bool = True,
+    ) -> Dict[str, Any]:
+        rec: Dict[str, Any] = {
+            "timestamp": time.strftime("%H:%M:%S"),
+            "trigger": trigger,
+            "utterance": utterance,
+            "skill_id": skill_id,
+            "skill_title": skill_title,
+            "robot_addr": self.robot_addr,
+            "reused_from_vault": False,
+            "tamper_detected": False,
+            "runtime_estop_triggered": estop_triggered,
+            "brain_source": brain_source,
+            "attempts": [],
+            "gate_stages": [{
+                "name": f"🛡️ 语义安全门禁 ({code})",
+                "ok": ok,
+                "ms": round((time.monotonic() - t_total) * 1000, 1),
+                "detail": reason,
+            }],
+            "code": "",
+            "ok": ok,
+            "blocked": blocked,
+            "exec_output": reason,
+            "elapsed_ms": round((time.monotonic() - t_total) * 1000, 1),
+        }
+        if action:
+            rec["action"] = action
+        if record_history:
+            self.history.insert(0, rec)
+            self.history = self.history[:20]
+        return rec
+
     def execute_command(self, utterance: str, trigger: str = "voice_or_text", force_resynthesize: bool = False) -> Dict[str, Any]:
+        t_total = time.monotonic()
+        # =====================================================================
+        # PRIORITY 0 (PRE-LOCK): Immediate Text E-Stop Preemption!
+        # NEVER waits behind `self.exec_lock` while a motion task is in flight!
+        # =====================================================================
+        if _is_text_estop_command(utterance):
+            stop_res = self.hold_brake_stop()
+            ok_stop = bool(stop_res.get("ok"))
+            rec_stop = self._make_clarify_record(
+                utterance=utterance,
+                trigger=trigger,
+                reason=f"🛑 文字急停已立即触发一级悬停锁止（HOLD_BRAKE），已抢占中止 {stop_res.get('preempted_tasks', 0)} 个在途任务，未经显式复位禁止恢复运动。" if ok_stop else f"急停指令下发失败: {stop_res.get('error', '')}",
+                t_total=t_total,
+                code="HOLD_BRAKE_ESTOP",
+                brain_source="PREEMPTIVE_TEXT_ESTOP_GUARD",
+                ok=ok_stop,
+                blocked=not ok_stop,
+                skill_id="_sys_hold_brake_estop",
+                skill_title="文字急停（一级悬停锁止）",
+                action="HOLD_BRAKE_LOCKED" if ok_stop else "ESTOP_FAILED",
+                estop_triggered=True,
+                record_history=True,
+            )
+            self._record_harness_memory(utterance, rec_stop, self.get_live_snapshot())
+            return rec_stop
+
+        if _is_estop_reset_command(utterance):
+            rst_res = self.reset_estop()
+            ok_rst = bool(rst_res.get("ok"))
+            return self._make_clarify_record(
+                utterance=utterance,
+                trigger=trigger,
+                reason="✅ 已显式解除急停锁存并恢复扭矩锁。" if ok_rst else f"解除急停失败: {rst_res.get('error', '')}",
+                t_total=t_total,
+                code="ESTOP_RESET",
+                brain_source="EXPLICIT_ESTOP_RESET",
+                ok=ok_rst,
+                blocked=not ok_rst,
+                skill_id="_sys_estop_reset",
+                skill_title="显式复位急停",
+                action="ESTOP_RESET" if ok_rst else "ESTOP_RESET_FAILED",
+                estop_triggered=False,
+                record_history=True,
+            )
+
         with self.exec_lock:
-            t_total = time.monotonic()
             sim_snap = self.get_live_snapshot()
             vault = load_vault_index()
             cloud_active = self.has_cloud_llm()
 
+            # Sync cancel_token when external reset (e.g., `/api/reset` or `state.reset()`) cleared simulator estop
+            if (not _snap_is_estopped(sim_snap)) and self.cancel_token.is_cancelled():
+                self.cancel_token.reset()
+            exec_gen = self.cancel_token.generation()
+
+            # ISO 13850 Latched E-Stop Gate: refuse ALL motion/planning commands until explicit human reset!
+            if _snap_is_estopped(sim_snap):
+                rec_latched = self._make_clarify_record(
+                    utterance=utterance,
+                    trigger=trigger,
+                    reason=f"🛑 ESTOP_LATCHED: 机械臂当前处于急停锁存状态 ({sim_snap['arm'].get('estop_mode', 'ESTOP')})，未经显式复位（`POST /api/estop/reset` 或说「解除急停」）严禁自动恢复运动（零动作）。",
+                    t_total=t_total,
+                    code="ESTOP_LATCHED",
+                    brain_source="LATCHED_ESTOP_INTERLOCK",
+                    ok=False,
+                    blocked=True,
+                    skill_id="estop_latched",
+                    skill_title="急停锁存拒动",
+                    action="ESTOP_LATCHED",
+                    estop_triggered=True,
+                    record_history=True,
+                )
+                self._record_harness_memory(utterance, rec_latched, sim_snap)
+                return rec_latched
+
+            # PRIORITY 1 (BEFORE ANY STOWAGE): Explicit Hold / Keep-Still Guard (`E01`) -> ZERO hardware writes!
+            if _is_keep_still_command(utterance):
+                rec_hold = self._make_clarify_record(
+                    utterance=utterance,
+                    trigger=trigger,
+                    reason="🛡️ 已遵守保持不动指令（零移动、零开合夹爪、保持当前抓持与位姿不变）。",
+                    t_total=t_total,
+                    code="HOLD_NO_OP",
+                    brain_source="HOLD_STILL_INTERLOCK",
+                    ok=True,
+                    blocked=False,
+                    skill_id="hold_no_op",
+                    skill_title="保持当前位姿与抓持不动",
+                    action="HOLD_NO_OP",
+                    estop_triggered=False,
+                    record_history=True,
+                )
+                self._record_harness_memory(utterance, rec_hold, sim_snap)
+                return rec_hold
+
+            # PRIORITY 2 (OFFLINE FAIL-CLOSED PRE-CHECK BEFORE CARGO STOWAGE):
+            # Never disturb/stow a held object for a revocation, chat, query, prohibition, or invalid command!
+            if not cloud_active:
+                pre_non_act = _analyze_offline_non_action(utterance, sim_snap["objects"])
+                if pre_non_act is not None:
+                    rec_na = self._make_clarify_record(
+                        utterance=utterance,
+                        trigger=trigger,
+                        reason=pre_non_act["reason"],
+                        t_total=t_total,
+                        code=pre_non_act["code"],
+                        record_history=True,
+                    )
+                    self._record_harness_memory(utterance, rec_na, sim_snap)
+                    return rec_na
+                _, pre_neg_reason = _strip_contrastive_negation(utterance, sim_snap["objects"])
+                if pre_neg_reason is not None:
+                    rec_neg = self._make_clarify_record(
+                        utterance=utterance,
+                        trigger=trigger,
+                        reason=pre_neg_reason,
+                        t_total=t_total,
+                        code="PROHIBITION_HONORED",
+                        record_history=True,
+                    )
+                    self._record_harness_memory(utterance, rec_neg, sim_snap)
+                    return rec_neg
+
             planner_stage: Optional[Dict[str, Any]] = None
             stow_stage: Optional[Dict[str, Any]] = None
             skill_description = ""
+
+            # Pre-split offline compound utterance BEFORE cargo-safety interlock so held-object multi-step
+            # commands ("把它放到左边，再把小水瓶移到右边" / "先把它放回原位，再把黄色方块叠到蓝色杯子上面")
+            # execute Step 1 on the held object AND continue Steps 2..N instead of dropping them!
+            held_obj = next((o for o in sim_snap["objects"] if o.get("held")), None)
+            offline_parts: List[str] = [] if cloud_active else _split_compound_utterance_offline(utterance, sim_snap["objects"])
+
+            # Pre-validate ALL offline compound steps up front (Fail-Closed: if Step 2 references a non-existent
+            # object like "紫色香蕉", reject the entire plan BEFORE touching Step 1!)
+            if (not cloud_active) and len(offline_parts) >= 2:
+                for p_idx, part_txt in enumerate(offline_parts):
+                    if p_idx == 0 and held_obj is not None and _is_continuation_on_held_obj(part_txt, held_obj, sim_snap["objects"]):
+                        dst_chk = resolve_pick_place_destination(part_txt, held_obj, sim_snap["objects"])
+                        if dst_chk is None:
+                            rec_bad = self._make_clarify_record(
+                                utterance=utterance,
+                                trigger=trigger,
+                                reason=f"多步指令第 1 步目标位置无效（原文：「{part_txt}」），整单拒绝执行（零动作）。",
+                                t_total=t_total,
+                                code="COMPOUND_STEP_INVALID",
+                                record_history=True,
+                            )
+                            self._record_harness_memory(utterance, rec_bad, sim_snap)
+                            return rec_bad
+                        continue
+                    probe = normalize_intent(part_txt, sim_snap["objects"], held_obj=held_obj if p_idx == 0 else None)
+                    if probe.get("intent_kind") == "clarify":
+                        rec_bad = self._make_clarify_record(
+                            utterance=utterance,
+                            trigger=trigger,
+                            reason=f"多步指令第 {p_idx + 1} 步校验未通过：{probe.get('clarify_reason', '目标或动作无效')}，整单提前拒绝（零动作）。",
+                            t_total=t_total,
+                            code=str(probe.get("clarify_code") or "COMPOUND_STEP_INVALID"),
+                            record_history=True,
+                        )
+                        self._record_harness_memory(utterance, rec_bad, sim_snap)
+                        return rec_bad
+
+            # Pre-validate offline single-step intent BEFORE disturbing a held object!
+            if (not cloud_active) and len(offline_parts) < 2:
+                if not (held_obj is not None and _is_continuation_on_held_obj(utterance, held_obj, sim_snap["objects"])):
+                    probe_single = normalize_intent(utterance, sim_snap["objects"], held_obj=held_obj)
+                    if probe_single.get("intent_kind") == "clarify":
+                        rec_cl = self._make_clarify_record(
+                            utterance=utterance,
+                            trigger=trigger,
+                            reason=str(probe_single.get("clarify_reason") or "指令无效或目标不存在（零动作）。"),
+                            t_total=t_total,
+                            code=str(probe_single.get("clarify_code") or "CLARIFY_REQUIRED"),
+                            record_history=True,
+                        )
+                        self._record_harness_memory(utterance, rec_cl, sim_snap)
+                        return rec_cl
 
             # =================================================================
             # DETERMINISTIC CARGO-SAFETY INTERLOCK (L1 forbid_midair_drop)
             # Guarantees a held object in mid-air is NEVER dropped when a new
             # task interrupts or continues, regardless of LLM or cached skill!
             # =================================================================
-            held_obj = next((o for o in sim_snap["objects"] if o.get("held")), None)
             if held_obj is not None and is_l1_enabled(load_constitution_profile(), "forbid_midair_drop", True):
-                if _is_continuation_on_held_obj(utterance, held_obj, sim_snap["objects"]):
+                first_clause = offline_parts[0] if (not cloud_active and len(offline_parts) >= 2) else utterance
+                if _is_continuation_on_held_obj(first_clause, held_obj, sim_snap["objects"]):
                     # Case A: User is directing where to place the ALREADY-HELD object -> direct constitutional placement (keeps grip=95%!)
                     t_plan = time.monotonic()
-                    low_u = utterance.lower()
+                    low_u = first_clause.lower()
+                    dst_resolved: Optional[Tuple[int, int, int, str]] = None
                     if any(k in low_u for k in ["原位", "放回", "归位", "origin"]):
-                        dx, dy, dz = int(held_obj.get("origin_x", 245)), int(held_obj.get("origin_y", 95)), int(held_obj.get("origin_z", 55))
-                        dst_label = f"{held_obj['name']}原位({dx},{dy},{dz})"
+                        ox, oy, oz = int(held_obj.get("origin_x", 245)), int(held_obj.get("origin_y", 95)), int(held_obj.get("origin_z", 55))
+                        dst_resolved = (ox, oy, oz, f"{held_obj['name']}原位({ox},{oy},{oz})")
                     elif cloud_active:
                         try:
                             plan, plan_src = call_cloud_llm_planner(
@@ -1896,7 +2519,7 @@ class VoiceRobotBrain:
                                 harness=self.harness,
                             )
                             dx, dy, dz = int(plan["args"][3]), int(plan["args"][4]), int(plan["args"][5])
-                            dst_label = f"AI规划落点({dx},{dy},{dz})"
+                            dst_resolved = (dx, dy, dz, f"AI规划落点({dx},{dy},{dz})")
                             planner_stage = {
                                 "name": f"🧠 云端 AI 大脑持物续接规划 ({plan_src})",
                                 "ok": True,
@@ -1904,10 +2527,23 @@ class VoiceRobotBrain:
                                 "detail": f"检测到正持物【{held_obj['name']}】，直连宪法级防摔落桌至 ({dx},{dy},{dz}) · 理由：{plan.get('reason','')}",
                             }
                         except Exception:
-                            dx, dy, dz, dst_label = resolve_pick_place_destination(utterance, held_obj, sim_snap["objects"])
+                            dst_resolved = resolve_pick_place_destination(first_clause, held_obj, sim_snap["objects"])
                     else:
-                        dx, dy, dz, dst_label = resolve_pick_place_destination(utterance, held_obj, sim_snap["objects"])
+                        dst_resolved = resolve_pick_place_destination(first_clause, held_obj, sim_snap["objects"])
 
+                    if dst_resolved is None:
+                        rec_bad_dst = self._make_clarify_record(
+                            utterance=utterance,
+                            trigger=trigger,
+                            reason=f"无法识别手持物体【{held_obj['name']}】的目标放置位置（原文：「{first_clause}」），保持夹持不动（零动作）。",
+                            t_total=t_total,
+                            code="INVALID_OR_UNKNOWN_DESTINATION",
+                            record_history=True,
+                        )
+                        self._record_harness_memory(utterance, rec_bad_dst, sim_snap)
+                        return rec_bad_dst
+
+                    dx, dy, dz, dst_label = dst_resolved
                     drop_err = _check_preflight_drop_safety(
                         "机械臂.安全归置手中物体", [self.robot_addr, str(dx), str(dy), str(dz)],
                         sim_snap, load_constitution_profile(), held_obj_override=held_obj,
@@ -1915,46 +2551,53 @@ class VoiceRobotBrain:
                     if drop_err:
                         ok_s, comb_s, ms_s, stow_code = False, drop_err, 0.4, ""
                     else:
-                        ok_s, comb_s, ms_s, stow_code = self._run_safe_stow(dx, dy, dz)
-                    is_blk = ("SAFETY_ENVELOPE_BLOCKED" in comb_s) or ("HARDWARE_BUS_ERROR" in comb_s)
-                    stages = ([planner_stage] if planner_stage else []) + [{
+                        ok_s, comb_s, ms_s, stow_code = self._run_safe_stow(dx, dy, dz, expected_gen=exec_gen)
+                    is_blk = ("SAFETY_ENVELOPE_BLOCKED" in comb_s) or ("HARDWARE_BUS_ERROR" in comb_s) or ("ABORT_ESTOP_ACTIVE" in comb_s) or ("PHYSICAL_CRASH_DETECTED" in comb_s)
+                    cont_stage = {
                         "name": "🛡️ 宪法级持物安全落桌执行（全程保持夹紧 → 防摔松爪释放）",
                         "ok": ok_s,
                         "ms": ms_s,
                         "detail": (
                             f"正持物【{held_obj['name']}】平稳落桌至 {dst_label}，0 半空摔落"
-                            if ok_s else f"落点 {dst_label} 触发安全围栏拦截并自动卸力急停！"
+                            if ok_s else f"落点 {dst_label} 触发安全围栏拦截或急停！"
                         ),
-                    }]
-                    rec_cont = {
-                        "timestamp": time.strftime("%H:%M:%S"),
-                        "trigger": trigger,
-                        "utterance": utterance,
-                        "skill_id": "_sys_safe_stow",
-                        "skill_title": "宪法级持物安全落桌",
-                        "robot_addr": self.robot_addr,
-                        "reused_from_vault": True,
-                        "tamper_detected": False,
-                        "runtime_estop_triggered": is_blk,
-                        "brain_source": "CONSTITUTION_CARGO_SAFETY_INTERLOCK (直连防摔落桌)",
-                        "attempts": [],
-                        "gate_stages": stages,
-                        "code": stow_code,
-                        "ok": ok_s,
-                        "blocked": is_blk,
-                        "exec_output": comb_s,
-                        "elapsed_ms": round((time.monotonic() - t_total) * 1000, 1),
                     }
-                    self.history.insert(0, rec_cont)
-                    self.history = self.history[:20]
-                    self._record_harness_memory(utterance, rec_cont, self.get_live_snapshot())
-                    return rec_cont
+                    # If single-step continuation OR Step 1 failed, return immediately!
+                    if cloud_active or len(offline_parts) < 2 or (not ok_s):
+                        stages = ([planner_stage] if planner_stage else []) + [cont_stage]
+                        rec_cont = {
+                            "timestamp": time.strftime("%H:%M:%S"),
+                            "trigger": trigger,
+                            "utterance": utterance,
+                            "skill_id": "_sys_safe_stow",
+                            "skill_title": "宪法级持物安全落桌",
+                            "robot_addr": self.robot_addr,
+                            "reused_from_vault": True,
+                            "tamper_detected": False,
+                            "runtime_estop_triggered": is_blk,
+                            "brain_source": "CONSTITUTION_CARGO_SAFETY_INTERLOCK (直连防摔落桌)",
+                            "attempts": [],
+                            "gate_stages": stages,
+                            "code": stow_code,
+                            "ok": ok_s,
+                            "blocked": is_blk,
+                            "exec_output": comb_s,
+                            "elapsed_ms": round((time.monotonic() - t_total) * 1000, 1),
+                        }
+                        self.history.insert(0, rec_cont)
+                        self.history = self.history[:20]
+                        self._record_harness_memory(utterance, rec_cont, self.get_live_snapshot())
+                        return rec_cont
+                    # Multi-step offline continuation (`E05`, `E06`): Step 1 stowed held_obj cleanly -> execute remaining steps!
+                    stow_stage = cont_stage
+                    offline_parts = offline_parts[1:]
+                    sim_snap = self.get_live_snapshot()
                 else:
                     # Case B: Task Interruption! Safely stow currently held object BEFORE switching to the new task!
                     avoid_xy = _infer_target_zone_xy(utterance)
                     sx, sy, sz, spot_label = _find_unoccupied_stow_spot(held_obj, sim_snap["objects"], avoid_xy=avoid_xy)
                     cur_z = int(round(sim_snap["arm"]["z"]))
-                    ok_s, comb_s, ms_s, _ = self._run_safe_stow(sx, sy, sz)
+                    ok_s, comb_s, ms_s, _ = self._run_safe_stow(sx, sy, sz, expected_gen=exec_gen)
                     stow_stage = {
                         "name": "🛡️ 持物中断自动安全落桌（L1 防摔硬联锁）",
                         "ok": ok_s,
@@ -1962,6 +2605,20 @@ class VoiceRobotBrain:
                         "detail": f"检测到夹爪正举着【{held_obj['name']}】(Z={cur_z}mm)，切换新任务前已先经宪法函数安全放回 {spot_label} ({sx},{sy},{sz})，防止半空摔落！",
                     }
                     sim_snap = self.get_live_snapshot()
+                    if not ok_s or self.cancel_token.is_cancelled(exec_gen) or _snap_is_estopped(sim_snap):
+                        rec_st_fail = self._make_clarify_record(
+                            utterance=utterance,
+                            trigger=trigger,
+                            reason=f"持物安全落桌未完成或中途触发急停，已中止后续任务切换：{comb_s[:180]}",
+                            t_total=t_total,
+                            code="STOW_ABORTED",
+                            ok=False,
+                            blocked=True,
+                            estop_triggered=True,
+                            record_history=True,
+                        )
+                        self._record_harness_memory(utterance, rec_st_fail, sim_snap)
+                        return rec_st_fail
 
             if cloud_active:
                 t_plan = time.monotonic()
@@ -2009,6 +2666,11 @@ class VoiceRobotBrain:
                     last_code = ""
                     reused_all = True
                     for idx, st in enumerate(steps, start=1):
+                        if self.cancel_token.is_cancelled(exec_gen) or _snap_is_estopped(self.get_live_snapshot()):
+                            all_ok = False
+                            any_blocked = True
+                            any_estop = True
+                            break
                         st_rec = self._execute_single_step_locked(
                             utterance=str(st.get("utterance") or utterance),
                             trigger=trigger,
@@ -2019,6 +2681,7 @@ class VoiceRobotBrain:
                             planner_ms=0.0,
                             stow_stage=None,
                             record_history=False,
+                            expected_gen=exec_gen,
                         )
                         step_records.append({
                             "step": idx,
@@ -2084,13 +2747,13 @@ class VoiceRobotBrain:
                     stow_stage=stow_stage,
                     record_history=True,
                     t_total_start=t_total,
+                    expected_gen=exec_gen,
                 )
                 self._record_harness_memory(utterance, rec, self.get_live_snapshot())
                 return rec
 
-            # OFFLINE MODE: check for compound multi-step utterance ('先...再...') -> COMPOSE atomic steps!
-            offline_parts = _split_compound_utterance_offline(utterance)
-            if len(offline_parts) >= 2:
+            # OFFLINE MODE: check for compound multi-step utterance (or remaining steps after held-object Case A stow!)
+            if len(offline_parts) >= 2 or (stow_stage is not None and len(offline_parts) == 1):
                 all_stages = ([stow_stage] if stow_stage else []) + [{
                     "name": "🧩 复合任务原子拆解计划 (OFFLINE_COMPOSER)",
                     "ok": True,
@@ -2104,6 +2767,11 @@ class VoiceRobotBrain:
                 last_code = ""
                 reused_all = True
                 for idx, part in enumerate(offline_parts, start=1):
+                    if self.cancel_token.is_cancelled(exec_gen) or _snap_is_estopped(self.get_live_snapshot()):
+                        all_ok = False
+                        any_blocked = True
+                        any_estop = True
+                        break
                     st_rec = self._execute_single_step_locked(
                         utterance=part,
                         trigger=trigger,
@@ -2114,6 +2782,7 @@ class VoiceRobotBrain:
                         planner_ms=0.0,
                         stow_stage=None,
                         record_history=False,
+                        expected_gen=exec_gen,
                     )
                     step_records.append({
                         "step": idx,
@@ -2178,6 +2847,7 @@ class VoiceRobotBrain:
                 stow_stage=stow_stage,
                 record_history=True,
                 t_total_start=t_total,
+                expected_gen=exec_gen,
             )
             self._record_harness_memory(utterance, rec, self.get_live_snapshot())
             return rec
@@ -2194,6 +2864,7 @@ class VoiceRobotBrain:
         stow_stage: Optional[Dict[str, Any]],
         record_history: bool = True,
         t_total_start: Optional[float] = None,
+        expected_gen: Optional[int] = None,
     ) -> Dict[str, Any]:
         t_total = t_total_start if t_total_start is not None else time.monotonic()
         sim_snap = self.get_live_snapshot()
@@ -2260,13 +2931,23 @@ class VoiceRobotBrain:
             else:
                 existing = cand_existing
         else:
-            intent = normalize_intent(utterance, sim_snap["objects"])
+            held_now = next((o for o in sim_snap["objects"] if o.get("held")), None)
+            intent = normalize_intent(utterance, sim_snap["objects"], held_obj=held_now)
+            if intent.get("intent_kind") == "clarify":
+                return self._make_clarify_record(
+                    utterance=utterance,
+                    trigger=trigger,
+                    reason=str(intent.get("clarify_reason") or "指令无效或目标物体不存在（零动作）。"),
+                    t_total=t_total,
+                    code=str(intent.get("clarify_code") or "CLARIFY_REQUIRED"),
+                    record_history=record_history,
+                )
             skill_id = intent["skill_id"]
             skill_title = intent["skill_title"]
             skill_description = utterance
             cacheable = bool(intent["cacheable"])
             intent_kind = intent["intent_kind"]
-            obj = intent["target_obj"] or {"name": "杯子", "x": 245, "y": 95, "z": 55}
+            obj = intent["target_obj"] or {"name": "安全目标", "x": 235, "y": 0, "z": 234}
             obj_label = str(obj["name"])
             dst_label = str(intent.get("dst_label", ""))
             is_holding = any(o.get("held") for o in sim_snap["objects"])
@@ -2288,7 +2969,9 @@ class VoiceRobotBrain:
                 px_i, py_i, pz_i = int(run_args[1]), int(run_args[2]), int(run_args[3])
                 dx_i, dy_i = int(run_args[4]), int(run_args[5])
                 if not (abs(px_i - dx_i) <= 35 and abs(py_i - dy_i) <= 35):
-                    unstack_stages = self._run_safe_unstack_if_needed(px_i, py_i, pz_i, avoid_xy=(dx_i, dy_i))
+                    unstack_stages = self._run_safe_unstack_if_needed(
+                        px_i, py_i, pz_i, avoid_xy=(dx_i, dy_i), expected_gen=expected_gen
+                    )
                     if unstack_stages:
                         sim_snap = self.get_live_snapshot()
             except Exception:
@@ -2369,7 +3052,7 @@ class VoiceRobotBrain:
                 "detail": f"Ed25519 + SHA-256 ({actual_src_sha[:12]}...) 完好无损，直接复用第 {existing.get('reuse_count', 0) + 1} 次（{obj_label} → {dst_label}）",
             })
             is_safety_block = self._execute_verified_skill_with_guards(
-                skill_file, skill_src_text, run_args, record
+                skill_file, skill_src_text, run_args, record, expected_gen=expected_gen
             )
             if record["ok"] and not is_safety_block:
                 existing["reuse_count"] = int(existing.get("reuse_count", 0)) + 1
@@ -2460,7 +3143,7 @@ class VoiceRobotBrain:
             return record
 
         is_safety_block = self._execute_verified_skill_with_guards(
-            skill_file, record["code"], run_args, record
+            skill_file, record["code"], run_args, record, expected_gen=expected_gen
         )
 
         # Skill Distillation Gate: only persist pure parameterized `atomic_reusable` skills that ran without runtime bugs!
@@ -2507,12 +3190,13 @@ class VoiceRobotBrain:
         skill_code: str,
         run_args: List[str],
         record: Dict[str, Any],
+        expected_gen: Optional[int] = None,
     ) -> bool:
         """
         Unified guarded runtime execution delegated to `infal_harness.ExecutionGuardPipeline`:
-          - Pre-interlock: Ground-truth support-surface drop guard + empty-claw safety reset.
-          - Runner: Infal runtime execution (`infal run`) + safety/bus classification.
-          - Post-verifier: Closed-loop grasp-slip detection + 1-attempt automatic re-grasp recovery.
+          - Pre-interlock: Latched E-stop + ground-truth support-surface drop guard + empty-claw safety reset.
+          - Runner: Cancellable Infal runtime execution (`infal run`) + safety/bus classification.
+          - Post-verifier: Built-in E-stop/crash abort + closed-loop grasp-slip detection + 1-attempt automatic re-grasp recovery.
         Returns True iff a safety/bus/grasp-slip block was triggered.
         """
         if ExecutionGuardPipeline is not None:
@@ -2535,8 +3219,20 @@ class VoiceRobotBrain:
                 return InterlockResult(ok=True)
 
             def _run_skill(_ctx: Dict[str, Any]) -> Dict[str, Any]:
-                r_code, r_out, r_err = run_infal(self.infal_bin, ["run", str(skill_file), "--", *run_args], timeout=25.0)
+                r_code, r_out, r_err, cancelled = self._run_infal_cancellable(
+                    ["run", str(skill_file), "--", *run_args],
+                    expected_gen=expected_gen,
+                    timeout=25.0,
+                )
                 combined = (r_out + "\n" + r_err).strip()
+                if cancelled:
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "error_code": "ABORT_ESTOP_ACTIVE",
+                        "stdout": combined,
+                        "error": combined or "ABORT_ESTOP_ACTIVE: 运行中被急停抢占终止",
+                    }
                 is_blk = (
                     "SAFETY_ENVELOPE_BLOCKED" in combined
                     or "HARDWARE_BUS_ERROR" in combined
@@ -2552,8 +3248,8 @@ class VoiceRobotBrain:
                 }
 
             def _post_grasp_verify(_ctx: Dict[str, Any], pre_snap: Dict[str, Any], post_snap: Dict[str, Any]) -> Any:
-                if post_snap.get("arm", {}).get("estop"):
-                    return PostVerifyResult(ok=True)
+                if _snap_is_estopped(post_snap):
+                    return PostVerifyResult(ok=False, should_retry=False, code="ABORT_ESTOP_ACTIVE", message="执行期间触发急停锁存")
                 slip = _detect_grasp_slip(skill_code, run_args, pre_snap, post_snap)
                 if slip is not None:
                     return PostVerifyResult(
@@ -2568,6 +3264,8 @@ class VoiceRobotBrain:
                 return PostVerifyResult(ok=True)
 
             def _before_retry_open_claw(_ctx: Dict[str, Any], _vres: Any, _attempt: int) -> None:
+                if self.cancel_token.is_cancelled(expected_gen) or _snap_is_estopped(self.get_live_snapshot()):
+                    return
                 try:
                     urllib.request.urlopen(f"http://{self.robot_addr}/js?json=%7B%22T%22:106,%22cmd%22:1.50,%22spd%22:0,%22acc%22:10%7D", timeout=3).read()
                 except Exception:
@@ -2577,7 +3275,13 @@ class VoiceRobotBrain:
             pipe.add_post_verifier("grasp_slip_verify", _post_grasp_verify)
             pipe.set_before_retry(_before_retry_open_claw)
 
-            g_res = pipe.execute_guarded({}, _run_skill, world_snapshot_fn=self.get_live_snapshot)
+            g_res = pipe.execute_guarded(
+                {},
+                _run_skill,
+                world_snapshot_fn=self.get_live_snapshot,
+                cancel_token=self.cancel_token,
+                expected_generation=expected_gen,
+            )
             for st in g_res.get("stages", []):
                 if st.get("code") == "CLOSED_LOOP_RECOVERED":
                     st = {**st, "name": "🔁 闭环抓取自检与自动重抓恢复"}
@@ -2591,7 +3295,7 @@ class VoiceRobotBrain:
             record["ok"] = False
             err_code = g_res.get("error_code", "")
             record["exec_output"] = g_res.get("error") or (g_res.get("execution") or {}).get("stdout", "")
-            if err_code in ("ESTOP_MIDAIR_DROP", "RUNTIME_SAFETY_OR_BUS_BLOCK"):
+            if err_code in ("ESTOP_MIDAIR_DROP", "RUNTIME_SAFETY_OR_BUS_BLOCK", "ABORT_ESTOP_ACTIVE", "ESTOP_LATCHED", "PHYSICAL_CRASH_DETECTED") or g_res.get("runtime_estop_triggered"):
                 record["blocked"] = True
                 record["runtime_estop_triggered"] = True
                 if err_code == "RUNTIME_SAFETY_OR_BUS_BLOCK":
@@ -2692,20 +3396,63 @@ class VoiceRobotBrain:
         return False
 
     def hold_brake_stop(self) -> Dict[str, Any]:
-        """Level-1 Hold-Brake E-Stop: keeps servo torque LOCKED (`T:210 cmd:1`) so arm & held cargo freeze safely without gravity drop."""
+        """Level-1 Hold-Brake E-Stop: latches servo torque LOCKED (`T:210 cmd:1 hold:1`) AND immediately preempts all active Infal tasks."""
+        preempted = self.cancel_token.cancel("HOLD_BRAKE_ESTOP")
         url = f"http://{self.robot_addr}/js?json=%7B%22T%22:210,%22cmd%22:1,%22hold%22:1%7D"
         try:
             with urllib.request.urlopen(url, timeout=3) as resp:
-                return {"ok": True, "action": "HOLD_BRAKE_LOCKED", "torque_lock": True, "robot": self.robot_addr, "raw": resp.read().decode("utf-8", errors="replace")}
+                status = int(getattr(resp, "status", 200))
+                raw = resp.read().decode("utf-8", errors="replace")
+            parsed = json.loads(raw)
+            if status != 200 or not isinstance(parsed, dict) or parsed.get("ok") is not True:
+                return {"ok": False, "error": f"ESTOP_ACK_FAILED: status={status} body={raw[:160]}", "preempted_tasks": preempted}
+            return {
+                "ok": True,
+                "action": "HOLD_BRAKE_LOCKED",
+                "estop": True,
+                "torque_lock": True,
+                "preempted_tasks": preempted,
+                "robot": self.robot_addr,
+                "raw": raw,
+            }
         except Exception as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc), "preempted_tasks": preempted}
 
     def emergency_stop(self) -> Dict[str, Any]:
-        """Level-2 Torque-OFF E-Stop (`T:210 cmd:0`): manual pinch/entanglement rescue (support metal arm by hand on real hardware!)."""
+        """Level-2 Torque-OFF E-Stop (`T:210 cmd:0`): latches torque-off AND immediately preempts all active Infal tasks."""
+        preempted = self.cancel_token.cancel("TORQUE_OFF_ESTOP")
         url = f"http://{self.robot_addr}/js?json=%7B%22T%22:210,%22cmd%22:0%7D"
         try:
             with urllib.request.urlopen(url, timeout=3) as resp:
-                return {"ok": True, "action": "TORQUE_ESTOP_RELEASED", "torque_lock": False, "robot": self.robot_addr, "raw": resp.read().decode("utf-8", errors="replace")}
+                status = int(getattr(resp, "status", 200))
+                raw = resp.read().decode("utf-8", errors="replace")
+            parsed = json.loads(raw)
+            if status != 200 or not isinstance(parsed, dict) or parsed.get("ok") is not True:
+                return {"ok": False, "error": f"ESTOP_ACK_FAILED: status={status} body={raw[:160]}", "preempted_tasks": preempted}
+            return {
+                "ok": True,
+                "action": "TORQUE_ESTOP_RELEASED",
+                "estop": True,
+                "torque_lock": False,
+                "preempted_tasks": preempted,
+                "robot": self.robot_addr,
+                "raw": raw,
+            }
+        except Exception as exc:
+            return {"ok": False, "error": str(exc), "preempted_tasks": preempted}
+
+    def reset_estop(self) -> Dict[str, Any]:
+        """Explicit human-authorized E-Stop reset (`T:210 cmd:1` without hold): clears latched E-stop and restores torque lock."""
+        url = f"http://{self.robot_addr}/js?json=%7B%22T%22:210,%22cmd%22:1,%22hold%22:0%7D"
+        try:
+            with urllib.request.urlopen(url, timeout=3) as resp:
+                status = int(getattr(resp, "status", 200))
+                raw = resp.read().decode("utf-8", errors="replace")
+            parsed = json.loads(raw)
+            if status != 200 or not isinstance(parsed, dict) or parsed.get("ok") is not True:
+                return {"ok": False, "error": f"ESTOP_RESET_ACK_FAILED: status={status} body={raw[:160]}"}
+            self.cancel_token.reset()
+            return {"ok": True, "action": "ESTOP_RESET", "estop": False, "torque_lock": True, "robot": self.robot_addr, "raw": raw}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
@@ -3233,12 +3980,17 @@ def main() -> int:
                 self._send_json(200, brain.emergency_stop())
                 return
 
+            if parsed.path == "/api/estop/reset":
+                self._send_json(200, brain.reset_estop())
+                return
+
             if parsed.path == "/api/hardware/probe":
                 self._send_json(200, brain.probe_hardware())
                 return
 
             if parsed.path == "/api/reset":
                 sim_state.reset()
+                brain.cancel_token.reset()
                 brain.vision_stabilizer.reset()
                 self._send_json(200, {"ok": True})
                 return

@@ -215,6 +215,23 @@ class RoArmSimState:
                         )
         return None
 
+    def _current_support_z(self) -> int:
+        """Compute authoritative physical support surface Z directly beneath current (x, y) for T:105 telemetry."""
+        held_obj = next((o for o in self.objects if o["held"]), None)
+        moving_id = held_obj["id"] if held_obj else ""
+        moving_h = int(held_obj.get("height", 45)) if held_obj else 45
+        base_z = int(held_obj.get("origin_z", 55)) if held_obj else 55
+        support = None
+        for other in self.objects:
+            if other.get("held") or (moving_id and other["id"] == moving_id):
+                continue
+            if math.hypot(other["x"] - self.x, other["y"] - self.y) <= 38.0:
+                if support is None or other["z"] > support["z"]:
+                    support = other
+        if support is not None:
+            return round(support["z"] + moving_h)
+        return base_z
+
     def handle_json_cmd(self, cmd: Dict[str, Any]) -> Dict[str, Any]:
         t_code = int(cmd.get("T", 0))
         with self.lock:
@@ -230,6 +247,7 @@ class RoArmSimState:
                     "torqueLock": self.torque_lock,
                     "estop": self.estop_active,
                     "estopMode": self.estop_mode,
+                    "supportZ": self._current_support_z(),
                 }
 
             if t_code == 210:
@@ -248,31 +266,47 @@ class RoArmSimState:
                 self.estop_mode = "TORQUE_OFF" if self.estop_active else "NONE"
                 if self.estop_active:
                     self._update_grip(1.50, is_estop=True)
-                self.cmd_log.append({"time": now_str, "T": 210, "cmd": val, "note": "二级硬件扭矩锁卸力急停" if val == 0 else "恢复扭矩锁"})
+                self.cmd_log.append({"time": now_str, "T": 210, "cmd": val, "note": "二级硬件扭矩锁卸力急停" if val == 0 else "显式复位急停并恢复扭矩锁"})
                 if len(self.cmd_log) > 60:
                     del self.cmd_log[0]
                 return {"ok": True, "T": 210, "torqueLock": self.torque_lock, "estop": self.estop_active, "estopMode": self.estop_mode}
 
+            # ISO 13850 Latched E-Stop: NEVER auto-clear E-stop on subsequent motion/grip/home frames!
+            if t_code in (100, 104, 1041, 106) and (self.estop_active or not self.torque_lock):
+                self.cmd_log.append({
+                    "time": now_str, "T": t_code, "blocked": True,
+                    "note": f"急停锁存拒动 ({self.estop_mode})：未经显式复位禁止恢复运动",
+                })
+                if len(self.cmd_log) > 60:
+                    del self.cmd_log[0]
+                return {
+                    "ok": False,
+                    "T": t_code,
+                    "error": "ESTOP_LATCHED",
+                    "estop": True,
+                    "estopMode": self.estop_mode,
+                    "torqueLock": self.torque_lock,
+                }
+
             if t_code == 100:
-                self.torque_lock = True
-                self.estop_active = False
-                self.estop_mode = "NONE"
-                self._animate_to(235.0, 0.0, 234.0, 1.50)
-                self.cmd_log.append({"time": now_str, "T": 100, "note": "回到安全待机原点"})
+                completed = self._animate_to(235.0, 0.0, 234.0, 1.50)
+                self.cmd_log.append({"time": now_str, "T": 100, "note": "回到安全待机原点" if completed else "回原点途中被急停中止"})
+                if not completed:
+                    return {"ok": False, "T": 100, "error": "ABORTED_BY_ESTOP", "estop": True, "estopMode": self.estop_mode, "x": round(self.x, 1), "y": round(self.y, 1), "z": round(self.z, 1)}
                 return {"ok": True, "T": 100, "x": self.x, "y": self.y, "z": self.z}
 
             if t_code == 106:
+                pre_crashes = len(self.crash_events)
                 new_t = float(cmd.get("cmd", self.t))
                 self._update_grip(new_t)
                 self._sync_held()
                 self.cmd_log.append({"time": now_str, "T": 106, "t": round(self.t, 2), "note": "夹爪夹紧" if self.t >= 2.55 else "夹爪张开"})
+                if len(self.crash_events) > pre_crashes:
+                    return {"ok": False, "T": 106, "error": "PHYSICAL_CRASH", "crash": self.crash_events[-1]["reason"], "t": round(self.t, 2)}
                 return {"ok": True, "T": 106, "t": round(self.t, 2)}
 
             if t_code in (104, 1041):
-                if (not self.torque_lock) or self.estop_active:
-                    self.torque_lock = True
-                    self.estop_active = False
-                    self.estop_mode = "NONE"
+                pre_crashes = len(self.crash_events)
                 nx = float(cmd.get("x", self.x))
                 ny = float(cmd.get("y", self.y))
                 nz = float(cmd.get("z", self.z))
@@ -280,25 +314,30 @@ class RoArmSimState:
                 crash = self._check_physical_crash(nx, ny, nz) or self._check_swept_path_crash(self.x, self.y, self.z, nx, ny, nz)
                 if crash:
                     self.crash_events.append({"time": now_str, "reason": crash, "cmd": cmd})
-                self._animate_to(nx, ny, nz, nt)
+                completed = self._animate_to(nx, ny, nz, nt)
+                new_crash = crash or (self.crash_events[-1]["reason"] if len(self.crash_events) > pre_crashes else None)
                 self.cmd_log.append({
                     "time": now_str, "T": t_code,
                     "x": round(nx), "y": round(ny), "z": round(nz), "t": round(nt, 2),
-                    "crash": crash,
+                    "crash": new_crash,
                 })
                 if len(self.cmd_log) > 60:
                     del self.cmd_log[0]
-                return {"ok": True, "T": t_code, "x": round(self.x, 1), "y": round(self.y, 1), "z": round(self.z, 1), "crash": crash}
+                if not completed:
+                    return {"ok": False, "T": t_code, "error": "ABORTED_BY_ESTOP", "estop": True, "estopMode": self.estop_mode, "x": round(self.x, 1), "y": round(self.y, 1), "z": round(self.z, 1)}
+                if new_crash:
+                    return {"ok": False, "T": t_code, "error": "PHYSICAL_CRASH", "x": round(self.x, 1), "y": round(self.y, 1), "z": round(self.z, 1), "crash": new_crash}
+                return {"ok": True, "T": t_code, "x": round(self.x, 1), "y": round(self.y, 1), "z": round(self.z, 1), "crash": None}
 
             return {"ok": False, "error": f"Unknown T={t_code}"}
 
-    def _animate_to(self, nx: float, ny: float, nz: float, nt: float) -> None:
-        # Stepwise move so the Web UI canvas animates smoothly at 30fps
+    def _animate_to(self, nx: float, ny: float, nz: float, nt: float) -> bool:
+        # Stepwise move so the Web UI canvas animates smoothly at 30fps; aborts immediately on E-stop!
         sx, sy, sz = self.x, self.y, self.z
         steps = 10
         for i in range(1, steps + 1):
-            if self.estop_active:
-                return
+            if self.estop_active or (not self.torque_lock):
+                return False
             frac = i / steps
             self.x = sx + (nx - sx) * frac
             self.y = sy + (ny - sy) * frac
@@ -312,10 +351,11 @@ class RoArmSimState:
                 time.sleep(0.025)
             finally:
                 self.lock.acquire()
-            if self.estop_active:
-                return
+            if self.estop_active or (not self.torque_lock):
+                return False
         self._update_grip(nt)
         self._sync_held()
+        return True
 
     def move_object(self, obj_id: str, x: float, y: float, z: Optional[float] = None) -> bool:
         with self.lock:
