@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.unfalltable/infal",
   "title": "Infal — AI-Native Natural-Language Language & Verifiable Runtime",
-  "description": "27-tool MCP server for Infal — an AI-native full-sentence natural-language programming language & verifiable pure-Rust production runtime.",
+  "description": "27-tool MCP server for Infal — AI-native natural-language language & verifiable runtime.",
   "version": "0.60.0",
   "repository": {
     "url": "https://github.com/unfalltable/infal",

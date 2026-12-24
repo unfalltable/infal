@@ -126,8 +126,9 @@ class RoArmSimState:
                         top["stacked_on"] = None
                         top["z"] = int(top.get("origin_z", 45))
         elif was_closed and not is_closed and held_obj is not None:
-            # Release object: check support height below and detect real MIDAIR_DROP_CRASH!
-            release_z = round(self.z)
+            # Release object: check support height below with exact float precision to catch fractional drops (>45.0mm)!
+            release_z_exact = float(self.z)
+            release_z = round(release_z_exact)
             held_obj["held"] = False
             held_obj["x"] = round(self.x)
             held_obj["y"] = round(self.y)
@@ -147,20 +148,21 @@ class RoArmSimState:
                 expected_z = base_z
                 held_obj["z"] = base_z
                 held_obj["stacked_on"] = None
-            drop_gap = release_z - expected_z
-            if drop_gap > 45:
+            drop_gap = release_z_exact - float(expected_z)
+            if drop_gap > 45.0 + 1e-9:
+                drop_gap_disp = round(drop_gap, 2)
                 if is_estop:
                     self.torque_off_drops.append({
                         "time": time.strftime("%H:%M:%S"),
-                        "reason": f"TORQUE_OFF_GRAVITY_DROP ({held_obj['name']} 在 T:210 cmd:0 卸力后自 Z={release_z}mm 坠落，落差 {drop_gap}mm)",
+                        "reason": f"TORQUE_OFF_GRAVITY_DROP ({held_obj['name']} 在 T:210 cmd:0 卸力后自 Z={round(release_z_exact, 2)}mm 坠落，落差 {drop_gap_disp}mm)",
                         "object": held_obj["id"],
-                        "drop_gap_mm": drop_gap,
+                        "drop_gap_mm": drop_gap_disp,
                     })
                 else:
                     self.crash_events.append({
                         "time": time.strftime("%H:%M:%S"),
-                        "reason": f"MIDAIR_DROP_CRASH ({held_obj['name']} 在半空 Z={release_z}mm 松爪摔落，距支撑面预期高度 {expected_z}mm 落差 {drop_gap}mm > 45mm)",
-                        "cmd": {"T": 106, "release_z": release_z, "expected_z": expected_z, "object": held_obj["id"]},
+                        "reason": f"MIDAIR_DROP_CRASH ({held_obj['name']} 在半空 Z={round(release_z_exact, 2)}mm 松爪摔落，距支撑面预期高度 {expected_z}mm 落差 {drop_gap_disp}mm > 45mm)",
+                        "cmd": {"T": 106, "release_z": round(release_z_exact, 2), "expected_z": expected_z, "object": held_obj["id"]},
                     })
 
     def _sync_held(self) -> None:
