@@ -270,9 +270,9 @@ class RoArmSimState:
                 j = self._compute_joints()
                 return {
                     "T": 1051,
-                    "x": round(self.x, 1),
-                    "y": round(self.y, 1),
-                    "z": round(self.z, 1),
+                    "x": round(self.x, 6),
+                    "y": round(self.y, 6),
+                    "z": round(self.z, 6),
                     "b": j["b"], "s": j["s"], "e": j["e"], "t": j["t"],
                     "torqueLock": self.torque_lock,
                     "estop": self.estop_active,
