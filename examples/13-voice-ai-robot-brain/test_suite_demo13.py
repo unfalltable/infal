@@ -853,6 +853,41 @@ def main() -> int:
             return f"双层消歧门禁实测生效：运行期 IntentGate 拒执(eval={ic['evaluated_count']}, blocked={ic['blocked_count']}) + 编译期 SUPERVISED L2 拦截与签字放行(scans={vi['clarify_scans_total']}, risk=L2)"
         check("T42", "Demo 13 强制双层消歧门禁（编译期 infal clarify + 运行期 IntentClarificationGate）", t42)
 
+        # T43: Rolling 10-Event Window Collision Injection (8/8 Matrix with Prior Crashes & Prior Drops)
+        def t43():
+            from infal_harness import ExecutionGuardPipeline
+            from brain_server import roarm_incident_streams, roarm_is_estopped
+            checked = 0
+            for prior_crashes in (0, 9, 10, 11):
+                for has_drop in (False, True):
+                    sim_state.reset()
+                    with sim_state.lock:
+                        for i in range(prior_crashes):
+                            sim_state.crash_events.append({"time": "00:00:00", "reason": f"PRIOR_CRASH_{i}"})
+                        if has_drop:
+                            sim_state.torque_off_drops.append({"time": "00:00:00", "reason": "OLD_TORQUE_DROP"})
+                    expected_reason = f"NEW_CRASH_{prior_crashes}_{int(has_drop)}"
+                    def _inject_during_run(_ctx, exp_r=expected_reason):
+                        with sim_state.lock:
+                            sim_state.crash_events.append({"time": "00:00:01", "reason": exp_r})
+                        return {"ok": True}
+                    pipe = ExecutionGuardPipeline(
+                        max_retries=0,
+                        state_inspector=roarm_is_estopped,
+                        incident_extractor=roarm_incident_streams,
+                        incident_error_code="PHYSICAL_CRASH_DETECTED",
+                    )
+                    res = pipe.execute_guarded({}, _inject_during_run, world_snapshot_fn=sim_state.snapshot)
+                    assert res["ok"] is False and res["error_code"] == "PHYSICAL_CRASH_DETECTED", (
+                        f"rolling crash missed (prior={prior_crashes}, drop={has_drop}): {res}"
+                    )
+                    assert expected_reason in res["error"] and "OLD_TORQUE_DROP" not in res["error"], (
+                        f"wrong incident attribution (prior={prior_crashes}, drop={has_drop}): {res['error']}"
+                    )
+                    checked += 1
+            return f"8/8 滚动事件窗碰撞注入（历史 0/9/10/11 碰撞 × 有无旧掉落）全部精准拦截且零误归因 ({checked}/8)"
+        check("T43", "滚动 10 条历史事件窗内碰撞注入 8/8 精准拦截与精确原因归因", t43)
+
     finally:
         if brain.harness is not None:
             brain.harness.close()

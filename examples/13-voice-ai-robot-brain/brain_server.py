@@ -143,14 +143,15 @@ def roarm_is_estopped(snap: Optional[Dict[str, Any]]) -> bool:
             return True
         if arm.get("torque_lock") is False or arm.get("torqueLock") is False:
             return True
-        mode = str(arm.get("estop_mode") or arm.get("estopMode") or "").upper()
-        if mode in ("HOLD_BRAKE", "TORQUE_OFF"):
-            return True
+        for key in ("estop_mode", "estopMode", "halt_mode"):
+            mode = str(arm.get(key) or "").strip().upper()
+            if mode in ("HOLD_BRAKE", "TORQUE_OFF", "LOCKED", "HALTED", "EMERGENCY_STOP"):
+                return True
     return False
 
 
 def roarm_incident_extractor(snap: Optional[Dict[str, Any]]) -> List[Any]:
-    """RoArm-M2-S domain adapter: extract simulator physical collision & torque-off drop events."""
+    """RoArm-M2-S flat incident list helper (backward-compatible helper for direct callers)."""
     if not isinstance(snap, dict):
         return []
     evts: List[Any] = []
@@ -159,6 +160,20 @@ def roarm_incident_extractor(snap: Optional[Dict[str, Any]]) -> List[Any]:
     if isinstance(snap.get("torque_off_drops"), list):
         evts.extend(snap["torque_off_drops"])
     return evts
+
+
+def roarm_incident_streams(snap: Optional[Dict[str, Any]]) -> Dict[str, List[Any]]:
+    """
+    RoArm-M2-S per-stream incident adapter for `ExecutionGuardPipeline`:
+    keeps `crash_events` and `torque_off_drops` strictly separated so rolling 10-item windows
+    never hide new collisions behind unchanged drop history or misattribute incident reasons.
+    """
+    if not isinstance(snap, dict):
+        return {}
+    return {
+        "crash_events": list(snap.get("crash_events") or []) if isinstance(snap.get("crash_events"), list) else [],
+        "torque_off_drops": list(snap.get("torque_off_drops") or []) if isinstance(snap.get("torque_off_drops"), list) else [],
+    }
 
 
 if ExecutionCancelToken is None:
@@ -1777,7 +1792,7 @@ class VoiceRobotBrain:
                     max_working_turns=10,
                     clarification_mode=self.clarification_mode,
                     state_inspector=roarm_is_estopped,
-                    incident_extractor=roarm_incident_extractor,
+                    incident_extractor=roarm_incident_streams,
                     incident_error_code="PHYSICAL_CRASH_DETECTED",
                     domain_impossibility_rules=ROBOTICS_IMPOSSIBILITY_RULES,
                     extra_keep_still_patterns=ROBOTICS_KEEP_STILL_PATTERNS,
@@ -2275,25 +2290,28 @@ class VoiceRobotBrain:
         t0 = time.monotonic()
         stow_src, _, code = self._ensure_safe_stow_skill()
         pre_snap = self.get_live_snapshot()
-        pre_crashes = len(pre_snap.get("crash_events") or [])
+        pre_crashes = int(pre_snap.get("crash_events_total", len(pre_snap.get("crash_events") or [])))
+        pre_crash_tail = list(pre_snap.get("crash_events") or [])
         rc, out, err, cancelled = self._run_infal_cancellable(
             ["run", str(stow_src), "--", self.robot_addr, str(x), str(y), str(z)],
             expected_gen=expected_gen,
             timeout=25.0,
         )
         post_snap = self.get_live_snapshot()
-        post_crashes = len(post_snap.get("crash_events") or [])
+        post_crashes = int(post_snap.get("crash_events_total", len(post_snap.get("crash_events") or [])))
+        post_crash_tail = list(post_snap.get("crash_events") or [])
+        had_new_crash = (post_crashes > pre_crashes) or (post_crash_tail != pre_crash_tail and bool(post_crash_tail))
         combined = (out + "\n" + err).strip()
         if cancelled or _snap_is_estopped(post_snap):
             combined = (combined + "\nABORT_ESTOP_ACTIVE").strip()
-        elif post_crashes > pre_crashes:
+        elif had_new_crash:
             combined = (combined + "\nPHYSICAL_CRASH_DETECTED").strip()
         ms = round((time.monotonic() - t0) * 1000, 1)
         ok_s = (
             rc == 0
             and (not cancelled)
             and (not _snap_is_estopped(post_snap))
-            and (post_crashes <= pre_crashes)
+            and (not had_new_crash)
             and "SAFETY_ENVELOPE_BLOCKED" not in combined
             and "HARDWARE_BUS_ERROR" not in combined
         )
@@ -3417,7 +3435,7 @@ class VoiceRobotBrain:
                 max_retries=1,
                 governance=gov,
                 state_inspector=roarm_is_estopped,
-                incident_extractor=roarm_incident_extractor,
+                incident_extractor=roarm_incident_streams,
                 incident_error_code="PHYSICAL_CRASH_DETECTED",
             )
 

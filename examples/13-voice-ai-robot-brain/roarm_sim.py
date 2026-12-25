@@ -402,6 +402,20 @@ class RoArmSimState:
 
     def snapshot(self) -> Dict[str, Any]:
         with self.lock:
+            crash_total = len(self.crash_events)
+            crash_tail = self.crash_events[-10:]
+            crash_start = crash_total - len(crash_tail)
+            crash_out = [
+                ({**ev, "seq": crash_start + idx + 1} if isinstance(ev, dict) and "seq" not in ev else ev)
+                for idx, ev in enumerate(crash_tail)
+            ]
+            drop_total = len(self.torque_off_drops)
+            drop_tail = self.torque_off_drops[-10:]
+            drop_start = drop_total - len(drop_tail)
+            drop_out = [
+                ({**ev, "seq": drop_start + idx + 1} if isinstance(ev, dict) and "seq" not in ev else ev)
+                for idx, ev in enumerate(drop_tail)
+            ]
             return {
                 "arm": {
                     "x": round(self.x, 1),
@@ -419,8 +433,10 @@ class RoArmSimState:
                 "drop_zones": DROP_ZONES,
                 "trail": list(self.trail[-50:]),
                 "cmd_log": list(self.cmd_log[-15:]),
-                "crash_events": list(self.crash_events[-10:]),
-                "torque_off_drops": list(self.torque_off_drops[-10:]),
+                "crash_events": crash_out,
+                "crash_events_total": crash_total,
+                "torque_off_drops": drop_out,
+                "torque_off_drops_total": drop_total,
                 "hardware_mode": "SIMULATOR",
             }
 
