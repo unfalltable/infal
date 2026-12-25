@@ -2290,6 +2290,7 @@ class VoiceRobotBrain:
         t0 = time.monotonic()
         stow_src, _, code = self._ensure_safe_stow_skill()
         pre_snap = self.get_live_snapshot()
+        pre_epoch = pre_snap.get("epoch")
         pre_crashes = int(pre_snap.get("crash_events_total", len(pre_snap.get("crash_events") or [])))
         pre_crash_tail = list(pre_snap.get("crash_events") or [])
         rc, out, err, cancelled = self._run_infal_cancellable(
@@ -2298,20 +2299,29 @@ class VoiceRobotBrain:
             timeout=25.0,
         )
         post_snap = self.get_live_snapshot()
+        post_epoch = post_snap.get("epoch")
+        epoch_changed = (pre_epoch is not None and post_epoch is not None and post_epoch != pre_epoch)
         post_crashes = int(post_snap.get("crash_events_total", len(post_snap.get("crash_events") or [])))
         post_crash_tail = list(post_snap.get("crash_events") or [])
-        had_new_crash = (post_crashes > pre_crashes) or (post_crash_tail != pre_crash_tail and bool(post_crash_tail))
+        had_new_crash = (
+            (post_crashes > pre_crashes)
+            or (post_crash_tail != pre_crash_tail and bool(post_crash_tail))
+            or (epoch_changed and bool(post_crash_tail))
+        )
         combined = (out + "\n" + err).strip()
         if cancelled or _snap_is_estopped(post_snap):
             combined = (combined + "\nABORT_ESTOP_ACTIVE").strip()
         elif had_new_crash:
             combined = (combined + "\nPHYSICAL_CRASH_DETECTED").strip()
+        elif epoch_changed:
+            combined = (combined + "\nSTATE_EPOCH_RESET").strip()
         ms = round((time.monotonic() - t0) * 1000, 1)
         ok_s = (
             rc == 0
             and (not cancelled)
             and (not _snap_is_estopped(post_snap))
             and (not had_new_crash)
+            and (not epoch_changed)
             and "SAFETY_ENVELOPE_BLOCKED" not in combined
             and "HARDWARE_BUS_ERROR" not in combined
         )

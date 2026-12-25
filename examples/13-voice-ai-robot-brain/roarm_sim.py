@@ -43,10 +43,18 @@ DROP_ZONES = {
 class RoArmSimState:
     def __init__(self) -> None:
         self.lock = threading.Lock()
+        self.epoch: int = 0
+        self._event_seq: int = 0
         self.reset()
+
+    def _stamp_event(self, ev: Dict[str, Any]) -> Dict[str, Any]:
+        """Attach never-resetting monotonic epoch & global event sequence (caller holds self.lock)."""
+        self._event_seq += 1
+        return {"epoch": self.epoch, "seq": self._event_seq, **ev}
 
     def reset(self) -> None:
         with self.lock:
+            self.epoch += 1
             self.x = 235.0
             self.y = 0.0
             self.z = 234.0
@@ -118,11 +126,11 @@ class RoArmSimState:
                 # Real stack physics: pulling out a supporting object while another object rests on top causes STACK_TOPPLE_CRASH!
                 for top in self.objects:
                     if top["id"] != best["id"] and top.get("stacked_on") == best["id"]:
-                        self.crash_events.append({
+                        self.crash_events.append(self._stamp_event({
                             "time": time.strftime("%H:%M:%S"),
                             "reason": f"STACK_TOPPLE_CRASH (强行抽走底层支撑物 {best['name']} 导致顶部的 {top['name']} 倾倒摔落！)",
                             "cmd": {"T": 106, "pulled_support": best["id"], "toppled_object": top["id"]},
-                        })
+                        }))
                         top["stacked_on"] = None
                         top["z"] = int(top.get("origin_z", 45))
         elif was_closed and not is_closed and held_obj is not None:
@@ -152,18 +160,18 @@ class RoArmSimState:
             if drop_gap > 45.0 + 1e-9:
                 drop_gap_disp = round(drop_gap, 2)
                 if is_estop:
-                    self.torque_off_drops.append({
+                    self.torque_off_drops.append(self._stamp_event({
                         "time": time.strftime("%H:%M:%S"),
                         "reason": f"TORQUE_OFF_GRAVITY_DROP ({held_obj['name']} 在 T:210 cmd:0 卸力后自 Z={round(release_z_exact, 2)}mm 坠落，落差 {drop_gap_disp}mm)",
                         "object": held_obj["id"],
                         "drop_gap_mm": drop_gap_disp,
-                    })
+                    }))
                 else:
-                    self.crash_events.append({
+                    self.crash_events.append(self._stamp_event({
                         "time": time.strftime("%H:%M:%S"),
                         "reason": f"MIDAIR_DROP_CRASH ({held_obj['name']} 在半空 Z={round(release_z_exact, 2)}mm 松爪摔落，距支撑面预期高度 {expected_z}mm 落差 {drop_gap_disp}mm > 45mm)",
                         "cmd": {"T": 106, "release_z": round(release_z_exact, 2), "expected_z": expected_z, "object": held_obj["id"]},
-                    })
+                    }))
 
     def _sync_held(self) -> None:
         for o in self.objects:
@@ -343,7 +351,7 @@ class RoArmSimState:
                 nt = float(cmd.get("t", self.t))
                 crash = self._check_physical_crash(nx, ny, nz) or self._check_swept_path_crash(self.x, self.y, self.z, nx, ny, nz)
                 if crash:
-                    self.crash_events.append({"time": now_str, "reason": crash, "cmd": cmd})
+                    self.crash_events.append(self._stamp_event({"time": now_str, "reason": crash, "cmd": cmd}))
                 completed = self._animate_to(nx, ny, nz, nt)
                 new_crash = crash or (self.crash_events[-1]["reason"] if len(self.crash_events) > pre_crashes else None)
                 self.cmd_log.append({
@@ -406,17 +414,35 @@ class RoArmSimState:
             crash_tail = self.crash_events[-10:]
             crash_start = crash_total - len(crash_tail)
             crash_out = [
-                ({**ev, "seq": crash_start + idx + 1} if isinstance(ev, dict) and "seq" not in ev else ev)
+                (
+                    {
+                        **ev,
+                        "epoch": ev.get("epoch", self.epoch),
+                        "seq": ev.get("seq", crash_start + idx + 1),
+                    }
+                    if isinstance(ev, dict)
+                    else ev
+                )
                 for idx, ev in enumerate(crash_tail)
             ]
             drop_total = len(self.torque_off_drops)
             drop_tail = self.torque_off_drops[-10:]
             drop_start = drop_total - len(drop_tail)
             drop_out = [
-                ({**ev, "seq": drop_start + idx + 1} if isinstance(ev, dict) and "seq" not in ev else ev)
+                (
+                    {
+                        **ev,
+                        "epoch": ev.get("epoch", self.epoch),
+                        "seq": ev.get("seq", drop_start + idx + 1),
+                    }
+                    if isinstance(ev, dict)
+                    else ev
+                )
                 for idx, ev in enumerate(drop_tail)
             ]
             return {
+                "epoch": self.epoch,
+                "event_seq": self._event_seq,
                 "arm": {
                     "x": round(self.x, 1),
                     "y": round(self.y, 1),

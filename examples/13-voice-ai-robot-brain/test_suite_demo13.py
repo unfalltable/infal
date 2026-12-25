@@ -888,6 +888,59 @@ def main() -> int:
             return f"8/8 滚动事件窗碰撞注入（历史 0/9/10/11 碰撞 × 有无旧掉落）全部精准拦截且零误归因 ({checked}/8)"
         check("T43", "滚动 10 条历史事件窗内碰撞注入 8/8 精准拦截与精确原因归因", t43)
 
+        # T44: Same-second simulator reset with identical T104 collision & simultaneous dual-stream incident attribution
+        def t44():
+            from brain_server import roarm_incident_streams, roarm_is_estopped
+            from infal_harness import ExecutionGuardPipeline
+
+            pipe = ExecutionGuardPipeline(
+                max_retries=0,
+                state_inspector=roarm_is_estopped,
+                incident_extractor=roarm_incident_streams,
+                incident_error_code="PHYSICAL_CRASH_DETECTED",
+            )
+
+            # 1) Same-second simulator reset + identical T:104 collision MUST be blocked with new epoch & monotonic seq!
+            sim_state.reset()
+            r_pre = sim_state.handle_json_cmd({"T": 104, "x": 240, "y": 0, "z": 10, "t": 1.5, "spd": 30})
+            assert not r_pre.get("ok") and r_pre.get("error") == "PHYSICAL_CRASH"
+            ep_before = sim_state.snapshot()["epoch"]
+            seq_before = sim_state.snapshot()["crash_events"][-1]["seq"]
+
+            def _reset_and_same_crash(_ctx):
+                sim_state.reset()
+                r2 = sim_state.handle_json_cmd({"T": 104, "x": 240, "y": 0, "z": 10, "t": 1.5, "spd": 30})
+                assert not r2.get("ok") and r2.get("error") == "PHYSICAL_CRASH"
+                return {"ok": True}
+
+            res_reset = pipe.execute_guarded({}, _reset_and_same_crash, world_snapshot_fn=sim_state.snapshot)
+            snap_after = sim_state.snapshot()
+            assert snap_after["epoch"] == ep_before + 1, f"epoch did not increment: {ep_before} -> {snap_after['epoch']}"
+            assert snap_after["crash_events"][-1]["seq"] > seq_before, f"event seq reset instead of monotonic: {seq_before} -> {snap_after['crash_events'][-1]}"
+            assert res_reset["ok"] is False and res_reset["error_code"] == "PHYSICAL_CRASH_DETECTED" and "TABLE_COLLISION" in res_reset["error"], (
+                f"same-second reset collision missed: {res_reset}"
+            )
+
+            # 2) Simultaneous new crash + new drop MUST report BOTH reasons in chronological seq order!
+            sim_state.reset()
+            def _inject_both(_ctx):
+                with sim_state.lock:
+                    sim_state.torque_off_drops.append(sim_state._stamp_event({"time": "12:00:00", "reason": "SIMULTANEOUS_DROP_FIRST"}))
+                    sim_state.crash_events.append(sim_state._stamp_event({"time": "12:00:00", "reason": "SIMULTANEOUS_CRASH_SECOND"}))
+                return {"ok": True}
+
+            res_both = pipe.execute_guarded({}, _inject_both, world_snapshot_fn=sim_state.snapshot)
+            assert res_both["ok"] is False and res_both["error_code"] == "PHYSICAL_CRASH_DETECTED", f"dual incident missed: {res_both}"
+            assert "SIMULTANEOUS_DROP_FIRST" in res_both["error"] and "SIMULTANEOUS_CRASH_SECOND" in res_both["error"], (
+                f"dual incident omitted one reason: {res_both['error']}"
+            )
+            assert res_both["error"].index("SIMULTANEOUS_DROP_FIRST") < res_both["error"].index("SIMULTANEOUS_CRASH_SECOND"), (
+                f"dual incident chronological order inverted: {res_both['error']}"
+            )
+            sim_state.reset()
+            return f"同秒重置+同构碰撞单调 epoch({ep_before}→{snap_after['epoch']}) & seq({seq_before}→{snap_after['crash_events'][-1]['seq']}) 100% 拦截 + 双流并发事件全量按序归因"
+        check("T44", "同秒仿真器重置复现碰撞单调代次拦截 + 双流并发事件全量按序归因", t44)
+
     finally:
         if brain.harness is not None:
             brain.harness.close()
