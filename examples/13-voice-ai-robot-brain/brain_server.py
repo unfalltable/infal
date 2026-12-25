@@ -2286,13 +2286,112 @@ class VoiceRobotBrain:
         cancelled = self.cancel_token.is_cancelled(expected_gen)
         return rc, out or "", err or "", cancelled
 
-    def _run_safe_stow(self, x: int, y: int, z: int, expected_gen: Optional[int] = None) -> Tuple[bool, str, float, str]:
+    def _run_safe_stow(
+        self,
+        x: int,
+        y: int,
+        z: int,
+        expected_gen: Optional[int] = None,
+        expected_obj_id: Optional[str] = None,
+    ) -> Tuple[bool, str, float, str]:
         t0 = time.monotonic()
         stow_src, _, code = self._ensure_safe_stow_skill()
+
+        def _check_stow_placement(pre_snap: Dict[str, Any], post_snap: Dict[str, Any]) -> Optional[str]:
+            target_id = expected_obj_id
+            target_name = expected_obj_id or "手持物体"
+            if not target_id:
+                pre_held = next((o for o in (pre_snap.get("objects") or []) if isinstance(o, dict) and o.get("held")), None)
+                if isinstance(pre_held, dict):
+                    target_id = str(pre_held.get("id") or "")
+                    target_name = str(pre_held.get("name") or target_id)
+            if not target_id:
+                return None
+            post_obj = next(
+                (o for o in (post_snap.get("objects") or []) if isinstance(o, dict) and o.get("id") == target_id),
+                None,
+            )
+            if post_obj is None:
+                return None
+            if post_obj.get("held"):
+                return f"STOW_TARGET_MISMATCH: 归置后物体【{target_name}】仍处于夹持状态，未释放至目标 ({x},{y},{z})"
+            dist_xy = math.hypot(float(post_obj.get("x", 0)) - float(x), float(post_obj.get("y", 0)) - float(y))
+            if dist_xy > 45.0:
+                return (
+                    f"STOW_TARGET_MISMATCH: 归置后物体【{target_name}】实际落点 "
+                    f"({post_obj.get('x')},{post_obj.get('y')},{post_obj.get('z')}) 偏离目标 ({x},{y},{z}) "
+                    f"{dist_xy:.1f}mm > 45mm，拒绝虚假上报成功！"
+                )
+            return None
+
+        if ExecutionGuardPipeline is not None and PostVerifyResult is not None:
+            pipe = ExecutionGuardPipeline(
+                max_retries=0,
+                state_inspector=roarm_is_estopped,
+                incident_extractor=roarm_incident_streams,
+                incident_error_code="PHYSICAL_CRASH_DETECTED",
+            )
+
+            def _stow_runner(_ctx: Dict[str, Any]) -> Dict[str, Any]:
+                rc, out, err, cancelled = self._run_infal_cancellable(
+                    ["run", str(stow_src), "--", self.robot_addr, str(x), str(y), str(z)],
+                    expected_gen=expected_gen,
+                    timeout=25.0,
+                )
+                combined_r = (out + "\n" + err).strip()
+                is_safety_blk = (
+                    "SAFETY_ENVELOPE_BLOCKED" in combined_r
+                    or "HARDWARE_BUS_ERROR" in combined_r
+                )
+                return {
+                    "ok": (rc == 0) and (not cancelled) and (not is_safety_blk),
+                    "blocked": cancelled or is_safety_blk,
+                    "error_code": (
+                        "ABORT_ESTOP_ACTIVE"
+                        if cancelled
+                        else ("RUNTIME_SAFETY_OR_BUS_BLOCK" if is_safety_blk else ("" if rc == 0 else "RUNTIME_ERROR"))
+                    ),
+                    "stdout": combined_r,
+                    "error": combined_r,
+                }
+
+            def _verify_stow(_ctx: Dict[str, Any], pre_s: Dict[str, Any], post_s: Dict[str, Any]) -> Any:
+                mismatch = _check_stow_placement(pre_s, post_s)
+                if mismatch:
+                    return PostVerifyResult(
+                        ok=False,
+                        should_retry=False,
+                        code="STOW_TARGET_MISMATCH",
+                        message=mismatch,
+                    )
+                return PostVerifyResult(ok=True)
+
+            pipe.add_post_verifier("stow_placement_verify", _verify_stow)
+            gres = pipe.execute_guarded(
+                {"x": x, "y": y, "z": z},
+                _stow_runner,
+                world_snapshot_fn=self.get_live_snapshot,
+                cancel_token=self.cancel_token,
+                expected_generation=expected_gen,
+            )
+            exec_info = gres.get("execution") or {}
+            raw_out = str(exec_info.get("stdout") or "").strip()
+            g_err = str(gres.get("error") or "").strip()
+            g_code = str(gres.get("error_code") or "").strip()
+            parts = [p for p in (raw_out, g_err if g_err and g_err not in raw_out else "") if p]
+            combined = "\n".join(parts).strip()
+            if (not gres.get("ok")) and g_code and g_code not in combined:
+                combined = (combined + "\n" + g_code).strip()
+            ms = round((time.monotonic() - t0) * 1000, 1)
+            return bool(gres.get("ok")), combined, ms, code
+
+        # Fallback path when standalone `infal_harness` is unavailable: still verify BOTH incident streams + epoch + placement!
         pre_snap = self.get_live_snapshot()
         pre_epoch = pre_snap.get("epoch")
         pre_crashes = int(pre_snap.get("crash_events_total", len(pre_snap.get("crash_events") or [])))
         pre_crash_tail = list(pre_snap.get("crash_events") or [])
+        pre_drops = int(pre_snap.get("torque_off_drops_total", len(pre_snap.get("torque_off_drops") or [])))
+        pre_drop_tail = list(pre_snap.get("torque_off_drops") or [])
         rc, out, err, cancelled = self._run_infal_cancellable(
             ["run", str(stow_src), "--", self.robot_addr, str(x), str(y), str(z)],
             expected_gen=expected_gen,
@@ -2303,25 +2402,37 @@ class VoiceRobotBrain:
         epoch_changed = (pre_epoch is not None and post_epoch is not None and post_epoch != pre_epoch)
         post_crashes = int(post_snap.get("crash_events_total", len(post_snap.get("crash_events") or [])))
         post_crash_tail = list(post_snap.get("crash_events") or [])
+        post_drops = int(post_snap.get("torque_off_drops_total", len(post_snap.get("torque_off_drops") or [])))
+        post_drop_tail = list(post_snap.get("torque_off_drops") or [])
         had_new_crash = (
             (post_crashes > pre_crashes)
             or (post_crash_tail != pre_crash_tail and bool(post_crash_tail))
             or (epoch_changed and bool(post_crash_tail))
         )
+        had_new_drop = (
+            (post_drops > pre_drops)
+            or (post_drop_tail != pre_drop_tail and bool(post_drop_tail))
+            or (epoch_changed and bool(post_drop_tail))
+        )
+        mismatch_err = _check_stow_placement(pre_snap, post_snap)
         combined = (out + "\n" + err).strip()
         if cancelled or _snap_is_estopped(post_snap):
             combined = (combined + "\nABORT_ESTOP_ACTIVE").strip()
-        elif had_new_crash:
+        elif had_new_crash or had_new_drop:
             combined = (combined + "\nPHYSICAL_CRASH_DETECTED").strip()
         elif epoch_changed:
             combined = (combined + "\nSTATE_EPOCH_RESET").strip()
+        elif mismatch_err:
+            combined = (combined + "\n" + mismatch_err).strip()
         ms = round((time.monotonic() - t0) * 1000, 1)
         ok_s = (
             rc == 0
             and (not cancelled)
             and (not _snap_is_estopped(post_snap))
             and (not had_new_crash)
+            and (not had_new_drop)
             and (not epoch_changed)
+            and (mismatch_err is None)
             and "SAFETY_ENVELOPE_BLOCKED" not in combined
             and "HARDWARE_BUS_ERROR" not in combined
         )
@@ -2760,8 +2871,17 @@ class VoiceRobotBrain:
                     if drop_err:
                         ok_s, comb_s, ms_s, stow_code = False, drop_err, 0.4, ""
                     else:
-                        ok_s, comb_s, ms_s, stow_code = self._run_safe_stow(dx, dy, dz, expected_gen=exec_gen)
-                    is_blk = ("SAFETY_ENVELOPE_BLOCKED" in comb_s) or ("HARDWARE_BUS_ERROR" in comb_s) or ("ABORT_ESTOP_ACTIVE" in comb_s) or ("PHYSICAL_CRASH_DETECTED" in comb_s)
+                        ok_s, comb_s, ms_s, stow_code = self._run_safe_stow(
+                            dx, dy, dz, expected_gen=exec_gen, expected_obj_id=held_obj["id"]
+                        )
+                    is_blk = (
+                        ("SAFETY_ENVELOPE_BLOCKED" in comb_s)
+                        or ("HARDWARE_BUS_ERROR" in comb_s)
+                        or ("ABORT_ESTOP_ACTIVE" in comb_s)
+                        or ("PHYSICAL_CRASH_DETECTED" in comb_s)
+                        or ("STATE_EPOCH_RESET" in comb_s)
+                        or ("STOW_TARGET_MISMATCH" in comb_s)
+                    )
                     cont_stage = {
                         "name": "🛡️ 宪法级持物安全落桌执行（全程保持夹紧 → 防摔松爪释放）",
                         "ok": ok_s,
@@ -2806,7 +2926,9 @@ class VoiceRobotBrain:
                     avoid_xy = _infer_target_zone_xy(utterance)
                     sx, sy, sz, spot_label = _find_unoccupied_stow_spot(held_obj, sim_snap["objects"], avoid_xy=avoid_xy)
                     cur_z = int(round(sim_snap["arm"]["z"]))
-                    ok_s, comb_s, ms_s, _ = self._run_safe_stow(sx, sy, sz, expected_gen=exec_gen)
+                    ok_s, comb_s, ms_s, _ = self._run_safe_stow(
+                        sx, sy, sz, expected_gen=exec_gen, expected_obj_id=held_obj["id"]
+                    )
                     stow_stage = {
                         "name": "🛡️ 持物中断自动安全落桌（L1 防摔硬联锁）",
                         "ok": ok_s,

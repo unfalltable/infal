@@ -941,6 +941,62 @@ def main() -> int:
             return f"同秒重置+同构碰撞单调 epoch({ep_before}→{snap_after['epoch']}) & seq({seq_before}→{snap_after['crash_events'][-1]['seq']}) 100% 拦截 + 双流并发事件全量按序归因"
         check("T44", "同秒仿真器重置复现碰撞单调代次拦截 + 双流并发事件全量按序归因", t44)
 
+        # T45: c14a Regressions — Brief torque-off drop + immediate re-lock during safe_stow MUST fail closed (blocked=True),
+        #      and empty mid-flight epoch reset during execute_command continuation MUST set blocked=True & runtime_estop_triggered=True!
+        def t45():
+            # 1) Pick up cup cleanly, then inject brief T:210 cmd=0 (drop!) + cmd=1 (re-lock) right before stow T:105!
+            sim_state.reset()
+            r_pick = brain.execute_command("帮我拿起桌面上的蓝色杯子")
+            assert r_pick["ok"] and any(o["id"] == "cup" and o["held"] for o in sim_state.snapshot()["objects"]), f"pick setup failed: {r_pick}"
+
+            orig_handle = sim_state.handle_json_cmd
+            injected_drop = {"done": False}
+            def _hook_brief_drop(cmd):
+                if (not injected_drop["done"]) and int(cmd.get("T", 0)) == 105:
+                    injected_drop["done"] = True
+                    orig_handle({"T": 210, "cmd": 0})
+                    orig_handle({"T": 210, "cmd": 1})
+                return orig_handle(cmd)
+
+            sim_state.handle_json_cmd = _hook_brief_drop  # type: ignore[method-assign]
+            try:
+                r_stow = brain.execute_command("把它放到左侧安全区")
+            finally:
+                sim_state.handle_json_cmd = orig_handle  # type: ignore[method-assign]
+
+            assert r_stow["ok"] is False and r_stow["blocked"] is True and r_stow.get("runtime_estop_triggered") is True, (
+                f"brief torque-off drop during safe_stow falsely reported success or unblocked: {r_stow}"
+            )
+            assert "PHYSICAL_CRASH_DETECTED" in str(r_stow.get("exec_output") or "") and "TORQUE_OFF_GRAVITY_DROP" in str(r_stow.get("exec_output") or ""), (
+                f"missing TORQUE_OFF_GRAVITY_DROP attribution: {r_stow.get('exec_output')}"
+            )
+
+            # 2) Empty mid-flight epoch reset during execute_command safe_stow MUST return ok=False, blocked=True, runtime_estop_triggered=True!
+            sim_state.reset()
+            r_pick2 = brain.execute_command("帮我拿起桌面上的蓝色杯子")
+            assert r_pick2["ok"], f"pick2 failed: {r_pick2}"
+
+            injected_reset = {"done": False}
+            def _hook_empty_reset(cmd):
+                if (not injected_reset["done"]) and int(cmd.get("T", 0)) == 105:
+                    injected_reset["done"] = True
+                    sim_state.reset()
+                return orig_handle(cmd)
+
+            sim_state.handle_json_cmd = _hook_empty_reset  # type: ignore[method-assign]
+            try:
+                r_rst = brain.execute_command("把它放到左侧安全区")
+            finally:
+                sim_state.handle_json_cmd = orig_handle  # type: ignore[method-assign]
+
+            assert r_rst["ok"] is False and r_rst["blocked"] is True and r_rst.get("runtime_estop_triggered") is True, (
+                f"empty epoch reset during safe_stow had inconsistent blocked/estop flags: {r_rst}"
+            )
+            assert "STATE_EPOCH_RESET" in str(r_rst.get("exec_output") or ""), f"missing STATE_EPOCH_RESET: {r_rst.get('exec_output')}"
+            sim_state.reset()
+            return "归置途中短暂卸力掉落再恢复 100% 阻断并精确归因 TORQUE_OFF_GRAVITY_DROP + 仅重置时 blocked/runtime_estop_triggered 双标志一致为真"
+        check("T45", "安全归置短暂卸力掉落拦截与落点核验 + 仅重置阻断标志一致性回归", t45)
+
     finally:
         if brain.harness is not None:
             brain.harness.close()
