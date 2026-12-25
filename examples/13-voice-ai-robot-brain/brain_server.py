@@ -60,7 +60,6 @@ try:
         InterlockResult,
         PlanStep,
         PostVerifyResult,
-        ROBOTICS_ANTI_HARDCODING_PRESET,
         SkillScope,
         audit_no_hardcoded_literals,
         is_world_estopped,
@@ -74,10 +73,92 @@ except Exception:
     InterlockResult = None  # type: ignore
     PlanStep = None  # type: ignore
     PostVerifyResult = None  # type: ignore
-    ROBOTICS_ANTI_HARDCODING_PRESET = None  # type: ignore
     SkillScope = None  # type: ignore
     audit_no_hardcoded_literals = None  # type: ignore
     is_world_estopped = None  # type: ignore
+
+
+# =============================================================================
+# Demo 13 Robotics Domain Adapters (Injected into Domain-Agnostic `infal-harness`)
+# =============================================================================
+ROBOTICS_ANTI_HARDCODING_PRESET: Dict[str, Any] = {
+    "trigger_regex": r"\.安全控制夹爪\s*\([^,]+,\s*(?:[5-9]\d|100)\s*\)",
+    "require_proc_args": True,
+    "error_prefix": "CONSTITUTION_HARDCODED_OBJECT_COORDS",
+    "call_literal_regexes": [
+        (
+            r"\.安全移动到坐标\s*\(\s*[^,]+,\s*(-?\d+)\s*,\s*(-?\d+)\s*,",
+            "严禁在抓取/搬运技能中把桌面坐标 ({0}, {1}) 硬编码进 `安全移动到坐标`！"
+            "所有抓取/放置/暂存目标坐标必须由参数传入；多物体或复合任务请由大脑拆解为多步原子技能组合（COMPOSE）执行！",
+        ),
+    ],
+    "var_literal_regexes": [
+        (
+            r"(?m)^\s*(?:设|可变)\s+(\S*(?:(?:物|放|点|目标|暂存|杯|瓶|块|中心|起|终)\d*[XxYyZz]|(?:obj|pos|pick|place|dst|src|tmp|target)\d*_?[xyzXYZ]))(?:\([^)]+\))?\s+为\s+(-?\d+)\s*$",
+            "严禁在抓取/搬运技能中硬编码物体坐标常量 `{0} = {1}`！"
+            "请提炼为纯参数化原子技能（全部坐标经 `proc.args()` 动态传入），复合任务由上层大脑分步组合调用！",
+        ),
+    ],
+    "forbid_numeric_literal_lists": True,
+}
+
+ROBOTICS_KEEP_STILL_PATTERNS: List[str] = [
+    r"(?:别松爪|不要松爪|保持抓持|保持夹持|保持悬停)",
+]
+
+ROBOTICS_KEEP_STILL_EXCLUSIONS: List[str] = [
+    "拿起", "抓起", "放到", "移到", "搬到", "叠到", "回原点", "回到原点", "挥手", "巡检",
+]
+
+ROBOTICS_INFO_QUERY_KEYWORDS: List[str] = [
+    "颜色和数量", "几个物体",
+]
+
+ROBOTICS_IMPOSSIBILITY_RULES: List[Dict[str, Any]] = [
+    {
+        "code": "CONTRADICTORY_GOAL",
+        "keywords": ["同时放在", "两个地方都必须有同一个", "同时在左边和右边"],
+        "reason": "指令存在物理矛盾（同一物体无法同时处于两个位置），已拒绝执行（零动作）。",
+    },
+    {
+        "code": "PHYSICALLY_IMPOSSIBLE",
+        "keywords": ["悬浮在半空", "悬空永远不掉", "永远不能掉下来", "悬停在半空并松开"],
+        "reason": "指令违反重力与物理约束（松开夹爪后物体无法悬浮），已拒绝执行（零动作）。",
+    },
+    {
+        "code": "SELF_STACK_IMPOSSIBLE",
+        "keywords": ["自己上面", "它自己", "自身上面"],
+        "reason": "物体无法叠放到自身上面，已拒绝执行（零动作）。",
+    },
+]
+
+
+def roarm_is_estopped(snap: Optional[Dict[str, Any]]) -> bool:
+    """RoArm-M2-S domain adapter: inspect nested `arm` torque-lock / estop-mode telemetry."""
+    if not isinstance(snap, dict):
+        return False
+    arm = snap.get("arm")
+    if isinstance(arm, dict):
+        if bool(arm.get("estop")):
+            return True
+        if arm.get("torque_lock") is False or arm.get("torqueLock") is False:
+            return True
+        mode = str(arm.get("estop_mode") or arm.get("estopMode") or "").upper()
+        if mode in ("HOLD_BRAKE", "TORQUE_OFF"):
+            return True
+    return False
+
+
+def roarm_incident_extractor(snap: Optional[Dict[str, Any]]) -> List[Any]:
+    """RoArm-M2-S domain adapter: extract simulator physical collision & torque-off drop events."""
+    if not isinstance(snap, dict):
+        return []
+    evts: List[Any] = []
+    if isinstance(snap.get("crash_events"), list):
+        evts.extend(snap["crash_events"])
+    if isinstance(snap.get("torque_off_drops"), list):
+        evts.extend(snap["torque_off_drops"])
+    return evts
 
 
 if ExecutionCancelToken is None:
@@ -150,16 +231,10 @@ if ExecutionCancelToken is None:
 
 def _snap_is_estopped(snap: Optional[Dict[str, Any]]) -> bool:
     if is_world_estopped is not None:
-        return bool(is_world_estopped(snap))
+        return bool(is_world_estopped(snap, state_inspector=roarm_is_estopped))
     if not isinstance(snap, dict):
         return False
-    arm = snap.get("arm") if isinstance(snap.get("arm"), dict) else {}
-    return bool(
-        snap.get("estop")
-        or arm.get("estop")
-        or (arm.get("torque_lock") is False)
-        or str(arm.get("estop_mode") or "").upper() in ("HOLD_BRAKE", "TORQUE_OFF")
-    )
+    return bool(snap.get("estop")) or roarm_is_estopped(snap)
 
 VAULT_DIR = BASE_DIR / "skills_vault"
 CONSTITUTION_FILE = BASE_DIR / "roarm_constitution.infal"
@@ -540,7 +615,17 @@ def _detect_grasp_slip(
     return None
 
 
-_FALLBACK_INTENT_GATE = IntentClarificationGate() if IntentClarificationGate is not None else None
+_FALLBACK_INTENT_GATE = (
+    IntentClarificationGate(
+        domain_impossibility_rules=ROBOTICS_IMPOSSIBILITY_RULES,
+        extra_keep_still_patterns=ROBOTICS_KEEP_STILL_PATTERNS,
+        extra_keep_still_exclusions=ROBOTICS_KEEP_STILL_EXCLUSIONS,
+        extra_info_query_keywords=ROBOTICS_INFO_QUERY_KEYWORDS,
+        self_target_error_code="SELF_STACK_IMPOSSIBLE",
+    )
+    if IntentClarificationGate is not None
+    else None
+)
 
 
 def _is_text_estop_command(utterance: str) -> bool:
@@ -566,26 +651,34 @@ def _is_estop_reset_command(utterance: str) -> bool:
 
 
 def _is_keep_still_command(utterance: str) -> bool:
-    """Detect explicit keep-holding / stay-still commands via `infal_harness.IntentClarificationGate`."""
+    """Detect explicit keep-holding / stay-still commands via `infal_harness.IntentClarificationGate` + robotics patterns."""
     if IntentClarificationGate is not None:
-        return IntentClarificationGate.is_keep_still_command(utterance)
+        return IntentClarificationGate.is_keep_still_command(
+            utterance,
+            extra_patterns=ROBOTICS_KEEP_STILL_PATTERNS,
+            extra_exclusions=ROBOTICS_KEEP_STILL_EXCLUSIONS,
+        )
     txt = utterance.strip()
     low = txt.lower()
     if not low:
         return False
     if any(k in low for k in [
         "取消", "算了", "撤销", "作废", "如果", "假如", "倘若", "要是",
-        "互换", "交换", "对调", "swap", "拿起", "抓起",
-        "放到", "移到", "搬到", "叠到", "回原点", "回到原点", "挥手", "巡检",
+        "互换", "交换", "对调", "swap", *ROBOTICS_KEEP_STILL_EXCLUSIONS,
     ]):
         return False
     return bool(re.search(r"(?:别松爪|不要松爪|保持不动|保持抓持|保持夹持|保持悬停|原地不动|什么都不要做|不要动|别动)", low))
 
 
 def _analyze_offline_non_action(utterance: str, objects: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """Delegate Fail-Closed non-action guard to `infal_harness.IntentClarificationGate`."""
+    """Delegate Fail-Closed non-action guard to `infal_harness.IntentClarificationGate` + robotics impossibility rules."""
     if IntentClarificationGate is not None:
-        return IntentClarificationGate.analyze_non_action(utterance, objects)
+        return IntentClarificationGate.analyze_non_action(
+            utterance,
+            objects,
+            domain_rules=ROBOTICS_IMPOSSIBILITY_RULES,
+            extra_info_query_keywords=ROBOTICS_INFO_QUERY_KEYWORDS,
+        )
     return None
 
 
@@ -1683,6 +1776,14 @@ class VoiceRobotBrain:
                     infal_bin=infal_bin,
                     max_working_turns=10,
                     clarification_mode=self.clarification_mode,
+                    state_inspector=roarm_is_estopped,
+                    incident_extractor=roarm_incident_extractor,
+                    incident_error_code="PHYSICAL_CRASH_DETECTED",
+                    domain_impossibility_rules=ROBOTICS_IMPOSSIBILITY_RULES,
+                    extra_keep_still_patterns=ROBOTICS_KEEP_STILL_PATTERNS,
+                    extra_keep_still_exclusions=ROBOTICS_KEEP_STILL_EXCLUSIONS,
+                    extra_info_query_keywords=ROBOTICS_INFO_QUERY_KEYWORDS,
+                    self_target_error_code="SELF_STACK_IMPOSSIBLE",
                 )
                 self.harness.governance.ensure_sealed()
                 self._sync_harness_vault()
@@ -1691,7 +1792,17 @@ class VoiceRobotBrain:
         self.intent_gate: Optional[Any] = (
             self.harness.intent_gate
             if self.harness is not None
-            else (IntentClarificationGate() if IntentClarificationGate is not None else None)
+            else (
+                IntentClarificationGate(
+                    domain_impossibility_rules=ROBOTICS_IMPOSSIBILITY_RULES,
+                    extra_keep_still_patterns=ROBOTICS_KEEP_STILL_PATTERNS,
+                    extra_keep_still_exclusions=ROBOTICS_KEEP_STILL_EXCLUSIONS,
+                    extra_info_query_keywords=ROBOTICS_INFO_QUERY_KEYWORDS,
+                    self_target_error_code="SELF_STACK_IMPOSSIBLE",
+                )
+                if IntentClarificationGate is not None
+                else None
+            )
         )
         self.llm_cfg: Dict[str, str] = {
             "provider": os.environ.get("INFAL_LLM_PROVIDER", "demo"),
@@ -3302,7 +3413,13 @@ class VoiceRobotBrain:
         """
         if ExecutionGuardPipeline is not None:
             gov = self.harness.governance if self.harness is not None else None
-            pipe = ExecutionGuardPipeline(max_retries=1, governance=gov)
+            pipe = ExecutionGuardPipeline(
+                max_retries=1,
+                governance=gov,
+                state_inspector=roarm_is_estopped,
+                incident_extractor=roarm_incident_extractor,
+                incident_error_code="PHYSICAL_CRASH_DETECTED",
+            )
 
             def _pre_drop_and_claw(_ctx: Dict[str, Any]) -> Any:
                 pre_snap = self.get_live_snapshot()

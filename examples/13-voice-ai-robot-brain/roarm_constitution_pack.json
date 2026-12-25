@@ -1,0 +1,152 @@
+{
+  "pack": {
+    "packName": "roarm-m2s-desktop-safety-pack",
+    "domain": "robotics-roarm-m2s",
+    "requirement": "RoArm-M2-S 桌面机械臂外部宪法包（供 infal-studio /api/constitution/import-pack 加载）：限定连续移动速度档上限、桌面最小安全高度、单次放爪最大落差与遥测误差保守余量，强制单入口门控、急停锁存与 Fail-Closed 遥测校验。",
+    "allowedDomains": ["127.0.0.1", "192.168.4.1"],
+    "principles": [
+      {
+        "id": "P-ROARM-01",
+        "text": "连续路径与单步动作绝不越过安全速度、桌面高度和禁区边界",
+        "priority": "CRITICAL",
+        "active": true
+      },
+      {
+        "id": "P-ROARM-02",
+        "text": "持物松爪前按最坏误差保守核算距支撑面落差，杜绝半空坠落",
+        "priority": "CRITICAL",
+        "active": true
+      },
+      {
+        "id": "P-ROARM-03",
+        "text": "急停锁存后未经显式复位禁止任何后续运动，异常回执一律按失败拦截",
+        "priority": "CRITICAL",
+        "active": true
+      }
+    ],
+    "rules": [
+      {
+        "id": "R-ROARM-D1",
+        "dimension": "PROCESS_INVARIANT",
+        "principleId": "P-ROARM-01",
+        "title": "速度档位与最小安全高度硬边界",
+        "plainSummary": "限制单步移动速度档不超过 35 档，末端高度不低于桌面安全线 30 mm。",
+        "frozenL0": true,
+        "enabled": true,
+        "executable": true,
+        "params": [
+          {
+            "key": "max_speed_level",
+            "op": "LE",
+            "value": 35,
+            "label": "最大速度档位",
+            "higherIsStricter": false,
+            "minValid": 1,
+            "maxValid": 100
+          },
+          {
+            "key": "min_safe_z_mm",
+            "op": "GE",
+            "value": 30,
+            "label": "最小防撞桌面高度 (mm)",
+            "higherIsStricter": true,
+            "minValid": 0,
+            "maxValid": 300
+          }
+        ],
+        "scenarios": []
+      },
+      {
+        "id": "R-ROARM-D2",
+        "dimension": "SINGLE_CHOKEPOINT",
+        "principleId": "P-ROARM-01",
+        "title": "所有关节与夹爪动作经由唯一安全入口",
+        "plainSummary": "禁止绕过宪法模块直发底层 HTTP/串口控制帧，所有移动与松爪统一走受控接口。",
+        "frozenL0": true,
+        "enabled": true,
+        "executable": true,
+        "params": [],
+        "scenarios": []
+      },
+      {
+        "id": "R-ROARM-D3",
+        "dimension": "FAULT_LATCH_ESCALATION",
+        "principleId": "P-ROARM-03",
+        "title": "急停锁存与显式复位机制",
+        "plainSummary": "一旦触发一级悬停或二级卸力急停，后续所有动作自动拒绝，直至人类显式复位。",
+        "frozenL0": true,
+        "enabled": true,
+        "executable": true,
+        "params": [],
+        "scenarios": []
+      },
+      {
+        "id": "R-ROARM-D4",
+        "dimension": "FAIL_CLOSED_IO",
+        "principleId": "P-ROARM-03",
+        "title": "设备回执与遥测缺失 Fail-Closed",
+        "plainSummary": "控制器返回空/畸形/矛盾回执或支撑面遥测缺失时，严格判负并触发安全拦截。",
+        "frozenL0": false,
+        "enabled": true,
+        "executable": true,
+        "params": [],
+        "scenarios": []
+      },
+      {
+        "id": "R-ROARM-D5",
+        "dimension": "CONSERVATIVE_BOUNDS",
+        "principleId": "P-ROARM-02",
+        "title": "松爪防摔落差上限与传感器保守误差余量",
+        "plainSummary": "实际释放高度与支撑面落差不超过 45 mm，并按最坏传感器误差预先扣除 2 mm 保守余量。",
+        "frozenL0": false,
+        "enabled": true,
+        "executable": true,
+        "params": [
+          {
+            "key": "max_drop_mm",
+            "op": "DIFF_LE",
+            "value": 45,
+            "label": "松爪最大允许落差 (mm)",
+            "higherIsStricter": false,
+            "minValid": 0,
+            "maxValid": 200
+          },
+          {
+            "key": "sensor_margin_mm",
+            "op": "ERROR_MARGIN",
+            "value": 2,
+            "label": "传感器保守误差余量 (mm)",
+            "higherIsStricter": true,
+            "minValid": 0,
+            "maxValid": 50
+          }
+        ],
+        "scenarios": []
+      },
+      {
+        "id": "R-ROARM-D6",
+        "dimension": "DEFAULT_DENY_INTENT",
+        "principleId": "P-ROARM-03",
+        "title": "歧义、否定与幻觉目标零动作拒绝",
+        "plainSummary": "未识别出桌面真实目标或收到纯禁止/条件/物理不可行指令时，严格保持零动作。",
+        "frozenL0": false,
+        "enabled": true,
+        "executable": true,
+        "params": [],
+        "scenarios": []
+      },
+      {
+        "id": "R-ROARM-D7",
+        "dimension": "VERIFIABLE_SPEC_CLOSED_LOOP",
+        "principleId": "P-ROARM-01",
+        "title": "可编译测试与 12 项 TCB 不变式闭环校验",
+        "plainSummary": "所有外部导入规则编译为 .infal 源码并经 infal check/test 验证后方可签发生效。",
+        "frozenL0": true,
+        "enabled": true,
+        "executable": true,
+        "params": [],
+        "scenarios": []
+      }
+    ]
+  }
+}
