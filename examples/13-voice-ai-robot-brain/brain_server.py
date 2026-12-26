@@ -1755,6 +1755,19 @@ def demo_synthesize_infal(intent: Dict[str, Any], attempt: int, robot_host: str)
 # =============================================================================
 # Core Voice Brain Orchestrator
 # =============================================================================
+def _safe_telemetry_val(val: Any) -> str:
+    """Safely describe a telemetry value without triggering CPython's 4300-digit int str/repr limit."""
+    if isinstance(val, int) and not isinstance(val, bool) and val.bit_length() > 14000:
+        return f"<int:{val.bit_length()}bits>"
+    if isinstance(val, (dict, list, tuple)):
+        return f"<{type(val).__name__} len={len(val)}>"
+    try:
+        s = repr(val)
+    except Exception:
+        return f"<{type(val).__name__}>"
+    return s if len(s) <= 80 else f"{s[:77]}..."
+
+
 class VoiceRobotBrain:
     def __init__(
         self,
@@ -2320,7 +2333,7 @@ class VoiceRobotBrain:
                     if "held" in e_obj and not isinstance(e_obj.get("held"), bool):
                         return (
                             False,
-                            f"STOW_TELEMETRY_INVALID: 决策基线快照中物体【{entry_target_name}】的 held 字段非布尔值 ({e_obj.get('held')!r})，拒绝执行归置！",
+                            f"STOW_TELEMETRY_INVALID: 决策基线快照中物体【{entry_target_name}】的 held 字段非布尔值 ({type(e_obj.get('held')).__name__}: {_safe_telemetry_val(e_obj.get('held'))})，拒绝执行归置！",
                             round((time.monotonic() - t0) * 1000, 1),
                             code,
                         )
@@ -2330,9 +2343,10 @@ class VoiceRobotBrain:
                     o for o in entry_objs if isinstance(o, dict) and ("held" in o) and not isinstance(o.get("held"), bool)
                 ]
                 if invalid_held_objs:
+                    bad_v = invalid_held_objs[0].get("held")
                     return (
                         False,
-                        f"STOW_TELEMETRY_INVALID: 决策基线快照包含非布尔 held 字段 ({invalid_held_objs[0].get('held')!r})，拒绝执行归置！",
+                        f"STOW_TELEMETRY_INVALID: 决策基线快照包含非布尔 held 字段 ({type(bad_v).__name__}: {_safe_telemetry_val(bad_v)})，拒绝执行归置！",
                         round((time.monotonic() - t0) * 1000, 1),
                         code,
                     )
@@ -2391,7 +2405,7 @@ class VoiceRobotBrain:
             if isinstance(raw_x, bool) or isinstance(raw_y, bool) or raw_x is None or raw_y is None:
                 return (
                     "STOW_TELEMETRY_INVALID",
-                    f"STOW_TELEMETRY_INVALID: 归置后物体【{target_name}】坐标遥测缺失或非法 (x={raw_x!r}, y={raw_y!r})，拒绝上报成功！",
+                    f"STOW_TELEMETRY_INVALID: 归置后物体【{target_name}】坐标遥测缺失或非法 (x={_safe_telemetry_val(raw_x)}, y={_safe_telemetry_val(raw_y)})，拒绝上报成功！",
                 )
             try:
                 px = float(raw_x)
@@ -2404,14 +2418,14 @@ class VoiceRobotBrain:
             if not (math.isfinite(px) and math.isfinite(py)):
                 return (
                     "STOW_TELEMETRY_INVALID",
-                    f"STOW_TELEMETRY_INVALID: 归置后物体【{target_name}】坐标遥测非有限数 (x={raw_x!r}, y={raw_y!r})，拒绝上报成功！",
+                    f"STOW_TELEMETRY_INVALID: 归置后物体【{target_name}】坐标遥测非有限数 (x={_safe_telemetry_val(raw_x)}, y={_safe_telemetry_val(raw_y)})，拒绝上报成功！",
                 )
             dist_xy = math.hypot(px - float(x), py - float(y))
             if dist_xy > 45.0:
                 return (
                     "STOW_TARGET_MISMATCH",
                     f"STOW_TARGET_MISMATCH: 归置后物体【{target_name}】实际落点 "
-                    f"({post_obj.get('x')},{post_obj.get('y')},{post_obj.get('z')}) 偏离目标 ({x},{y},{z}) "
+                    f"({_safe_telemetry_val(post_obj.get('x'))},{_safe_telemetry_val(post_obj.get('y'))},{_safe_telemetry_val(post_obj.get('z'))}) 偏离目标 ({x},{y},{z}) "
                     f"{dist_xy:.1f}mm > 45mm，拒绝虚假上报成功！",
                 )
             return None
@@ -2921,10 +2935,11 @@ class VoiceRobotBrain:
                 None,
             )
             if bad_held is not None:
+                bh_val = bad_held.get("held")
                 rec_bad_tel = self._make_clarify_record(
                     utterance=utterance,
                     trigger=trigger,
-                    reason=f"STOW_TELEMETRY_INVALID: 实时快照中物体【{bad_held.get('name', bad_held.get('id', '?'))}】的 held 字段非布尔类型 ({bad_held.get('held')!r})，已零动作拒绝执行。",
+                    reason=f"STOW_TELEMETRY_INVALID: 实时快照中物体【{bad_held.get('name', bad_held.get('id', '?'))}】的 held 字段非布尔类型 ({type(bh_val).__name__}: {_safe_telemetry_val(bh_val)})，已零动作拒绝执行。",
                     t_total=t_total,
                     code="STOW_TELEMETRY_INVALID",
                     ok=False,

@@ -1143,6 +1143,55 @@ def main() -> int:
             return "重复矛盾目标 ID(双顺序) + 10**400 超大坐标零 OverflowError + 决策快照非布尔 held=1 全部 Fail-Closed 报 STOW_TELEMETRY_INVALID"
         check("T47", "重复矛盾目标 ID 唯一性 + 10**400 坐标防溢出 + 非布尔 held=1 严格拦截回归", t47)
 
+        # T48: 4b8a Regressions — 5001-digit huge integer `10**5000` in `held` (entry & _run_safe_stow) and coords
+        #      MUST return structured STOW_TELEMETRY_INVALID with 0 robot motion (NEVER raise CPython 4300-digit ValueError)!
+        def t48():
+            import copy
+
+            orig_get_snap = brain.get_live_snapshot
+            huge5001 = 10 ** 5000
+
+            # 1) Entry snapshot `held = 10**5000` via execute_command -> structured STOW_TELEMETRY_INVALID, zero motion
+            sim_state.reset()
+            assert brain.execute_command("帮我拿起桌面上的蓝色杯子")["ok"]
+            bad_entry = copy.deepcopy(orig_get_snap())
+            for o in bad_entry["objects"]:
+                if o["id"] == "cup":
+                    o["held"] = huge5001
+            brain.get_live_snapshot = lambda: copy.deepcopy(bad_entry)  # type: ignore[method-assign]
+            try:
+                r_huge_held = brain.execute_command("把它放到左侧安全区")
+                ok_stow, comb_stow, _, _ = brain._run_safe_stow(160, 235, 65, expected_obj_id="cup", baseline_snap=copy.deepcopy(bad_entry))
+            finally:
+                brain.get_live_snapshot = orig_get_snap  # type: ignore[method-assign]
+            assert (
+                r_huge_held["ok"] is False
+                and r_huge_held["blocked"] is True
+                and r_huge_held.get("runtime_estop_triggered") is True
+                and "STOW_TELEMETRY_INVALID" in str(r_huge_held.get("exec_output") or "")
+            ), f"10**5000 held entry command did not fail closed structurally: {r_huge_held}"
+            assert ok_stow is False and "STOW_TELEMETRY_INVALID" in comb_stow, f"10**5000 held _run_safe_stow failed: ok={ok_stow}, comb={comb_stow}"
+
+            # 2) Post snapshot `x = 10**5000` -> structured STOW_TELEMETRY_INVALID (zero ValueError / OverflowError)
+            sim_state.reset()
+            assert brain.execute_command("帮我拿起桌面上的蓝色杯子")["ok"]
+            def _huge5000_x_snap():
+                s = copy.deepcopy(orig_get_snap())
+                for o in s.get("objects") or []:
+                    if o.get("id") == "cup" and o.get("held") is False:
+                        o["x"] = huge5001
+                return s
+            brain.get_live_snapshot = _huge5000_x_snap  # type: ignore[method-assign]
+            try:
+                ok_hx, comb_hx, _, _ = brain._run_safe_stow(160, 235, 65, expected_obj_id="cup")
+            finally:
+                brain.get_live_snapshot = orig_get_snap  # type: ignore[method-assign]
+            assert ok_hx is False and "STOW_TELEMETRY_INVALID" in comb_hx, f"10**5000 x coord failed: ok={ok_hx}, comb={comb_hx}"
+
+            sim_state.reset()
+            return "5001 位超大整数 held=10**5000 与 x=10**5000 在入口命令与 _run_safe_stow 均零异常结构化拦截报 STOW_TELEMETRY_INVALID"
+        check("T48", "5001 位超大整数遥测零 ValueError 结构化拦截回归", t48)
+
     finally:
         if brain.harness is not None:
             brain.harness.close()
