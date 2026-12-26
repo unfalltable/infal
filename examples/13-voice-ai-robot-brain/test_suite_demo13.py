@@ -997,6 +997,84 @@ def main() -> int:
             return "归置途中短暂卸力掉落再恢复 100% 阻断并精确归因 TORQUE_OFF_GRAVITY_DROP + 仅重置时 blocked/runtime_estop_triggered 双标志一致为真"
         check("T45", "安全归置短暂卸力掉落拦截与落点核验 + 仅重置阻断标志一致性回归", t45)
 
+        # T46: b58b Regressions — TOCTOU fault/reset during skill verification window (before guard starts!)
+        #      + Fail-Closed corrupt stow placement telemetry (missing object, missing held, NaN/bad X)
+        def t46():
+            import copy
+
+            # 1) Fault injected DURING `_ensure_safe_stow_skill()` (before ExecutionGuardPipeline runs!)
+            #    with target directly below dropped cup (235, 0, 65) -> MUST still abort with 0 motion & report TORQUE_OFF_GRAVITY_DROP!
+            sim_state.reset()
+            r_p1 = brain.execute_command("帮我拿起桌面上的蓝色杯子")
+            assert r_p1["ok"], f"pick1 failed: {r_p1}"
+            orig_ensure = brain._ensure_safe_stow_skill
+            def _ensure_with_mid_drop():
+                res = orig_ensure()
+                sim_state.handle_json_cmd({"T": 210, "cmd": 0})
+                sim_state.handle_json_cmd({"T": 210, "cmd": 1})
+                return res
+            brain._ensure_safe_stow_skill = _ensure_with_mid_drop  # type: ignore[method-assign]
+            try:
+                r_race_drop = brain.execute_command("把它放到坐标 235,0,65")
+            finally:
+                brain._ensure_safe_stow_skill = orig_ensure  # type: ignore[method-assign]
+            assert r_race_drop["ok"] is False and r_race_drop["blocked"] is True and r_race_drop.get("runtime_estop_triggered") is True, (
+                f"verify-window drop falsely succeeded: {r_race_drop}"
+            )
+            assert "PHYSICAL_CRASH_DETECTED" in str(r_race_drop.get("exec_output") or "") and "TORQUE_OFF_GRAVITY_DROP" in str(r_race_drop.get("exec_output") or ""), (
+                f"verify-window drop missing attribution: {r_race_drop.get('exec_output')}"
+            )
+
+            # 2) Simulator reset injected DURING `_ensure_safe_stow_skill()` with "放回原位" -> MUST abort with STATE_EPOCH_RESET!
+            sim_state.reset()
+            r_p2 = brain.execute_command("帮我拿起桌面上的蓝色杯子")
+            assert r_p2["ok"], f"pick2 failed: {r_p2}"
+            def _ensure_with_mid_reset():
+                res = orig_ensure()
+                sim_state.reset()
+                return res
+            brain._ensure_safe_stow_skill = _ensure_with_mid_reset  # type: ignore[method-assign]
+            try:
+                r_race_rst = brain.execute_command("把它放回原位")
+            finally:
+                brain._ensure_safe_stow_skill = orig_ensure  # type: ignore[method-assign]
+            assert r_race_rst["ok"] is False and r_race_rst["blocked"] is True and r_race_rst.get("runtime_estop_triggered") is True, (
+                f"verify-window reset falsely succeeded: {r_race_rst}"
+            )
+            assert "STATE_EPOCH_RESET" in str(r_race_rst.get("exec_output") or ""), f"missing STATE_EPOCH_RESET: {r_race_rst.get('exec_output')}"
+
+            # 3) Corrupt post-stow placement snapshots (target missing, x="NaN", x="bad", missing held) -> ALL fail closed cleanly with STOW_TELEMETRY_INVALID!
+            orig_get_snap = brain.get_live_snapshot
+            for case_name, mutator in [
+                ("missing_target", lambda s: s.update({"objects": [o for o in s["objects"] if o["id"] != "cup"]})),
+                ("nan_x", lambda s: [o.update({"x": "NaN"}) for o in s["objects"] if o["id"] == "cup"]),
+                ("bad_x", lambda s: [o.update({"x": "bad"}) for o in s["objects"] if o["id"] == "cup"]),
+                ("missing_held", lambda s: [o.pop("held", None) for o in s["objects"] if o["id"] == "cup"]),
+            ]:
+                sim_state.reset()
+                r_pc = brain.execute_command("帮我拿起桌面上的蓝色杯子")
+                assert r_pc["ok"], f"{case_name} pick failed"
+                snap_calls = {"n": 0}
+                def _corrupt_post_snap(_mut=mutator, _sc=snap_calls):
+                    _sc["n"] += 1
+                    s = copy.deepcopy(orig_get_snap())
+                    # Corrupt ONLY the post-execution snapshot (after infal run completes)
+                    if any(o["id"] == "cup" and (o.get("held") is False) for o in s.get("objects") or []):
+                        _mut(s)
+                    return s
+                brain.get_live_snapshot = _corrupt_post_snap  # type: ignore[method-assign]
+                try:
+                    ok_c, comb_c, _, _ = brain._run_safe_stow(160, 235, 65, expected_obj_id="cup")
+                finally:
+                    brain.get_live_snapshot = orig_get_snap  # type: ignore[method-assign]
+                assert ok_c is False and "STOW_TELEMETRY_INVALID" in comb_c, (
+                    f"corrupt post snapshot {case_name} did not fail closed with STOW_TELEMETRY_INVALID: ok={ok_c}, comb={comb_c}"
+                )
+
+            sim_state.reset()
+            return "技能复验 70ms 窗口内并发卸力掉落/重置 100% 阻断 + 4 类畸形落点遥测(目标消失/NaN/bad/缺held)全部 Fail-Closed 报 STOW_TELEMETRY_INVALID"
+        check("T46", "技能复验窗口 TOCTOU 连续基线防漏报 + 畸形落点遥测 Fail-Closed 回归", t46)
+
     finally:
         if brain.harness is not None:
             brain.harness.close()

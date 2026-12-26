@@ -2293,35 +2293,108 @@ class VoiceRobotBrain:
         z: int,
         expected_gen: Optional[int] = None,
         expected_obj_id: Optional[str] = None,
+        baseline_snap: Optional[Dict[str, Any]] = None,
     ) -> Tuple[bool, str, float, str]:
         t0 = time.monotonic()
+        # Capture decision-time baseline BEFORE skill verification (~70ms) to close the TOCTOU window!
+        entry_snap = baseline_snap if isinstance(baseline_snap, dict) else self.get_live_snapshot()
         stow_src, _, code = self._ensure_safe_stow_skill()
 
-        def _check_stow_placement(pre_snap: Dict[str, Any], post_snap: Dict[str, Any]) -> Optional[str]:
-            target_id = expected_obj_id
-            target_name = expected_obj_id or "手持物体"
-            if not target_id:
-                pre_held = next((o for o in (pre_snap.get("objects") or []) if isinstance(o, dict) and o.get("held")), None)
+        entry_target_id = expected_obj_id
+        entry_target_name = expected_obj_id or "手持物体"
+        entry_was_held = False
+        entry_objs = entry_snap.get("objects") if isinstance(entry_snap, dict) else None
+        if isinstance(entry_objs, list):
+            if entry_target_id:
+                e_obj = next((o for o in entry_objs if isinstance(o, dict) and o.get("id") == entry_target_id), None)
+                if isinstance(e_obj, dict):
+                    entry_target_name = str(e_obj.get("name") or entry_target_id)
+                    entry_was_held = e_obj.get("held") is True
+            else:
+                e_held = next((o for o in entry_objs if isinstance(o, dict) and o.get("held") is True), None)
+                if isinstance(e_held, dict):
+                    entry_target_id = str(e_held.get("id") or "")
+                    entry_target_name = str(e_held.get("name") or entry_target_id)
+                    entry_was_held = True
+
+        def _check_stow_placement(pre_snap: Dict[str, Any], post_snap: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+            target_id = entry_target_id
+            target_name = entry_target_name
+            if not target_id and isinstance(pre_snap, dict):
+                pre_held = next(
+                    (o for o in (pre_snap.get("objects") or []) if isinstance(o, dict) and o.get("held") is True),
+                    None,
+                )
                 if isinstance(pre_held, dict):
                     target_id = str(pre_held.get("id") or "")
                     target_name = str(pre_held.get("name") or target_id)
             if not target_id:
                 return None
+            post_objs = post_snap.get("objects") if isinstance(post_snap, dict) else None
+            if not isinstance(post_objs, list):
+                return (
+                    "STOW_TELEMETRY_INVALID",
+                    f"STOW_TELEMETRY_INVALID: 归置后遥测缺失物体列表，无法确认【{target_name}】落点，拒绝上报成功！",
+                )
             post_obj = next(
-                (o for o in (post_snap.get("objects") or []) if isinstance(o, dict) and o.get("id") == target_id),
+                (o for o in post_objs if isinstance(o, dict) and o.get("id") == target_id),
                 None,
             )
             if post_obj is None:
-                return None
-            if post_obj.get("held"):
-                return f"STOW_TARGET_MISMATCH: 归置后物体【{target_name}】仍处于夹持状态，未释放至目标 ({x},{y},{z})"
-            dist_xy = math.hypot(float(post_obj.get("x", 0)) - float(x), float(post_obj.get("y", 0)) - float(y))
+                return (
+                    "STOW_TELEMETRY_INVALID",
+                    f"STOW_TELEMETRY_INVALID: 归置后遥测中预期物体【{target_name}】({target_id})消失，无法确认已安全放置，拒绝上报成功！",
+                )
+            held_val = post_obj.get("held")
+            if "held" not in post_obj or not isinstance(held_val, bool):
+                return (
+                    "STOW_TELEMETRY_INVALID",
+                    f"STOW_TELEMETRY_INVALID: 归置后物体【{target_name}】缺少有效布尔夹持字段 held，无法确认释放，拒绝上报成功！",
+                )
+            if held_val is True:
+                return (
+                    "STOW_TARGET_MISMATCH",
+                    f"STOW_TARGET_MISMATCH: 归置后物体【{target_name}】仍处于夹持状态，未释放至目标 ({x},{y},{z})",
+                )
+            raw_x = post_obj.get("x")
+            raw_y = post_obj.get("y")
+            if isinstance(raw_x, bool) or isinstance(raw_y, bool) or raw_x is None or raw_y is None:
+                return (
+                    "STOW_TELEMETRY_INVALID",
+                    f"STOW_TELEMETRY_INVALID: 归置后物体【{target_name}】坐标遥测缺失或非法 (x={raw_x!r}, y={raw_y!r})，拒绝上报成功！",
+                )
+            try:
+                px = float(raw_x)
+                py = float(raw_y)
+            except (TypeError, ValueError):
+                return (
+                    "STOW_TELEMETRY_INVALID",
+                    f"STOW_TELEMETRY_INVALID: 归置后物体【{target_name}】坐标遥测不可解析 (x={raw_x!r}, y={raw_y!r})，拒绝上报成功！",
+                )
+            if not (math.isfinite(px) and math.isfinite(py)):
+                return (
+                    "STOW_TELEMETRY_INVALID",
+                    f"STOW_TELEMETRY_INVALID: 归置后物体【{target_name}】坐标遥测非有限数 (x={raw_x!r}, y={raw_y!r})，拒绝上报成功！",
+                )
+            dist_xy = math.hypot(px - float(x), py - float(y))
             if dist_xy > 45.0:
                 return (
+                    "STOW_TARGET_MISMATCH",
                     f"STOW_TARGET_MISMATCH: 归置后物体【{target_name}】实际落点 "
                     f"({post_obj.get('x')},{post_obj.get('y')},{post_obj.get('z')}) 偏离目标 ({x},{y},{z}) "
-                    f"{dist_xy:.1f}mm > 45mm，拒绝虚假上报成功！"
+                    f"{dist_xy:.1f}mm > 45mm，拒绝虚假上报成功！",
                 )
+            return None
+
+        def _check_pre_stow_still_held(live_snap: Dict[str, Any]) -> Optional[str]:
+            if not (entry_was_held and entry_target_id):
+                return None
+            objs = live_snap.get("objects") if isinstance(live_snap, dict) else None
+            if not isinstance(objs, list):
+                return f"PRE_STOW_HOLD_LOST: 归置执行前遥测缺失物体列表，无法确认【{entry_target_name}】仍被夹持！"
+            cur_obj = next((o for o in objs if isinstance(o, dict) and o.get("id") == entry_target_id), None)
+            if cur_obj is None or cur_obj.get("held") is not True:
+                return f"PRE_STOW_HOLD_LOST: 技能复验后执行前物体【{entry_target_name}】已不再处于夹持状态，已零动作中止归置！"
             return None
 
         if ExecutionGuardPipeline is not None and PostVerifyResult is not None:
@@ -2333,6 +2406,15 @@ class VoiceRobotBrain:
             )
 
             def _stow_runner(_ctx: Dict[str, Any]) -> Dict[str, Any]:
+                hold_err = _check_pre_stow_still_held(self.get_live_snapshot())
+                if hold_err:
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "error_code": "PRE_STOW_HOLD_LOST",
+                        "stdout": hold_err,
+                        "error": hold_err,
+                    }
                 rc, out, err, cancelled = self._run_infal_cancellable(
                     ["run", str(stow_src), "--", self.robot_addr, str(x), str(y), str(z)],
                     expected_gen=expected_gen,
@@ -2356,13 +2438,14 @@ class VoiceRobotBrain:
                 }
 
             def _verify_stow(_ctx: Dict[str, Any], pre_s: Dict[str, Any], post_s: Dict[str, Any]) -> Any:
-                mismatch = _check_stow_placement(pre_s, post_s)
-                if mismatch:
+                issue = _check_stow_placement(pre_s, post_s)
+                if issue is not None:
+                    err_code, err_msg = issue
                     return PostVerifyResult(
                         ok=False,
                         should_retry=False,
-                        code="STOW_TARGET_MISMATCH",
-                        message=mismatch,
+                        code=err_code,
+                        message=err_msg,
                     )
                 return PostVerifyResult(ok=True)
 
@@ -2373,6 +2456,7 @@ class VoiceRobotBrain:
                 world_snapshot_fn=self.get_live_snapshot,
                 cancel_token=self.cancel_token,
                 expected_generation=expected_gen,
+                baseline_snapshot=entry_snap,
             )
             exec_info = gres.get("execution") or {}
             raw_out = str(exec_info.get("stdout") or "").strip()
@@ -2385,13 +2469,46 @@ class VoiceRobotBrain:
             ms = round((time.monotonic() - t0) * 1000, 1)
             return bool(gres.get("ok")), combined, ms, code
 
-        # Fallback path when standalone `infal_harness` is unavailable: still verify BOTH incident streams + epoch + placement!
-        pre_snap = self.get_live_snapshot()
+        # Fallback path when standalone `infal_harness` is unavailable: verify continuous entry baseline + pre-check + BOTH streams + epoch + strict placement!
+        pre_snap = entry_snap
         pre_epoch = pre_snap.get("epoch")
         pre_crashes = int(pre_snap.get("crash_events_total", len(pre_snap.get("crash_events") or [])))
         pre_crash_tail = list(pre_snap.get("crash_events") or [])
         pre_drops = int(pre_snap.get("torque_off_drops_total", len(pre_snap.get("torque_off_drops") or [])))
         pre_drop_tail = list(pre_snap.get("torque_off_drops") or [])
+
+        live_pre = self.get_live_snapshot()
+        live_pre_ep = live_pre.get("epoch")
+        pre_ep_changed = (pre_epoch is not None and live_pre_ep is not None and live_pre_ep != pre_epoch)
+        live_pre_crashes = int(live_pre.get("crash_events_total", len(live_pre.get("crash_events") or [])))
+        live_pre_crash_tail = list(live_pre.get("crash_events") or [])
+        live_pre_drops = int(live_pre.get("torque_off_drops_total", len(live_pre.get("torque_off_drops") or [])))
+        live_pre_drop_tail = list(live_pre.get("torque_off_drops") or [])
+        pre_new_crash = (
+            (live_pre_crashes > pre_crashes)
+            or (live_pre_crash_tail != pre_crash_tail and bool(live_pre_crash_tail))
+            or (pre_ep_changed and bool(live_pre_crash_tail))
+        )
+        pre_new_drop = (
+            (live_pre_drops > pre_drops)
+            or (live_pre_drop_tail != pre_drop_tail and bool(live_pre_drop_tail))
+            or (pre_ep_changed and bool(live_pre_drop_tail))
+        )
+        if _snap_is_estopped(pre_snap) or _snap_is_estopped(live_pre) or self.cancel_token.is_cancelled(expected_gen):
+            return False, "ABORT_ESTOP_ACTIVE", round((time.monotonic() - t0) * 1000, 1), code
+        if pre_new_crash or pre_new_drop:
+            reasons_pre = [
+                str(ev.get("reason") or ev)
+                for ev in (live_pre_crash_tail[-1:] if pre_new_crash else []) + (live_pre_drop_tail[-1:] if pre_new_drop else [])
+                if isinstance(ev, dict)
+            ]
+            return False, f"PHYSICAL_CRASH_DETECTED: {' | '.join(reasons_pre)}".strip(), round((time.monotonic() - t0) * 1000, 1), code
+        if pre_ep_changed:
+            return False, "STATE_EPOCH_RESET", round((time.monotonic() - t0) * 1000, 1), code
+        hold_err_fb = _check_pre_stow_still_held(live_pre)
+        if hold_err_fb:
+            return False, hold_err_fb, round((time.monotonic() - t0) * 1000, 1), code
+
         rc, out, err, cancelled = self._run_infal_cancellable(
             ["run", str(stow_src), "--", self.robot_addr, str(x), str(y), str(z)],
             expected_gen=expected_gen,
@@ -2414,7 +2531,7 @@ class VoiceRobotBrain:
             or (post_drop_tail != pre_drop_tail and bool(post_drop_tail))
             or (epoch_changed and bool(post_drop_tail))
         )
-        mismatch_err = _check_stow_placement(pre_snap, post_snap)
+        placement_issue = _check_stow_placement(pre_snap, post_snap)
         combined = (out + "\n" + err).strip()
         if cancelled or _snap_is_estopped(post_snap):
             combined = (combined + "\nABORT_ESTOP_ACTIVE").strip()
@@ -2422,8 +2539,8 @@ class VoiceRobotBrain:
             combined = (combined + "\nPHYSICAL_CRASH_DETECTED").strip()
         elif epoch_changed:
             combined = (combined + "\nSTATE_EPOCH_RESET").strip()
-        elif mismatch_err:
-            combined = (combined + "\n" + mismatch_err).strip()
+        elif placement_issue is not None:
+            combined = (combined + "\n" + placement_issue[1]).strip()
         ms = round((time.monotonic() - t0) * 1000, 1)
         ok_s = (
             rc == 0
@@ -2432,7 +2549,7 @@ class VoiceRobotBrain:
             and (not had_new_crash)
             and (not had_new_drop)
             and (not epoch_changed)
-            and (mismatch_err is None)
+            and (placement_issue is None)
             and "SAFETY_ENVELOPE_BLOCKED" not in combined
             and "HARDWARE_BUS_ERROR" not in combined
         )
@@ -2872,7 +2989,7 @@ class VoiceRobotBrain:
                         ok_s, comb_s, ms_s, stow_code = False, drop_err, 0.4, ""
                     else:
                         ok_s, comb_s, ms_s, stow_code = self._run_safe_stow(
-                            dx, dy, dz, expected_gen=exec_gen, expected_obj_id=held_obj["id"]
+                            dx, dy, dz, expected_gen=exec_gen, expected_obj_id=held_obj["id"], baseline_snap=sim_snap
                         )
                     is_blk = (
                         ("SAFETY_ENVELOPE_BLOCKED" in comb_s)
@@ -2881,6 +2998,8 @@ class VoiceRobotBrain:
                         or ("PHYSICAL_CRASH_DETECTED" in comb_s)
                         or ("STATE_EPOCH_RESET" in comb_s)
                         or ("STOW_TARGET_MISMATCH" in comb_s)
+                        or ("STOW_TELEMETRY_INVALID" in comb_s)
+                        or ("PRE_STOW_HOLD_LOST" in comb_s)
                     )
                     cont_stage = {
                         "name": "🛡️ 宪法级持物安全落桌执行（全程保持夹紧 → 防摔松爪释放）",
@@ -2927,7 +3046,7 @@ class VoiceRobotBrain:
                     sx, sy, sz, spot_label = _find_unoccupied_stow_spot(held_obj, sim_snap["objects"], avoid_xy=avoid_xy)
                     cur_z = int(round(sim_snap["arm"]["z"]))
                     ok_s, comb_s, ms_s, _ = self._run_safe_stow(
-                        sx, sy, sz, expected_gen=exec_gen, expected_obj_id=held_obj["id"]
+                        sx, sy, sz, expected_gen=exec_gen, expected_obj_id=held_obj["id"], baseline_snap=sim_snap
                     )
                     stow_stage = {
                         "name": "🛡️ 持物中断自动安全落桌（L1 防摔硬联锁）",
