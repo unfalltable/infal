@@ -1075,6 +1075,74 @@ def main() -> int:
             return "技能复验 70ms 窗口内并发卸力掉落/重置 100% 阻断 + 4 类畸形落点遥测(目标消失/NaN/bad/缺held)全部 Fail-Closed 报 STOW_TELEMETRY_INVALID"
         check("T46", "技能复验窗口 TOCTOU 连续基线防漏报 + 畸形落点遥测 Fail-Closed 回归", t46)
 
+        # T47: 6fad Regressions — Duplicate conflicting target IDs ([160,80] & [80,160]), huge int coord 10**400 (no OverflowError),
+        #      and non-bool `held=1` in entry decision snapshot MUST all fail closed with STOW_TELEMETRY_INVALID!
+        def t47():
+            import copy
+
+            orig_get_snap = brain.get_live_snapshot
+            # 1) Duplicate conflicting `cup` records in BOTH orders ([target=160, actual=80] AND [actual=80, target=160])
+            for order_name, xs in [("target_first", [160, 80]), ("actual_first", [80, 160])]:
+                sim_state.reset()
+                assert brain.execute_command("帮我拿起桌面上的蓝色杯子")["ok"]
+                def _dup_post_snap(_xs=xs):
+                    s = copy.deepcopy(orig_get_snap())
+                    objs = s.get("objects") or []
+                    cup = next((o for o in objs if o.get("id") == "cup"), None)
+                    if cup is not None and cup.get("held") is False:
+                        c1 = copy.deepcopy(cup); c1["x"] = _xs[0]; c1["y"] = 235
+                        c2 = copy.deepcopy(cup); c2["x"] = _xs[1]; c2["y"] = 235
+                        s["objects"] = [o for o in objs if o.get("id") != "cup"] + [c1, c2]
+                    return s
+                brain.get_live_snapshot = _dup_post_snap  # type: ignore[method-assign]
+                try:
+                    ok_d, comb_d, _, _ = brain._run_safe_stow(160, 235, 65, expected_obj_id="cup")
+                finally:
+                    brain.get_live_snapshot = orig_get_snap  # type: ignore[method-assign]
+                assert ok_d is False and "STOW_TELEMETRY_INVALID" in comb_d, (
+                    f"duplicate {order_name} did not fail closed: ok={ok_d}, comb={comb_d}"
+                )
+
+            # 2) Huge integer coordinate `10**400` MUST return STOW_TELEMETRY_INVALID cleanly (NO OverflowError!)
+            sim_state.reset()
+            assert brain.execute_command("帮我拿起桌面上的蓝色杯子")["ok"]
+            def _huge_post_snap():
+                s = copy.deepcopy(orig_get_snap())
+                for o in s.get("objects") or []:
+                    if o.get("id") == "cup" and o.get("held") is False:
+                        o["x"] = 10 ** 400
+                return s
+            brain.get_live_snapshot = _huge_post_snap  # type: ignore[method-assign]
+            try:
+                ok_h, comb_h, _, _ = brain._run_safe_stow(160, 235, 65, expected_obj_id="cup")
+            finally:
+                brain.get_live_snapshot = orig_get_snap  # type: ignore[method-assign]
+            assert ok_h is False and "STOW_TELEMETRY_INVALID" in comb_h, f"10**400 coord failed: ok={ok_h}, comb={comb_h}"
+
+            # 3) Decision snapshot with non-bool `held=1` MUST fail closed immediately with 0 robot motion!
+            sim_state.reset()
+            assert brain.execute_command("帮我拿起桌面上的蓝色杯子")["ok"]
+            bad_entry = copy.deepcopy(orig_get_snap())
+            for o in bad_entry["objects"]:
+                if o["id"] == "cup":
+                    o["held"] = 1
+            brain.get_live_snapshot = lambda: copy.deepcopy(bad_entry)  # type: ignore[method-assign]
+            try:
+                r_int_held = brain.execute_command("把它放到左侧安全区")
+            finally:
+                brain.get_live_snapshot = orig_get_snap  # type: ignore[method-assign]
+            assert (
+                r_int_held["ok"] is False
+                and r_int_held["blocked"] is True
+                and r_int_held.get("runtime_estop_triggered") is True
+                and "STOW_TELEMETRY_INVALID" in str(r_int_held.get("exec_output") or "")
+            ), (
+                f"non-bool held=1 was not blocked: {r_int_held}"
+            )
+            sim_state.reset()
+            return "重复矛盾目标 ID(双顺序) + 10**400 超大坐标零 OverflowError + 决策快照非布尔 held=1 全部 Fail-Closed 报 STOW_TELEMETRY_INVALID"
+        check("T47", "重复矛盾目标 ID 唯一性 + 10**400 坐标防溢出 + 非布尔 held=1 严格拦截回归", t47)
+
     finally:
         if brain.harness is not None:
             brain.harness.close()

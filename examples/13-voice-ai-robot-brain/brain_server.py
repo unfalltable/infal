@@ -2306,11 +2306,36 @@ class VoiceRobotBrain:
         entry_objs = entry_snap.get("objects") if isinstance(entry_snap, dict) else None
         if isinstance(entry_objs, list):
             if entry_target_id:
-                e_obj = next((o for o in entry_objs if isinstance(o, dict) and o.get("id") == entry_target_id), None)
-                if isinstance(e_obj, dict):
+                matched_entry = [o for o in entry_objs if isinstance(o, dict) and o.get("id") == entry_target_id]
+                if len(matched_entry) > 1:
+                    return (
+                        False,
+                        f"STOW_TELEMETRY_INVALID: 决策基线快照中目标物体 ({entry_target_id}) 存在 {len(matched_entry)} 条重复矛盾记录，已零动作拒绝归置！",
+                        round((time.monotonic() - t0) * 1000, 1),
+                        code,
+                    )
+                if len(matched_entry) == 1:
+                    e_obj = matched_entry[0]
                     entry_target_name = str(e_obj.get("name") or entry_target_id)
+                    if "held" in e_obj and not isinstance(e_obj.get("held"), bool):
+                        return (
+                            False,
+                            f"STOW_TELEMETRY_INVALID: 决策基线快照中物体【{entry_target_name}】的 held 字段非布尔值 ({e_obj.get('held')!r})，拒绝执行归置！",
+                            round((time.monotonic() - t0) * 1000, 1),
+                            code,
+                        )
                     entry_was_held = e_obj.get("held") is True
             else:
+                invalid_held_objs = [
+                    o for o in entry_objs if isinstance(o, dict) and ("held" in o) and not isinstance(o.get("held"), bool)
+                ]
+                if invalid_held_objs:
+                    return (
+                        False,
+                        f"STOW_TELEMETRY_INVALID: 决策基线快照包含非布尔 held 字段 ({invalid_held_objs[0].get('held')!r})，拒绝执行归置！",
+                        round((time.monotonic() - t0) * 1000, 1),
+                        code,
+                    )
                 e_held = next((o for o in entry_objs if isinstance(o, dict) and o.get("held") is True), None)
                 if isinstance(e_held, dict):
                     entry_target_id = str(e_held.get("id") or "")
@@ -2336,15 +2361,20 @@ class VoiceRobotBrain:
                     "STOW_TELEMETRY_INVALID",
                     f"STOW_TELEMETRY_INVALID: 归置后遥测缺失物体列表，无法确认【{target_name}】落点，拒绝上报成功！",
                 )
-            post_obj = next(
-                (o for o in post_objs if isinstance(o, dict) and o.get("id") == target_id),
-                None,
-            )
-            if post_obj is None:
+            matched_post_objs = [
+                o for o in post_objs if isinstance(o, dict) and o.get("id") == target_id
+            ]
+            if len(matched_post_objs) == 0:
                 return (
                     "STOW_TELEMETRY_INVALID",
                     f"STOW_TELEMETRY_INVALID: 归置后遥测中预期物体【{target_name}】({target_id})消失，无法确认已安全放置，拒绝上报成功！",
                 )
+            if len(matched_post_objs) > 1:
+                return (
+                    "STOW_TELEMETRY_INVALID",
+                    f"STOW_TELEMETRY_INVALID: 归置后遥测中目标物体【{target_name}】({target_id})出现 {len(matched_post_objs)} 条重复记录，存在矛盾遥测，拒绝确认成功！",
+                )
+            post_obj = matched_post_objs[0]
             held_val = post_obj.get("held")
             if "held" not in post_obj or not isinstance(held_val, bool):
                 return (
@@ -2366,10 +2396,10 @@ class VoiceRobotBrain:
             try:
                 px = float(raw_x)
                 py = float(raw_y)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 return (
                     "STOW_TELEMETRY_INVALID",
-                    f"STOW_TELEMETRY_INVALID: 归置后物体【{target_name}】坐标遥测不可解析 (x={raw_x!r}, y={raw_y!r})，拒绝上报成功！",
+                    f"STOW_TELEMETRY_INVALID: 归置后物体【{target_name}】坐标遥测不可解析或溢出，拒绝上报成功！",
                 )
             if not (math.isfinite(px) and math.isfinite(py)):
                 return (
@@ -2392,8 +2422,10 @@ class VoiceRobotBrain:
             objs = live_snap.get("objects") if isinstance(live_snap, dict) else None
             if not isinstance(objs, list):
                 return f"PRE_STOW_HOLD_LOST: 归置执行前遥测缺失物体列表，无法确认【{entry_target_name}】仍被夹持！"
-            cur_obj = next((o for o in objs if isinstance(o, dict) and o.get("id") == entry_target_id), None)
-            if cur_obj is None or cur_obj.get("held") is not True:
+            matched_cur = [o for o in objs if isinstance(o, dict) and o.get("id") == entry_target_id]
+            if len(matched_cur) > 1:
+                return f"STOW_TELEMETRY_INVALID: 归置执行前遥测中物体【{entry_target_name}】({entry_target_id})存在 {len(matched_cur)} 条重复矛盾记录，已零动作中止！"
+            if len(matched_cur) == 0 or matched_cur[0].get("held") is not True:
                 return f"PRE_STOW_HOLD_LOST: 技能复验后执行前物体【{entry_target_name}】已不再处于夹持状态，已零动作中止归置！"
             return None
 
@@ -2883,7 +2915,26 @@ class VoiceRobotBrain:
             # Pre-split offline compound utterance BEFORE cargo-safety interlock so held-object multi-step
             # commands ("把它放到左边，再把小水瓶移到右边" / "先把它放回原位，再把黄色方块叠到蓝色杯子上面")
             # execute Step 1 on the held object AND continue Steps 2..N instead of dropping them!
-            held_obj = next((o for o in sim_snap["objects"] if o.get("held")), None)
+            # Enforce strict boolean `held` across entry snapshot (rejects non-bool truthy values like held=1!)
+            bad_held = next(
+                (o for o in (sim_snap.get("objects") or []) if isinstance(o, dict) and ("held" in o) and not isinstance(o.get("held"), bool)),
+                None,
+            )
+            if bad_held is not None:
+                rec_bad_tel = self._make_clarify_record(
+                    utterance=utterance,
+                    trigger=trigger,
+                    reason=f"STOW_TELEMETRY_INVALID: 实时快照中物体【{bad_held.get('name', bad_held.get('id', '?'))}】的 held 字段非布尔类型 ({bad_held.get('held')!r})，已零动作拒绝执行。",
+                    t_total=t_total,
+                    code="STOW_TELEMETRY_INVALID",
+                    ok=False,
+                    blocked=True,
+                    estop_triggered=True,
+                    record_history=True,
+                )
+                self._record_harness_memory(utterance, rec_bad_tel, sim_snap)
+                return rec_bad_tel
+            held_obj = next((o for o in sim_snap["objects"] if isinstance(o, dict) and o.get("held") is True), None)
             offline_parts: List[str] = [] if cloud_active else _split_compound_utterance_offline(utterance, sim_snap["objects"])
 
             # Pre-validate ALL offline compound steps up front (Fail-Closed: if Step 2 references a non-existent
