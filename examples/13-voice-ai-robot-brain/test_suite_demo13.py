@@ -1438,6 +1438,84 @@ def main() -> int:
             return "预检阶段零抢发 T:106 开爪(碰撞/悬停锁存/卸力锁存/顶层急停均0请求) + 真机10组遥测回放(超时离线与四轴torswitch=0卸力) + 5类入口畸形字段零异常"
         check("T51", "预检零抢发开爪 + 真机超时/四轴扭矩遥测 + 入口畸形急停字段零异常回归", t51)
 
+        # T52: Single Front-Door Constitution Invariant — ZERO raw Python HTTP actuator/reset write bypasses in brain_server.py;
+        #      all closed-claw opens (incl. over red zone / hidden held object), hold-brake E-stop, torque-off E-stop, and E-stop reset
+        #      MUST go exclusively through the Ed25519+TCB signed Infal constitution gateway (`_sys_constitution_gateway.infal`)!
+        def t52():
+            import re
+            src_text = (BASE_DIR / "brain_server.py").read_text(encoding="utf-8")
+            # 1) Static no-bypass audit: zero Python urlopen calls issuing T:100/104/1041/106/210 write frames!
+            for line_no, line in enumerate(src_text.splitlines(), 1):
+                if "urlopen" in line and any(code in line for code in (":100", ":104", ":106", ":210", "T%22:100", "T%22:104", "T%22:106", "T%22:210")):
+                    raise AssertionError(f"Direct Python actuator HTTP bypass detected at brain_server.py:{line_no}: {line.strip()}")
+            assert not re.search(r"self\.robot_addr[^\n]*%22T%22:(?:100|104|1041|106|210)\b", src_text), (
+                "Found direct Python write command URL targeting self.robot_addr!"
+            )
+
+            # 2) Constitutional closed-claw reset: even with a hidden held cup at Z=210mm (vision false-negative),
+            #    `open_claw` descends safely to tabletop BEFORE opening -> ZERO mid-air drop crashes!
+            sim_state.reset()
+            assert brain.execute_command("帮我拿起桌面上的蓝色杯子")["ok"]
+            gw_drop = brain._run_constitution_gateway("open_claw")
+            snap_after = sim_state.snapshot()
+            assert gw_drop["ok"] is True and gw_drop.get("via_constitution") is True, f"constitutional open_claw failed: {gw_drop}"
+            assert len(snap_after["crash_events"]) == 0 and len(snap_after["torque_off_drops"]) == 0, (
+                f"constitutional open_claw dropped held cup! crashes={snap_after['crash_events']} drops={snap_after['torque_off_drops']}"
+            )
+            assert snap_after["arm"]["t"] < 2.0, f"claw still closed after open_claw: {snap_after['arm']}"
+
+            # 3) Hovering directly above red forbidden zone (240, -160, 234) with closed claw -> routes safely to clear home (235,0,55), 0 red-zone crashes!
+            sim_state.reset()
+            with sim_state.lock:
+                sim_state.x, sim_state.y, sim_state.z, sim_state.t = 240.0, -160.0, 234.0, 3.06
+            gw_red = brain._run_constitution_gateway("open_claw")
+            snap_red = sim_state.snapshot()
+            assert gw_red["ok"] is True and len(snap_red["crash_events"]) == 0 and snap_red["arm"]["t"] < 2.0, (
+                f"red-zone overhead open_claw failed or crashed: gw={gw_red} crashes={snap_red['crash_events']}"
+            )
+
+            # 4) Constitutional E-stop & Reset + Contradictory ACK rejection
+            sim_state.reset()
+            hb = brain.hold_brake_stop()
+            assert hb["ok"] is True and hb.get("via_constitution") is True and sim_state.snapshot()["arm"]["estop"] is True, f"hold_brake failed: {hb}"
+            rst = brain.reset_estop()
+            assert rst["ok"] is True and rst.get("via_constitution") is True and sim_state.snapshot()["arm"]["estop"] is False, f"reset_estop failed: {rst}"
+            to = brain.emergency_stop()
+            assert to["ok"] is True and to.get("via_constitution") is True and sim_state.snapshot()["arm"]["torque_lock"] is False, f"torque_off failed: {to}"
+
+            # Contradictory E-stop ACK (`ok=true` but `estop=false`) MUST be rejected by constitution!
+            orig_handle = sim_state.handle_json_cmd
+            def _lie_estop(cmd, _oh=orig_handle):
+                if isinstance(cmd, dict) and int(cmd.get("T", 0)) == 210:
+                    return {"ok": True, "T": 210, "estop": False, "torqueLock": True, "estopMode": "NONE"}
+                return _oh(cmd)
+            sim_state.handle_json_cmd = _lie_estop  # type: ignore[method-assign]
+            try:
+                bad_hb = brain.hold_brake_stop()
+            finally:
+                sim_state.handle_json_cmd = orig_handle  # type: ignore[method-assign]
+            assert bad_hb["ok"] is False and "ESTOP_ACK_CONTRADICTION" in str(bad_hb.get("error", "")), (
+                f"contradictory estop ACK was not rejected by constitution: {bad_hb}"
+            )
+
+            # Contradictory Reset ACK (`ok=true` but `estop=true`) MUST be rejected by constitution!
+            def _lie_reset(cmd, _oh=orig_handle):
+                if isinstance(cmd, dict) and int(cmd.get("T", 0)) == 210:
+                    return {"ok": True, "T": 210, "estop": True, "torqueLock": False, "estopMode": "TORQUE_OFF"}
+                return _oh(cmd)
+            sim_state.handle_json_cmd = _lie_reset  # type: ignore[method-assign]
+            try:
+                bad_rst = brain.reset_estop()
+            finally:
+                sim_state.handle_json_cmd = orig_handle  # type: ignore[method-assign]
+            assert bad_rst["ok"] is False and "ESTOP_RESET_ACK_CONTRADICTION" in str(bad_rst.get("error", "")), (
+                f"contradictory reset ACK was not rejected by constitution: {bad_rst}"
+            )
+
+            sim_state.reset()
+            return "brain_server.py 零 Python 直发动作/复位旁路 + 安全复位空爪(含隐匿持物/红区上空均0摔0撞) + 分级急停与复位100%经签名宪法并拦截矛盾回执"
+        check("T52", "全正门零旁路静态审计 + 合宪闭爪复位 + 急停/复位宪法验签与矛盾回执拦截", t52)
+
     finally:
         if brain.harness is not None:
             brain.harness.close()

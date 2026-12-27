@@ -1907,6 +1907,12 @@ class VoiceRobotBrain:
                 self.llm_cfg["provider"] = "gemini"
             else:
                 self.llm_cfg["provider"] = "openai"
+        # Pre-seal single front-door constitutional actuator gateway (`_sys_constitution_gateway.infal`)
+        # so open-claw, E-stop, and E-stop reset have zero cold-compile latency and zero Python HTTP write bypasses.
+        try:
+            self._ensure_constitution_gateway_skill()
+        except Exception:
+            pass
 
     def _sync_harness_vault(self) -> None:
         """Keep InfalHarness SQLite BM25+CJK index synchronized with active distilled skills in skills_vault/index.json."""
@@ -2342,6 +2348,163 @@ class VoiceRobotBrain:
                 if not gate["ok"]:
                     raise RuntimeError(f"Safe stow re-verify failed: {gate['error']}")
         return stow_src_file, stow_ibc_file, code
+
+    def _ensure_constitution_gateway_skill(self) -> Tuple[Path, Path]:
+        """
+        Build & Ed25519+TCB sign the single front-door constitutional gateway skill (`_sys_constitution_gateway.infal`).
+        Routes ALL auxiliary hardware writes (closed-claw safe open, hold-brake E-stop, torque-off E-stop,
+        and explicit E-stop reset) exclusively through `roarm_constitution.infal` — zero raw Python HTTP write bypasses.
+        """
+        gw_src_file = VAULT_DIR / "_sys_constitution_gateway.infal"
+        gw_ibc_file = VAULT_DIR / "_sys_constitution_gateway.ibc.json"
+        host_only = self.robot_addr.split(":")[0]
+        extra_domain = f'\n底线：允许域名 "{host_only}"' if host_only not in ("127.0.0.1", "192.168.4.1") else ""
+        code = f"""程序：宪法级机械臂正门网关
+底线：禁止整数溢出
+底线：允许域名 "127.0.0.1"
+底线：允许域名 "192.168.4.1"{extra_domain}
+底线：最大步数 800000
+底线：最大本地操作 200000
+底线：最大外部调用 120
+
+引入 "../roarm_constitution.infal" 作为 机械臂
+
+定义方法 执行正门指令，接收（设备地址 为 文本，操作 为 文本），返回 字典<文本, 任意>
+  故障兜底
+    如果 操作 等于 "open_claw" 则
+      尝试
+        设 _急停 为 机械臂.机械臂悬停锁止(设备地址)
+      捕获 _忽略
+        设 _空 为 0
+  如果 操作 等于 "open_claw" 则
+    返回 机械臂.安全复位空爪(设备地址)
+  如果 操作 等于 "hold_brake" 则
+    返回 机械臂.机械臂悬停锁止(设备地址)
+  如果 操作 等于 "torque_off" 则
+    返回 机械臂.机械臂急停卸力(设备地址)
+  如果 操作 等于 "estop_reset" 则
+    返回 机械臂.安全复位急停(设备地址)
+  抛出 "CONSTITUTION_GATEWAY_UNKNOWN_OP:" 拼上 操作
+
+测试 校验正门网关宪法边界
+  设 合法 为 机械臂.校验机械臂安全目标(235, 0, 55, 16)
+  设 红区 为 机械臂.校验机械臂安全目标(240, -160, 55, 16)
+  断言 合法["safe"] 等于 真 且 红区["safe"] 等于 假，说明 "正门网关受 3D 围栏与红区约束"
+
+设 参数们 为 proc.args()
+如果 长度(参数们) 至少 2 则
+  设 地址 为 净化(参数们[0])
+  设 操作 为 净化(参数们[1])
+  打印 转JSON(执行正门指令(地址, 操作))
+否则
+  打印 转JSON({{"ok": 真, "dryRun": 真}})
+"""
+        need_build = (
+            (not gw_src_file.is_file())
+            or (not gw_ibc_file.is_file())
+            or (gw_src_file.read_text(encoding="utf-8") != code)
+            or (gw_ibc_file.stat().st_mtime < CONSTITUTION_FILE.stat().st_mtime)
+        )
+        if need_build:
+            VAULT_DIR.mkdir(parents=True, exist_ok=True)
+            gw_src_file.write_text(code, encoding="utf-8")
+            gate = self._run_4stage_gate(gw_src_file, gw_ibc_file, code, human_confirmed_l2=True)
+            if not gate["ok"]:
+                raise RuntimeError(f"Constitution gateway skill gate failed: {gate['error']}")
+        else:
+            v_code, _, _ = run_infal(self.infal_bin, ["verify", str(gw_ibc_file), "--pubkey", str(self.pub_path), "--tcb-audit", "--json"])
+            if v_code != 0:
+                gw_src_file.write_text(code, encoding="utf-8")
+                gate = self._run_4stage_gate(gw_src_file, gw_ibc_file, code, human_confirmed_l2=True)
+                if not gate["ok"]:
+                    raise RuntimeError(f"Constitution gateway re-verify failed: {gate['error']}")
+        return gw_src_file, gw_ibc_file
+
+    def _run_constitution_gateway(
+        self,
+        op: str,
+        *,
+        cancellable: bool = False,
+        expected_gen: Optional[int] = None,
+        timeout: float = 15.0,
+    ) -> Dict[str, Any]:
+        """Execute an auxiliary hardware action exclusively through the signed Infal constitution gateway."""
+        try:
+            gw_src, gw_ibc = self._ensure_constitution_gateway_skill()
+        except Exception as exc:
+            return {"ok": False, "via_constitution": True, "error": f"CONSTITUTION_GATEWAY_SEAL_FAILED: {exc}", "raw": ""}
+
+        if self.harness is not None and hasattr(self.harness, "kernel") and hasattr(self.harness.kernel, "run_verified_skill"):
+            res = self.harness.kernel.run_verified_skill(
+                gw_src,
+                gw_ibc,
+                self.pub_path,
+                args=[self.robot_addr, op],
+                cwd=BASE_DIR,
+                timeout=timeout,
+                cancel_token=(self.cancel_token if cancellable else None),
+                expected_generation=(expected_gen if cancellable else None),
+            )
+            rc = int(res.get("exit_code", -1))
+            r_out = str(res.get("stdout") or "")
+            r_err = str(res.get("stderr") or "")
+            cancelled = bool(res.get("cancelled", False))
+        else:
+            v_code, v_out, v_err = run_infal(
+                self.infal_bin, ["verify", str(gw_ibc), "--pubkey", str(self.pub_path), "--tcb-audit", "--json"]
+            )
+            if v_code != 0:
+                return {
+                    "ok": False,
+                    "via_constitution": True,
+                    "error": f"SIGNED_SKILL_VERIFY_FAILED: {(v_out + ' ' + v_err).strip()[:240]}",
+                    "raw": (v_out + "\n" + v_err).strip(),
+                }
+            if cancellable:
+                rc, r_out, r_err, cancelled = self._run_infal_cancellable(
+                    ["run", str(gw_src), "--", self.robot_addr, op],
+                    expected_gen=expected_gen,
+                    timeout=timeout,
+                )
+            else:
+                rc, r_out, r_err = run_infal(
+                    self.infal_bin, ["run", str(gw_src), "--", self.robot_addr, op], timeout=timeout
+                )
+                cancelled = False
+
+        combined = (r_out + "\n" + r_err).strip()
+        if cancelled:
+            return {
+                "ok": False,
+                "via_constitution": True,
+                "cancelled": True,
+                "error": combined or "ABORT_ESTOP_ACTIVE: 正门宪法指令被急停抢占取消",
+                "raw": combined,
+            }
+
+        parsed: Optional[Dict[str, Any]] = None
+        for line in reversed(r_out.splitlines()):
+            s = line.strip()
+            if s.startswith("OUT>"):
+                s = s[4:].strip()
+            if s.startswith("{") and s.endswith("}"):
+                try:
+                    cand = json.loads(s)
+                    if isinstance(cand, dict):
+                        parsed = cand
+                        break
+                except Exception:
+                    pass
+
+        if rc == 0 and isinstance(parsed, dict) and parsed.get("ok") is True:
+            return {"ok": True, "via_constitution": True, "payload": parsed, "raw": combined}
+        return {
+            "ok": False,
+            "via_constitution": True,
+            "payload": parsed,
+            "error": combined[:400] or f"CONSTITUTION_GATEWAY_FAILED (rc={rc})",
+            "raw": combined,
+        }
 
     def _run_infal_cancellable(
         self,
@@ -3684,7 +3847,7 @@ class VoiceRobotBrain:
                 "detail": f"Ed25519 + SHA-256 ({actual_src_sha[:12]}...) 完好无损，直接复用第 {existing.get('reuse_count', 0) + 1} 次（{obj_label} → {dst_label}）",
             })
             is_safety_block = self._execute_verified_skill_with_guards(
-                skill_file, skill_src_text, run_args, record, expected_gen=expected_gen, baseline_snap=sim_snap
+                skill_file, skill_src_text, run_args, record, expected_gen=expected_gen, baseline_snap=sim_snap, ibc_file=ibc_file
             )
             if record["ok"] and not is_safety_block:
                 existing["reuse_count"] = int(existing.get("reuse_count", 0)) + 1
@@ -3783,7 +3946,7 @@ class VoiceRobotBrain:
             return record
 
         is_safety_block = self._execute_verified_skill_with_guards(
-            skill_file, record["code"], run_args, record, expected_gen=expected_gen, baseline_snap=sim_snap
+            skill_file, record["code"], run_args, record, expected_gen=expected_gen, baseline_snap=sim_snap, ibc_file=ibc_file
         )
 
         # Skill Distillation Gate: only persist pure parameterized `atomic_reusable` skills that ran without runtime bugs!
@@ -3836,15 +3999,18 @@ class VoiceRobotBrain:
         record: Dict[str, Any],
         expected_gen: Optional[int] = None,
         baseline_snap: Optional[Dict[str, Any]] = None,
+        ibc_file: Optional[Path] = None,
     ) -> bool:
         """
-        Unified guarded runtime execution delegated to `infal_harness.ExecutionGuardPipeline`:
+        Unified guarded front-door execution delegated to `infal_harness.ExecutionGuardPipeline.execute_signed_skill`:
           - Continuous baseline: captures entry `baseline_signal` so any collision/reset before execution aborts with 0 commands.
-          - Pre-interlock: Latched E-stop + ground-truth support-surface drop guard + empty-claw safety reset.
-          - Runner: Cancellable Infal runtime execution (`infal run`) + safety/bus classification.
-          - Post-verifier: Built-in E-stop/crash abort + closed-loop grasp-slip detection + 1-attempt automatic re-grasp recovery.
+          - Pre-interlock: Strictly read-only Latched E-stop + ground-truth support-surface drop guard.
+          - Front-door runner: Cryptographically verified Ed25519 + 12/12 MIT TCB `.ibc.json` / `.infal` execution;
+            closed empty claw reset is routed exclusively through the signed constitutional gateway (`安全复位空爪`).
+          - Post-verifier: Built-in E-stop/crash abort + closed-loop grasp-slip detection + 1-attempt constitutional re-grasp recovery.
         Returns True iff a safety/bus/grasp-slip block was triggered.
         """
+        eff_ibc = ibc_file if ibc_file is not None else skill_file.with_suffix(".ibc.json")
         if ExecutionGuardPipeline is not None:
             entry_snap = baseline_snap if isinstance(baseline_snap, dict) else self.get_live_snapshot()
             gov = self.harness.governance if self.harness is not None else None
@@ -3861,8 +4027,7 @@ class VoiceRobotBrain:
                 return roarm_to_runtime_signal(s)
 
             def _pre_drop_and_claw(_ctx: Dict[str, Any]) -> Any:
-                # Pure read-only preflight check: NEVER issue hardware commands (such as T:106 open-claw)
-                # BEFORE Phase 2 baseline continuity, incident, and estop checks have passed!
+                # Strictly read-only preflight check: NEVER issue hardware writes inside pre-interlocks!
                 pre_snap = self.get_live_snapshot()
                 exec_raw_box["pre"] = pre_snap
                 drop_err = _check_preflight_drop_safety(skill_code, run_args, pre_snap, load_constitution_profile())
@@ -3873,9 +4038,9 @@ class VoiceRobotBrain:
                     )
                 return InterlockResult(ok=True)
 
-            def _run_skill(_ctx: Dict[str, Any]) -> Dict[str, Any]:
-                # Only AFTER Phase 0 + Phase 1 + Phase 2 baseline/incident/estop gates ALL pass,
-                # reset an empty closed claw prior to launching the Infal skill.
+            def _before_exec_const_open_claw(_ctx: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+                # Runs ONLY AFTER Phase 0 + Phase 1 + Phase 2 baseline/incident/estop gates ALL pass.
+                # If empty claw is closed, resets it EXCLUSIVELY via signed `roarm_constitution.infal` (`安全复位空爪`) — zero raw Python HTTP!
                 live_s = exec_raw_box["last"] if isinstance(exec_raw_box.get("last"), dict) else self.get_live_snapshot()
                 exec_raw_box["pre"] = live_s
                 if self.cancel_token.is_cancelled(expected_gen) or _snap_is_estopped(live_s):
@@ -3889,23 +4054,37 @@ class VoiceRobotBrain:
                 arm_s = live_s.get("arm") if isinstance(live_s.get("arm"), dict) else {}
                 objs_s = live_s.get("objects") if isinstance(live_s.get("objects"), list) else []
                 if not any(isinstance(o, dict) and o.get("held") for o in objs_s) and float(arm_s.get("t", 1.5)) >= 2.55:
-                    try:
-                        urllib.request.urlopen(f"http://{self.robot_addr}/js?json=%7B%22T%22:106,%22cmd%22:1.50,%22spd%22:0,%22acc%22:10%7D", timeout=3).read()
-                    except Exception:
-                        pass
-                r_code, r_out, r_err, cancelled = self._run_infal_cancellable(
-                    ["run", str(skill_file), "--", *run_args],
-                    expected_gen=expected_gen,
-                    timeout=25.0,
-                )
-                combined = (r_out + "\n" + r_err).strip()
-                if cancelled:
+                    gw_res = self._run_constitution_gateway("open_claw", cancellable=True, expected_gen=expected_gen)
+                    if not gw_res.get("ok"):
+                        is_can = bool(gw_res.get("cancelled", False))
+                        return {
+                            "ok": False,
+                            "blocked": True,
+                            "error_code": "ABORT_ESTOP_ACTIVE" if is_can else "RUNTIME_SAFETY_OR_BUS_BLOCK",
+                            "stdout": str(gw_res.get("raw") or ""),
+                            "error": str(gw_res.get("error") or "安全复位空爪失败"),
+                        }
+                    exec_raw_box["pre"] = self.get_live_snapshot()
+                return None
+
+            def _classify_exec(raw_exec: Dict[str, Any]) -> Dict[str, Any]:
+                r_code = int(raw_exec.get("exit_code", -1))
+                combined = (str(raw_exec.get("stdout") or "") + "\n" + str(raw_exec.get("stderr") or "")).strip()
+                if raw_exec.get("cancelled"):
                     return {
                         "ok": False,
                         "blocked": True,
                         "error_code": "ABORT_ESTOP_ACTIVE",
                         "stdout": combined,
                         "error": combined or "ABORT_ESTOP_ACTIVE: 运行中被急停抢占终止",
+                    }
+                if raw_exec.get("error_code") in ("VAULT_TAMPER_DETECTED", "SIGNED_SKILL_VERIFY_FAILED", "SIGNED_SKILL_MISSING"):
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "error_code": str(raw_exec.get("error_code")),
+                        "stdout": combined,
+                        "error": str(raw_exec.get("error") or combined),
                     }
                 is_blk = (
                     "SAFETY_ENVELOPE_BLOCKED" in combined
@@ -3920,6 +4099,22 @@ class VoiceRobotBrain:
                     "stdout": combined,
                     "error": combined,
                 }
+
+            def _run_skill(_ctx: Dict[str, Any]) -> Dict[str, Any]:
+                pre_abort = _before_exec_const_open_claw(_ctx)
+                if pre_abort is not None:
+                    return pre_abort
+                r_code, r_out, r_err, cancelled = self._run_infal_cancellable(
+                    ["run", str(skill_file), "--", *run_args],
+                    expected_gen=expected_gen,
+                    timeout=25.0,
+                )
+                return _classify_exec({
+                    "exit_code": r_code,
+                    "stdout": r_out,
+                    "stderr": r_err,
+                    "cancelled": cancelled,
+                })
 
             def _post_grasp_verify(_ctx: Dict[str, Any], _pre_sig: Any, _post_sig: Any) -> Any:
                 pre_snap = exec_raw_box["pre"] or self.get_live_snapshot()
@@ -3942,24 +4137,44 @@ class VoiceRobotBrain:
             def _before_retry_open_claw(_ctx: Dict[str, Any], _vres: Any, _attempt: int) -> None:
                 if self.cancel_token.is_cancelled(expected_gen) or _snap_is_estopped(self.get_live_snapshot()):
                     return
-                try:
-                    urllib.request.urlopen(f"http://{self.robot_addr}/js?json=%7B%22T%22:106,%22cmd%22:1.50,%22spd%22:0,%22acc%22:10%7D", timeout=3).read()
-                except Exception:
-                    pass
+                self._run_constitution_gateway("open_claw", cancellable=True, expected_gen=expected_gen)
                 exec_raw_box["pre"] = self.get_live_snapshot()
 
             pipe.add_pre_interlock("drop_and_claw_guard", _pre_drop_and_claw)
             pipe.add_post_verifier("grasp_slip_verify", _post_grasp_verify)
             pipe.set_before_retry(_before_retry_open_claw)
 
-            g_res = pipe.execute_guarded(
-                {},
-                _run_skill,
-                signal_provider=_exec_signal,
-                cancel_token=self.cancel_token,
-                expected_generation=expected_gen,
-                baseline_signal=roarm_to_runtime_signal(entry_snap),
-            )
+            if (
+                self.harness is not None
+                and hasattr(self.harness, "kernel")
+                and hasattr(pipe, "execute_signed_skill")
+                and eff_ibc.is_file()
+            ):
+                g_res = pipe.execute_signed_skill(
+                    kernel=self.harness.kernel,
+                    src_path=skill_file,
+                    ibc_path=eff_ibc,
+                    pub_key=self.pub_path,
+                    args=run_args,
+                    context={},
+                    signal_provider=_exec_signal,
+                    cancel_token=self.cancel_token,
+                    expected_generation=expected_gen,
+                    baseline_signal=roarm_to_runtime_signal(entry_snap),
+                    before_exec_hook=_before_exec_const_open_claw,
+                    result_classifier=_classify_exec,
+                    cwd=BASE_DIR,
+                    timeout=25.0,
+                )
+            else:
+                g_res = pipe.execute_guarded(
+                    {},
+                    _run_skill,
+                    signal_provider=_exec_signal,
+                    cancel_token=self.cancel_token,
+                    expected_generation=expected_gen,
+                    baseline_signal=roarm_to_runtime_signal(entry_snap),
+                )
             for st in g_res.get("stages", []):
                 if st.get("code") == "CLOSED_LOOP_RECOVERED":
                     st = {**st, "name": "🔁 闭环抓取自检与自动重抓恢复"}
@@ -3973,7 +4188,11 @@ class VoiceRobotBrain:
             record["ok"] = False
             err_code = g_res.get("error_code", "")
             record["exec_output"] = g_res.get("error") or (g_res.get("execution") or {}).get("stdout", "")
-            if err_code in ("ESTOP_MIDAIR_DROP", "RUNTIME_SAFETY_OR_BUS_BLOCK", "ABORT_ESTOP_ACTIVE", "ESTOP_LATCHED", "PHYSICAL_CRASH_DETECTED") or g_res.get("runtime_estop_triggered"):
+            if err_code in (
+                "ESTOP_MIDAIR_DROP", "RUNTIME_SAFETY_OR_BUS_BLOCK", "ABORT_ESTOP_ACTIVE",
+                "ESTOP_LATCHED", "PHYSICAL_CRASH_DETECTED",
+                "VAULT_TAMPER_DETECTED", "SIGNED_SKILL_VERIFY_FAILED", "SIGNED_SKILL_MISSING",
+            ) or g_res.get("runtime_estop_triggered"):
                 record["blocked"] = True
                 record["runtime_estop_triggered"] = True
                 if err_code == "RUNTIME_SAFETY_OR_BUS_BLOCK":
@@ -3989,7 +4208,7 @@ class VoiceRobotBrain:
                 return True
             return False
 
-        # Fallback if standalone infal-harness is unavailable
+        # Fallback if standalone infal-harness is unavailable (STILL 100% constitutional front-door, zero Python HTTP writes!)
         pre_snap = self.sim_state.snapshot()
         drop_err = _check_preflight_drop_safety(skill_code, run_args, pre_snap, load_constitution_profile())
         if drop_err:
@@ -4005,12 +4224,15 @@ class VoiceRobotBrain:
             })
             return True
 
-        # If verified empty-handed (no object held) yet gripper is left closed from a prior slip/fault, open it safely before motion
+        # If verified empty-handed yet gripper is left closed from a prior slip/fault, open it via signed constitution gateway
         if not any(o.get("held") for o in pre_snap["objects"]) and float(pre_snap["arm"].get("t", 1.5)) >= 2.55:
-            try:
-                urllib.request.urlopen(f"http://{self.robot_addr}/js?json=%7B%22T%22:106,%22cmd%22:1.50,%22spd%22:0,%22acc%22:10%7D", timeout=3).read()
-            except Exception:
-                pass
+            gw_fb = self._run_constitution_gateway("open_claw", cancellable=True, expected_gen=expected_gen)
+            if not gw_fb.get("ok"):
+                record["ok"] = False
+                record["blocked"] = True
+                record["runtime_estop_triggered"] = True
+                record["exec_output"] = str(gw_fb.get("error") or "安全复位空爪失败")
+                return True
 
         r_code, r_out, r_err = run_infal(self.infal_bin, ["run", str(skill_file), "--", *run_args], timeout=25.0)
         combined = (r_out + "\n" + r_err).strip()
@@ -4039,11 +4261,8 @@ class VoiceRobotBrain:
             post_snap = self.sim_state.snapshot()
             slip = None if post_snap["arm"].get("estop") else _detect_grasp_slip(skill_code, run_args, pre_snap, post_snap)
             if slip is not None:
-                # Re-open empty closed gripper before closed-loop re-grasp retry
-                try:
-                    urllib.request.urlopen(f"http://{self.robot_addr}/js?json=%7B%22T%22:106,%22cmd%22:1.50,%22spd%22:0,%22acc%22:10%7D", timeout=3).read()
-                except Exception:
-                    pass
+                # Re-open empty closed gripper exclusively through signed constitution gateway before retry
+                self._run_constitution_gateway("open_claw", cancellable=True, expected_gen=expected_gen)
                 t_retry = time.monotonic()
                 r2_code, r2_out, r2_err = run_infal(self.infal_bin, ["run", str(skill_file), "--", *run_args], timeout=25.0)
                 retry_ms = round((time.monotonic() - t_retry) * 1000, 1)
@@ -4074,65 +4293,74 @@ class VoiceRobotBrain:
         return False
 
     def hold_brake_stop(self) -> Dict[str, Any]:
-        """Level-1 Hold-Brake E-Stop: latches servo torque LOCKED (`T:210 cmd:1 hold:1`) AND immediately preempts all active Infal tasks."""
+        """Level-1 Hold-Brake E-Stop: immediately preempts active Infal tasks and executes `机械臂悬停锁止` via signed constitution gateway."""
         preempted = self.cancel_token.cancel("HOLD_BRAKE_ESTOP")
-        url = f"http://{self.robot_addr}/js?json=%7B%22T%22:210,%22cmd%22:1,%22hold%22:1%7D"
-        try:
-            with urllib.request.urlopen(url, timeout=3) as resp:
-                status = int(getattr(resp, "status", 200))
-                raw = resp.read().decode("utf-8", errors="replace")
-            parsed = json.loads(raw)
-            if status != 200 or not isinstance(parsed, dict) or parsed.get("ok") is not True:
-                return {"ok": False, "error": f"ESTOP_ACK_FAILED: status={status} body={raw[:160]}", "preempted_tasks": preempted}
+        gw = self._run_constitution_gateway("hold_brake", cancellable=False, timeout=8.0)
+        if not gw.get("ok"):
             return {
-                "ok": True,
-                "action": "HOLD_BRAKE_LOCKED",
-                "estop": True,
-                "torque_lock": True,
+                "ok": False,
+                "via_constitution": True,
+                "error": f"ESTOP_ACK_FAILED: {gw.get('error', '')}",
                 "preempted_tasks": preempted,
                 "robot": self.robot_addr,
-                "raw": raw,
+                "raw": str(gw.get("raw") or ""),
             }
-        except Exception as exc:
-            return {"ok": False, "error": str(exc), "preempted_tasks": preempted}
+        return {
+            "ok": True,
+            "via_constitution": True,
+            "action": "HOLD_BRAKE_LOCKED",
+            "estop": True,
+            "torque_lock": True,
+            "preempted_tasks": preempted,
+            "robot": self.robot_addr,
+            "raw": str(gw.get("raw") or ""),
+        }
 
     def emergency_stop(self) -> Dict[str, Any]:
-        """Level-2 Torque-OFF E-Stop (`T:210 cmd:0`): latches torque-off AND immediately preempts all active Infal tasks."""
+        """Level-2 Torque-OFF E-Stop: immediately preempts active Infal tasks and executes `机械臂急停卸力` via signed constitution gateway."""
         preempted = self.cancel_token.cancel("TORQUE_OFF_ESTOP")
-        url = f"http://{self.robot_addr}/js?json=%7B%22T%22:210,%22cmd%22:0%7D"
-        try:
-            with urllib.request.urlopen(url, timeout=3) as resp:
-                status = int(getattr(resp, "status", 200))
-                raw = resp.read().decode("utf-8", errors="replace")
-            parsed = json.loads(raw)
-            if status != 200 or not isinstance(parsed, dict) or parsed.get("ok") is not True:
-                return {"ok": False, "error": f"ESTOP_ACK_FAILED: status={status} body={raw[:160]}", "preempted_tasks": preempted}
+        gw = self._run_constitution_gateway("torque_off", cancellable=False, timeout=8.0)
+        if not gw.get("ok"):
             return {
-                "ok": True,
-                "action": "TORQUE_ESTOP_RELEASED",
-                "estop": True,
-                "torque_lock": False,
+                "ok": False,
+                "via_constitution": True,
+                "error": f"ESTOP_ACK_FAILED: {gw.get('error', '')}",
                 "preempted_tasks": preempted,
                 "robot": self.robot_addr,
-                "raw": raw,
+                "raw": str(gw.get("raw") or ""),
             }
-        except Exception as exc:
-            return {"ok": False, "error": str(exc), "preempted_tasks": preempted}
+        return {
+            "ok": True,
+            "via_constitution": True,
+            "action": "TORQUE_ESTOP_RELEASED",
+            "estop": True,
+            "torque_lock": False,
+            "preempted_tasks": preempted,
+            "robot": self.robot_addr,
+            "raw": str(gw.get("raw") or ""),
+        }
 
     def reset_estop(self) -> Dict[str, Any]:
-        """Explicit human-authorized E-Stop reset (`T:210 cmd:1` without hold): clears latched E-stop and restores torque lock."""
-        url = f"http://{self.robot_addr}/js?json=%7B%22T%22:210,%22cmd%22:1,%22hold%22:0%7D"
-        try:
-            with urllib.request.urlopen(url, timeout=3) as resp:
-                status = int(getattr(resp, "status", 200))
-                raw = resp.read().decode("utf-8", errors="replace")
-            parsed = json.loads(raw)
-            if status != 200 or not isinstance(parsed, dict) or parsed.get("ok") is not True:
-                return {"ok": False, "error": f"ESTOP_RESET_ACK_FAILED: status={status} body={raw[:160]}"}
-            self.cancel_token.reset()
-            return {"ok": True, "action": "ESTOP_RESET", "estop": False, "torque_lock": True, "robot": self.robot_addr, "raw": raw}
-        except Exception as exc:
-            return {"ok": False, "error": str(exc)}
+        """Explicit human-authorized E-Stop reset: executes `安全复位急停` exclusively via signed constitution gateway."""
+        gw = self._run_constitution_gateway("estop_reset", cancellable=False, timeout=8.0)
+        if not gw.get("ok"):
+            return {
+                "ok": False,
+                "via_constitution": True,
+                "error": f"ESTOP_RESET_ACK_FAILED: {gw.get('error', '')}",
+                "robot": self.robot_addr,
+                "raw": str(gw.get("raw") or ""),
+            }
+        self.cancel_token.reset()
+        return {
+            "ok": True,
+            "via_constitution": True,
+            "action": "ESTOP_RESET",
+            "estop": False,
+            "torque_lock": True,
+            "robot": self.robot_addr,
+            "raw": str(gw.get("raw") or ""),
+        }
 
     def calibrate_vision(
         self,
