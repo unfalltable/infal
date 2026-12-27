@@ -45,11 +45,9 @@ from vision_bridge import HandEyeCalibrator, VisionStabilizer
 
 BASE_DIR = Path(__file__).resolve().parent
 SIBLING_HARNESS_DIR = BASE_DIR.parent.parent.parent / "infal-harness"
-SDK_PY_DIR = BASE_DIR.parent.parent / "sdks" / "python"
-# Insert fallback SDK first, then standalone `infal-harness` repo at index 0 so standalone repo takes precedence!
-for _p in (SDK_PY_DIR, SIBLING_HARNESS_DIR):
-    if _p.is_dir() and str(_p) not in sys.path:
-        sys.path.insert(0, str(_p))
+# Prefer standalone `infal-harness` sibling repo when running from a multi-repo checkout
+if SIBLING_HARNESS_DIR.is_dir() and str(SIBLING_HARNESS_DIR) not in sys.path:
+    sys.path.insert(0, str(SIBLING_HARNESS_DIR))
 from offline_nlp_gate import (  # Upper-layer offline NLP regex frontend (Demo 13 owned, outside infal-harness)
     IntentAction,
     IntentClarificationGate,
@@ -353,6 +351,8 @@ def auto_detect_infal(explicit: str = "") -> str:
     if explicit and Path(explicit).is_file():
         return str(Path(explicit).resolve())
     candidates = [
+        BASE_DIR.parent.parent / "release-staging" / "v0.60.1" / "infal-v0.60.1-windows-x86_64.exe",
+        BASE_DIR.parent.parent / "release-staging" / "v0.60.1" / "infal-v0.60.1-linux-x86_64",
         BASE_DIR.parent.parent / "release-staging" / "v0.60.0" / "infal-v0.60.0-windows-x86_64.exe",
         BASE_DIR.parent.parent / "release-staging" / "v0.60.0" / "infal-v0.60.0-linux-x86_64",
         Path("infal.exe"),

@@ -38,21 +38,21 @@ Supports zero-dependency `infal mcp` JSON-RPC bridge (`checkSource`, `runSource`
 
 ---
 
-## Upper-Layer Long-Running Agent & Robot Harness (`infal-harness`)
+## Standalone Agent & Runtime Harness (`infal-harness v0.2.0`)
 
-The upper-layer cognitive, memory, skill distillation, multi-step atomic composition, closed-loop guard, and constitutional governance SDK is now maintained in its own dedicated standalone repository:
+`sdks/` in this repository is strictly for **host embedding (`infal_embed`)**. The verifiable runtime, bounded agent memory, skill distillation, multi-step atomic composition, strict `RuntimeSignal` / `DecisionGate` guard, and constitutional governance harness is maintained in its own dedicated MIT repository:
 
-- **Repository**: [https://github.com/unfalltable/infal-harness](https://github.com/unfalltable/infal-harness)
+- **Repository**: [https://github.com/unfalltable/infal-harness](https://github.com/unfalltable/infal-harness) (see [`CONTRACT.md`](https://github.com/unfalltable/infal-harness/blob/main/CONTRACT.md) for strict adapter contracts & explicit non-goals)
 - **Install (Zero Third-Party Dependencies — Pure Python 3 Stdlib + SQLite WAL)**:
 
 ```bash
 pip install git+https://github.com/unfalltable/infal-harness.git
 ```
 
-Core capabilities verified in `infal-harness` (`11/11` tests `H01–H11`):
-- **4-Tier Bounded SQLite Memory (`MemoryStore`)**: Tier 0 live world state, Tier 1 bounded sliding working window, Tier 2 upsert semantic facts/origins, Tier 3 cold episodic archive (keeps planner prompts strictly `O(1)` over months of operation).
-- **Scalable Ed25519 Signed Skill Vault (`SkillVaultManager`)**: Sub-50ms BM25 + CJK-bigram Top-K recall (`~31–36 ms` over `1,003` skills, prompt `~2,415` chars), optional `embed_fn` Hybrid RRF semantic recall, high-frequency Fast-Path, Fail-Closed SHA-256 + Ed25519 + 12/12 MIT TCB verification, Cold-skill GC, and atomic fail-closed skill consolidation.
-- **Task ≠ Skill Distillation & Anti-Hardcoding (`SkillDistiller`, `audit_no_hardcoded_literals`)**: Statically rejects hardcoded coordinates/entity literals in reusable skills; distinguishes `atomic_reusable` skills from `ephemeral_once` one-off runs (verified & auto-cleaned without polluting the Vault).
+Core capabilities verified in `infal-harness v0.2.0` (`23/23` tests `H01–H23` + `7/7` `minimal_agent.py`):
+- **4-Tier Bounded SQLite Memory (`MemoryStore`)**: Tier 0 live world state, Tier 1 bounded sliding working window, Tier 2 upsert semantic facts/origins, Tier 3 cold episodic archive (keeps Cloud/Local LLM planner prompts strictly `O(1)`).
+- **Scalable Ed25519 Signed Skill Vault (`SkillVaultManager`)**: Sub-2ms cached inverted-index BM25 + CJK-bigram Top-K recall over `1,000+` skills, optional `embed_fn` Hybrid RRF semantic recall, high-frequency Fast-Path, Fail-Closed SHA-256 + Ed25519 + 12/12 MIT TCB verification, Cold-skill GC, and atomic fail-closed skill consolidation.
+- **Task ≠ Skill Distillation & Anti-Hardcoding (`SkillDistiller`, `audit_no_hardcoded_literals`)**: Statically rejects hardcoded literals in reusable skills; distinguishes `atomic_reusable` skills from `ephemeral_once` one-off runs.
 - **Multi-Step Atomic Composition (`PlanComposer` / `COMPOSE`)**: Decomposes composite tasks into ordered atomic steps with **per-step live world-state re-sensing** (`arg_resolver`), fail-fast stopping, and zero composite-skill Vault bloat.
-- **Pluggable Closed-Loop Guards (`ExecutionGuardPipeline`)**: Composable `pre_interlocks` (zero-execution hard block) + `post_verifiers` + bounded `before_retry` auto-recovery.
-- **L1 / L2 / L3 Constitution Governor (`ConstitutionGovernor`)**: Enforces Separation of Powers (`human_confirmed=True` required), live `infal check/test` + Ed25519/TCB signing, and automatic Vault invalidation cascade.
+- **Thin Strictly-Typed Runtime Guards & Decision Gate (`ExecutionGuardPipeline`, `RuntimeSignal`, `DecisionGate`)**: Process preemption (`ExecutionCancelToken`), multiset incident tracking, Phase-0 transient continuity, governance-bounded retry, and fail-closed `ADAPTER_CONTRACT_VIOLATION` rejection on malformed adapter payloads.
+- **Self-Hosted `.infal` Governance Kernel & Audit Chain (`GovernanceKernelBridge`, `ConstitutionGovernor`)**: Separation of Powers (`human_confirmed=True` required) adjudicated by an Ed25519 + TCB-verified `.infal` kernel with a SHA-256 hash-chained SQLite audit log.
