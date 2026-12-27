@@ -132,9 +132,11 @@ ROBOTICS_IMPOSSIBILITY_RULES: List[Dict[str, Any]] = [
 
 
 def roarm_is_estopped(snap: Optional[Dict[str, Any]]) -> bool:
-    """RoArm-M2-S domain adapter: inspect nested `arm` torque-lock / estop-mode telemetry."""
+    """RoArm-M2-S domain adapter: inspect top-level & nested `arm` estop/torque-lock telemetry safely."""
     if not isinstance(snap, dict):
         return False
+    if snap.get("estop") is True:
+        return True
     arm = snap.get("arm")
     if isinstance(arm, dict):
         if bool(arm.get("estop")):
@@ -142,7 +144,13 @@ def roarm_is_estopped(snap: Optional[Dict[str, Any]]) -> bool:
         if arm.get("torque_lock") is False or arm.get("torqueLock") is False:
             return True
         for key in ("estop_mode", "estopMode", "halt_mode"):
-            mode = str(arm.get(key) or "").strip().upper()
+            raw_mode = arm.get(key)
+            if raw_mode is None:
+                continue
+            if not isinstance(raw_mode, str):
+                # Corrupt/non-string estop mode (e.g. huge int) fails closed as halted without str() ValueError
+                return True
+            mode = raw_mode.strip().upper()
             if mode in ("HOLD_BRAKE", "TORQUE_OFF", "LOCKED", "HALTED", "EMERGENCY_STOP"):
                 return True
     return False
@@ -350,14 +358,19 @@ def format_l1_l3_summary(prof: Dict[str, Any]) -> str:
 def auto_detect_infal(explicit: str = "") -> str:
     if explicit and Path(explicit).is_file():
         return str(Path(explicit).resolve())
-    candidates = [
-        BASE_DIR.parent.parent / "release-staging" / "v0.60.1" / "infal-v0.60.1-windows-x86_64.exe",
-        BASE_DIR.parent.parent / "release-staging" / "v0.60.1" / "infal-v0.60.1-linux-x86_64",
-        BASE_DIR.parent.parent / "release-staging" / "v0.60.0" / "infal-v0.60.0-windows-x86_64.exe",
-        BASE_DIR.parent.parent / "release-staging" / "v0.60.0" / "infal-v0.60.0-linux-x86_64",
-        Path("infal.exe"),
-        Path("infal"),
-    ]
+    is_win = (os.name == "nt")
+    if is_win:
+        candidates = [
+            BASE_DIR.parent.parent / "release-staging" / "v0.60.1" / "infal-v0.60.1-windows-x86_64.exe",
+            BASE_DIR.parent.parent / "release-staging" / "v0.60.0" / "infal-v0.60.0-windows-x86_64.exe",
+            Path("infal.exe"),
+        ]
+    else:
+        candidates = [
+            BASE_DIR.parent.parent / "release-staging" / "v0.60.1" / "infal-v0.60.1-linux-x86_64",
+            BASE_DIR.parent.parent / "release-staging" / "v0.60.0" / "infal-v0.60.0-linux-x86_64",
+            Path("infal"),
+        ]
     for c in candidates:
         if c.is_file():
             return str(c.resolve())
@@ -3052,9 +3065,10 @@ class VoiceRobotBrain:
                     t_plan = time.monotonic()
                     low_u = first_clause.lower()
                     dst_resolved: Optional[Tuple[int, int, int, str]] = None
+                    held_label = _safe_obj_label(held_obj, "手持物体")
                     if any(k in low_u for k in ["原位", "放回", "归位", "origin"]):
                         ox, oy, oz = int(held_obj.get("origin_x", 245)), int(held_obj.get("origin_y", 95)), int(held_obj.get("origin_z", 55))
-                        dst_resolved = (ox, oy, oz, f"{held_obj['name']}原位({ox},{oy},{oz})")
+                        dst_resolved = (ox, oy, oz, f"{held_label}原位({ox},{oy},{oz})")
                     elif cloud_active:
                         try:
                             plan, plan_src = call_cloud_llm_planner(
@@ -3068,7 +3082,7 @@ class VoiceRobotBrain:
                                 "name": f"🧠 云端 AI 大脑持物续接规划 ({plan_src})",
                                 "ok": True,
                                 "ms": round((time.monotonic() - t_plan) * 1000, 1),
-                                "detail": f"检测到正持物【{held_obj['name']}】，直连宪法级防摔落桌至 ({dx},{dy},{dz}) · 理由：{plan.get('reason','')}",
+                                "detail": f"检测到正持物【{held_label}】，直连宪法级防摔落桌至 ({dx},{dy},{dz}) · 理由：{plan.get('reason','')}",
                             }
                         except Exception:
                             dst_resolved = resolve_pick_place_destination(first_clause, held_obj, sim_snap["objects"])
@@ -3079,7 +3093,7 @@ class VoiceRobotBrain:
                         rec_bad_dst = self._make_clarify_record(
                             utterance=utterance,
                             trigger=trigger,
-                            reason=f"无法识别手持物体【{held_obj['name']}】的目标放置位置（原文：「{first_clause}」），保持夹持不动（零动作）。",
+                            reason=f"无法识别手持物体【{held_label}】的目标放置位置（原文：「{first_clause}」），保持夹持不动（零动作）。",
                             t_total=t_total,
                             code="INVALID_OR_UNKNOWN_DESTINATION",
                             record_history=True,
@@ -3107,13 +3121,14 @@ class VoiceRobotBrain:
                         or ("STOW_TARGET_MISMATCH" in comb_s)
                         or ("STOW_TELEMETRY_INVALID" in comb_s)
                         or ("PRE_STOW_HOLD_LOST" in comb_s)
+                        or ("ADAPTER_CONTRACT_VIOLATION" in comb_s)
                     )
                     cont_stage = {
                         "name": "🛡️ 宪法级持物安全落桌执行（全程保持夹紧 → 防摔松爪释放）",
                         "ok": ok_s,
                         "ms": ms_s,
                         "detail": (
-                            f"正持物【{held_obj['name']}】平稳落桌至 {dst_label}，0 半空摔落"
+                            f"正持物【{held_label}】平稳落桌至 {dst_label}，0 半空摔落"
                             if ok_s else f"落点 {dst_label} 触发安全围栏拦截或急停！"
                         ),
                     }
@@ -3155,11 +3170,12 @@ class VoiceRobotBrain:
                     ok_s, comb_s, ms_s, _ = self._run_safe_stow(
                         sx, sy, sz, expected_gen=exec_gen, expected_obj_id=held_obj["id"], baseline_snap=sim_snap
                     )
+                    held_label_b = _safe_obj_label(held_obj, "手持物体")
                     stow_stage = {
                         "name": "🛡️ 持物中断自动安全落桌（L1 防摔硬联锁）",
                         "ok": ok_s,
                         "ms": ms_s,
-                        "detail": f"检测到夹爪正举着【{held_obj['name']}】(Z={cur_z}mm)，切换新任务前已先经宪法函数安全放回 {spot_label} ({sx},{sy},{sz})，防止半空摔落！",
+                        "detail": f"检测到夹爪正举着【{held_label_b}】(Z={cur_z}mm)，切换新任务前已先经宪法函数安全放回 {spot_label} ({sx},{sy},{sz})，防止半空摔落！",
                     }
                     sim_snap = self.get_live_snapshot()
                     if not ok_s or self.cancel_token.is_cancelled(exec_gen) or _snap_is_estopped(sim_snap):
@@ -3628,7 +3644,7 @@ class VoiceRobotBrain:
                 "detail": f"Ed25519 + SHA-256 ({actual_src_sha[:12]}...) 完好无损，直接复用第 {existing.get('reuse_count', 0) + 1} 次（{obj_label} → {dst_label}）",
             })
             is_safety_block = self._execute_verified_skill_with_guards(
-                skill_file, skill_src_text, run_args, record, expected_gen=expected_gen
+                skill_file, skill_src_text, run_args, record, expected_gen=expected_gen, baseline_snap=sim_snap
             )
             if record["ok"] and not is_safety_block:
                 existing["reuse_count"] = int(existing.get("reuse_count", 0)) + 1
@@ -3727,7 +3743,7 @@ class VoiceRobotBrain:
             return record
 
         is_safety_block = self._execute_verified_skill_with_guards(
-            skill_file, record["code"], run_args, record, expected_gen=expected_gen
+            skill_file, record["code"], run_args, record, expected_gen=expected_gen, baseline_snap=sim_snap
         )
 
         # Skill Distillation Gate: only persist pure parameterized `atomic_reusable` skills that ran without runtime bugs!
@@ -3779,22 +3795,25 @@ class VoiceRobotBrain:
         run_args: List[str],
         record: Dict[str, Any],
         expected_gen: Optional[int] = None,
+        baseline_snap: Optional[Dict[str, Any]] = None,
     ) -> bool:
         """
         Unified guarded runtime execution delegated to `infal_harness.ExecutionGuardPipeline`:
+          - Continuous baseline: captures entry `baseline_signal` so any collision/reset before execution aborts with 0 commands.
           - Pre-interlock: Latched E-stop + ground-truth support-surface drop guard + empty-claw safety reset.
           - Runner: Cancellable Infal runtime execution (`infal run`) + safety/bus classification.
           - Post-verifier: Built-in E-stop/crash abort + closed-loop grasp-slip detection + 1-attempt automatic re-grasp recovery.
         Returns True iff a safety/bus/grasp-slip block was triggered.
         """
         if ExecutionGuardPipeline is not None:
+            entry_snap = baseline_snap if isinstance(baseline_snap, dict) else self.get_live_snapshot()
             gov = self.harness.governance if self.harness is not None else None
             pipe = ExecutionGuardPipeline(
                 max_retries=1,
                 governance=gov,
                 incident_error_code="PHYSICAL_CRASH_DETECTED",
             )
-            exec_raw_box: Dict[str, Any] = {"pre": None, "last": None}
+            exec_raw_box: Dict[str, Any] = {"pre": entry_snap, "last": entry_snap}
 
             def _exec_signal() -> Any:
                 s = self.get_live_snapshot()
@@ -3885,6 +3904,7 @@ class VoiceRobotBrain:
                 signal_provider=_exec_signal,
                 cancel_token=self.cancel_token,
                 expected_generation=expected_gen,
+                baseline_signal=roarm_to_runtime_signal(entry_snap),
             )
             for st in g_res.get("stages", []):
                 if st.get("code") == "CLOSED_LOOP_RECOVERED":

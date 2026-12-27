@@ -1219,6 +1219,81 @@ def main() -> int:
             return "物体 name=10**5000 + held=1 在入口命令、离线 NLP 前端与 _run_safe_stow 均零异常零动作报 STOW_TELEMETRY_INVALID"
         check("T49", "5001 位超大整数物体名称遥测零 ValueError 结构化拦截回归", t49)
 
+        # T50: fed7 Regressions — Grab path continuous baseline_signal (collision & reset after pre-check abort with 0 motion),
+        #      top-level `estop=True` -> halted=True, stow `ADAPTER_CONTRACT_VIOLATION` blocked flags, huge int `estop_mode` & `name` with `held=True`!
+        def t50():
+            import copy
+            from brain_server import roarm_is_estopped, roarm_to_runtime_signal
+
+            # 1) Top-level estop=True & non-string huge-int estop_mode both fail closed as halted=True (0 ValueError)
+            assert roarm_is_estopped({"estop": True, "arm": {"estop": False}}) is True
+            assert roarm_to_runtime_signal({"estop": True, "epoch": 1, "arm": {"estop": False}}).halted is True
+            assert roarm_is_estopped({"arm": {"estop_mode": 10 ** 5000}}) is True
+
+            # 2) Grab path MUST pass baseline_signal: collision or reset injected during pre-interlock MUST abort with 0 commands!
+            for fault_kind in ("crash", "reset"):
+                sim_state.reset()
+                orig_get_snap = brain.get_live_snapshot
+                injected = {"done": False}
+                snap_n = {"k": 0}
+                def _fault_snap(_fk=fault_kind, _inj=injected, _sn=snap_n):
+                    _sn["k"] += 1
+                    # Call 1 = entry sim_snap, Call 2 = Phase 0, Call 3 = _pre_drop_and_claw -> inject fault right after pre-check!
+                    if (not _inj["done"]) and _sn["k"] >= 4:
+                        _inj["done"] = True
+                        if _fk == "crash":
+                            with sim_state.lock:
+                                sim_state.crash_events.append(sim_state._stamp_event({"time": "12:00:00", "reason": "PRE_GRAB_COLLISION"}))
+                        else:
+                            sim_state.reset()
+                    return orig_get_snap()
+                brain.get_live_snapshot = _fault_snap  # type: ignore[method-assign]
+                try:
+                    r_g = brain.execute_command("帮我拿起桌面上的蓝色杯子")
+                finally:
+                    brain.get_live_snapshot = orig_get_snap  # type: ignore[method-assign]
+                assert r_g["ok"] is False and r_g["blocked"] is True and r_g.get("runtime_estop_triggered") is True, (
+                    f"grab {fault_kind} after pre-check was not blocked: {r_g}"
+                )
+                assert next(o for o in sim_state.snapshot()["objects"] if o["id"] == "cup")["held"] is False, (
+                    f"grab {fault_kind} moved robot and picked cup!"
+                )
+
+            # 3) Stow with corrupt epoch -> ADAPTER_CONTRACT_VIOLATION MUST set blocked=True AND runtime_estop_triggered=True!
+            sim_state.reset()
+            assert brain.execute_command("帮我拿起桌面上的蓝色杯子")["ok"]
+            orig_get_snap = brain.get_live_snapshot
+            bad_ep = copy.deepcopy(orig_get_snap())
+            bad_ep["epoch"] = "bad_epoch"
+            brain.get_live_snapshot = lambda: copy.deepcopy(bad_ep)  # type: ignore[method-assign]
+            try:
+                r_ep = brain.execute_command("把它放到左侧安全区")
+            finally:
+                brain.get_live_snapshot = orig_get_snap  # type: ignore[method-assign]
+            assert r_ep["ok"] is False and r_ep["blocked"] is True and r_ep.get("runtime_estop_triggered") is True, (
+                f"ADAPTER_CONTRACT_VIOLATION missing blocked flags: {r_ep}"
+            )
+
+            # 4) Valid held=True with huge int name=10**5000 -> zero ValueError!
+            sim_state.reset()
+            assert brain.execute_command("帮我拿起桌面上的蓝色杯子")["ok"]
+            orig_get_snap = brain.get_live_snapshot
+            def _huge_name_valid_held():
+                s = copy.deepcopy(orig_get_snap())
+                for o in s["objects"]:
+                    if o["id"] == "cup":
+                        o["name"] = 10 ** 5000
+                return s
+            brain.get_live_snapshot = _huge_name_valid_held  # type: ignore[method-assign]
+            try:
+                r_hn = brain.execute_command("把它放到左侧安全区")
+            finally:
+                brain.get_live_snapshot = orig_get_snap  # type: ignore[method-assign]
+            assert r_hn["ok"] is True, f"valid held=True + huge name crashed or failed: {r_hn}"
+            sim_state.reset()
+            return "抓取路径基线阻断预检后碰撞/重置(0动作) + 顶层estop与超大estop_mode识别 + ADAPTER_CONTRACT_VIOLATION双标志一致 + held=True大整数名称零异常"
+        check("T50", "抓取连续基线防预检后故障 + 顶层急停 + 契约违约标志与大整数名称安全回归", t50)
+
     finally:
         if brain.harness is not None:
             brain.harness.close()

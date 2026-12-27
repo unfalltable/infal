@@ -304,9 +304,16 @@ class InfalModule:
             raise InfalEmbedError("MODULE_CLOSED", "InfalModule handle has been freed")
         if pos_args and kw_args:
             raise ValueError("Pass either positional args or keyword args, not both")
-        payload: Any = list(pos_args) if pos_args else dict(kw_args)
-        if untrusted and isinstance(payload, dict):
-            payload["__taint_untrusted"] = True
+        if pos_args:
+            payload: Any = (
+                {"__args": list(pos_args), "__taint_untrusted": True}
+                if untrusted
+                else list(pos_args)
+            )
+        else:
+            payload = dict(kw_args)
+            if untrusted:
+                payload["__taint_untrusted"] = True
         res = self._cdll.call(self.handle, export_name, payload, self.sandbox_dir)
         if not res.get("ok"):
             raise InfalEmbedError(res.get("code", "CALL_ERROR"), str(res.get("error", res)), res)
