@@ -853,10 +853,10 @@ def main() -> int:
             return f"双层消歧门禁实测生效：运行期 IntentGate 拒执(eval={ic['evaluated_count']}, blocked={ic['blocked_count']}) + 编译期 SUPERVISED L2 拦截与签字放行(scans={vi['clarify_scans_total']}, risk=L2)"
         check("T42", "Demo 13 强制双层消歧门禁（编译期 infal clarify + 运行期 IntentClarificationGate）", t42)
 
-        # T43: Rolling 10-Event Window Collision Injection (8/8 Matrix with Prior Crashes & Prior Drops)
+        # T43: Rolling 10-Event Window Collision Injection (8/8 Matrix with Prior Crashes & Prior Drops via v0.2.0 RuntimeSignal Adapter)
         def t43():
             from infal_harness import ExecutionGuardPipeline
-            from brain_server import roarm_incident_streams, roarm_is_estopped
+            from brain_server import roarm_to_runtime_signal
             checked = 0
             for prior_crashes in (0, 9, 10, 11):
                 for has_drop in (False, True):
@@ -873,11 +873,9 @@ def main() -> int:
                         return {"ok": True}
                     pipe = ExecutionGuardPipeline(
                         max_retries=0,
-                        state_inspector=roarm_is_estopped,
-                        incident_extractor=roarm_incident_streams,
                         incident_error_code="PHYSICAL_CRASH_DETECTED",
                     )
-                    res = pipe.execute_guarded({}, _inject_during_run, world_snapshot_fn=sim_state.snapshot)
+                    res = pipe.execute_guarded({}, _inject_during_run, signal_provider=lambda: roarm_to_runtime_signal(sim_state.snapshot()))
                     assert res["ok"] is False and res["error_code"] == "PHYSICAL_CRASH_DETECTED", (
                         f"rolling crash missed (prior={prior_crashes}, drop={has_drop}): {res}"
                     )
@@ -890,13 +888,11 @@ def main() -> int:
 
         # T44: Same-second simulator reset with identical T104 collision & simultaneous dual-stream incident attribution
         def t44():
-            from brain_server import roarm_incident_streams, roarm_is_estopped
+            from brain_server import roarm_to_runtime_signal
             from infal_harness import ExecutionGuardPipeline
 
             pipe = ExecutionGuardPipeline(
                 max_retries=0,
-                state_inspector=roarm_is_estopped,
-                incident_extractor=roarm_incident_streams,
                 incident_error_code="PHYSICAL_CRASH_DETECTED",
             )
 
@@ -913,7 +909,7 @@ def main() -> int:
                 assert not r2.get("ok") and r2.get("error") == "PHYSICAL_CRASH"
                 return {"ok": True}
 
-            res_reset = pipe.execute_guarded({}, _reset_and_same_crash, world_snapshot_fn=sim_state.snapshot)
+            res_reset = pipe.execute_guarded({}, _reset_and_same_crash, signal_provider=lambda: roarm_to_runtime_signal(sim_state.snapshot()))
             snap_after = sim_state.snapshot()
             assert snap_after["epoch"] == ep_before + 1, f"epoch did not increment: {ep_before} -> {snap_after['epoch']}"
             assert snap_after["crash_events"][-1]["seq"] > seq_before, f"event seq reset instead of monotonic: {seq_before} -> {snap_after['crash_events'][-1]}"
@@ -929,7 +925,7 @@ def main() -> int:
                     sim_state.crash_events.append(sim_state._stamp_event({"time": "12:00:00", "reason": "SIMULTANEOUS_CRASH_SECOND"}))
                 return {"ok": True}
 
-            res_both = pipe.execute_guarded({}, _inject_both, world_snapshot_fn=sim_state.snapshot)
+            res_both = pipe.execute_guarded({}, _inject_both, signal_provider=lambda: roarm_to_runtime_signal(sim_state.snapshot()))
             assert res_both["ok"] is False and res_both["error_code"] == "PHYSICAL_CRASH_DETECTED", f"dual incident missed: {res_both}"
             assert "SIMULTANEOUS_DROP_FIRST" in res_both["error"] and "SIMULTANEOUS_CRASH_SECOND" in res_both["error"], (
                 f"dual incident omitted one reason: {res_both['error']}"
@@ -1191,6 +1187,37 @@ def main() -> int:
             sim_state.reset()
             return "5001 位超大整数 held=10**5000 与 x=10**5000 在入口命令与 _run_safe_stow 均零异常结构化拦截报 STOW_TELEMETRY_INVALID"
         check("T48", "5001 位超大整数遥测零 ValueError 结构化拦截回归", t48)
+
+        # T49: e8a0 Regression — Object `name = 10**5000` combined with invalid `held = 1` MUST return structured
+        #      STOW_TELEMETRY_INVALID with zero robot motion (NEVER raise ValueError in offline NLP gate or brain_server)!
+        def t49():
+            import copy
+
+            orig_get_snap = brain.get_live_snapshot
+            huge5001 = 10 ** 5000
+            sim_state.reset()
+            assert brain.execute_command("帮我拿起桌面上的蓝色杯子")["ok"]
+            bad_name_snap = copy.deepcopy(orig_get_snap())
+            for o in bad_name_snap["objects"]:
+                if o["id"] == "cup":
+                    o["name"] = huge5001
+                    o["held"] = 1
+            brain.get_live_snapshot = lambda: copy.deepcopy(bad_name_snap)  # type: ignore[method-assign]
+            try:
+                r_cmd = brain.execute_command("把它放到左侧安全区")
+                ok_st, comb_st, _, _ = brain._run_safe_stow(160, 235, 65, expected_obj_id="cup", baseline_snap=copy.deepcopy(bad_name_snap))
+            finally:
+                brain.get_live_snapshot = orig_get_snap  # type: ignore[method-assign]
+            assert (
+                r_cmd["ok"] is False
+                and r_cmd["blocked"] is True
+                and r_cmd.get("runtime_estop_triggered") is True
+                and "STOW_TELEMETRY_INVALID" in str(r_cmd.get("exec_output") or "")
+            ), f"name=10**5000 + held=1 execute_command failed: {r_cmd}"
+            assert ok_st is False and "STOW_TELEMETRY_INVALID" in comb_st, f"name=10**5000 + held=1 _run_safe_stow failed: ok={ok_st}, comb={comb_st}"
+            sim_state.reset()
+            return "物体 name=10**5000 + held=1 在入口命令、离线 NLP 前端与 _run_safe_stow 均零异常零动作报 STOW_TELEMETRY_INVALID"
+        check("T49", "5001 位超大整数物体名称遥测零 ValueError 结构化拦截回归", t49)
 
     finally:
         if brain.harness is not None:

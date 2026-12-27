@@ -50,32 +50,32 @@ SDK_PY_DIR = BASE_DIR.parent.parent / "sdks" / "python"
 for _p in (SDK_PY_DIR, SIBLING_HARNESS_DIR):
     if _p.is_dir() and str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
+from offline_nlp_gate import (  # Upper-layer offline NLP regex frontend (Demo 13 owned, outside infal-harness)
+    IntentAction,
+    IntentClarificationGate,
+)
 try:
     from infal_harness import (  # type: ignore
         ExecutionCancelToken,
         ExecutionGuardPipeline,
         InfalHarness,
-        IntentAction,
-        IntentClarificationGate,
         InterlockResult,
         PlanStep,
         PostVerifyResult,
+        RuntimeSignal,
         SkillScope,
         audit_no_hardcoded_literals,
-        is_world_estopped,
     )
 except Exception:
     InfalHarness = None  # type: ignore
-    IntentAction = None  # type: ignore
-    IntentClarificationGate = None  # type: ignore
     ExecutionCancelToken = None  # type: ignore
     ExecutionGuardPipeline = None  # type: ignore
     InterlockResult = None  # type: ignore
     PlanStep = None  # type: ignore
     PostVerifyResult = None  # type: ignore
+    RuntimeSignal = None  # type: ignore
     SkillScope = None  # type: ignore
     audit_no_hardcoded_literals = None  # type: ignore
-    is_world_estopped = None  # type: ignore
 
 
 # =============================================================================
@@ -164,9 +164,8 @@ def roarm_incident_extractor(snap: Optional[Dict[str, Any]]) -> List[Any]:
 
 def roarm_incident_streams(snap: Optional[Dict[str, Any]]) -> Dict[str, List[Any]]:
     """
-    RoArm-M2-S per-stream incident adapter for `ExecutionGuardPipeline`:
-    keeps `crash_events` and `torque_off_drops` strictly separated so rolling 10-item windows
-    never hide new collisions behind unchanged drop history or misattribute incident reasons.
+    RoArm-M2-S per-stream incident helper:
+    keeps `crash_events` and `torque_off_drops` strictly separated.
     """
     if not isinstance(snap, dict):
         return {}
@@ -174,6 +173,54 @@ def roarm_incident_streams(snap: Optional[Dict[str, Any]]) -> Dict[str, List[Any
         "crash_events": list(snap.get("crash_events") or []) if isinstance(snap.get("crash_events"), list) else [],
         "torque_off_drops": list(snap.get("torque_off_drops") or []) if isinstance(snap.get("torque_off_drops"), list) else [],
     }
+
+
+def _safe_obj_label(obj: Dict[str, Any], fallback: str = "?") -> str:
+    """Safely extract human-readable string label from raw object telemetry (never calls str() on huge ints)."""
+    for k in ("name", "id"):
+        v = obj.get(k)
+        if isinstance(v, str) and v.strip():
+            return v.strip()[:80]
+    return fallback
+
+
+def roarm_to_runtime_signal(snap: Optional[Dict[str, Any]]) -> Any:
+    """
+    RoArm-M2-S Domain Adapter -> `infal_harness.RuntimeSignal` translator (v0.2.0 contract).
+    Cleans raw simulator/hardware telemetry into strict `(halted: bool, epoch: int64, incident_tokens: tuple[str, ...])`
+    so `infal-harness` stays a thin, domain-agnostic runtime control shell.
+    """
+    if not isinstance(snap, dict):
+        if RuntimeSignal is not None:
+            return RuntimeSignal(halted=True, epoch=0, incident_tokens=("INVALID_SNAPSHOT",), reason="snapshot not dict")
+        return {"halted": True, "epoch": 0, "incident_tokens": ["INVALID_SNAPSHOT"]}
+    halted = bool(roarm_is_estopped(snap))
+    raw_ep = snap.get("epoch", 0)
+    if isinstance(raw_ep, bool) or not isinstance(raw_ep, int):
+        return {"halted": halted, "epoch": raw_ep}
+    raw_evts: List[Tuple[int, int, str, Dict[str, Any]]] = []
+    idx = 0
+    for stream_tag, key in (("CRASH", "crash_events"), ("DROP", "torque_off_drops")):
+        arr = snap.get(key)
+        if isinstance(arr, list):
+            for ev in arr:
+                if isinstance(ev, dict):
+                    seq = ev.get("seq")
+                    order_grp = 0 if (isinstance(seq, int) and not isinstance(seq, bool)) else 1
+                    order_val = seq if order_grp == 0 else idx
+                    raw_evts.append((order_grp, order_val, stream_tag, ev))
+                    idx += 1
+    raw_evts.sort(key=lambda t: (t[0], t[1]))
+    tokens: List[str] = []
+    for _, _, stream_tag, ev in raw_evts:
+        seq = ev.get("seq")
+        raw_r = ev.get("reason")
+        reason = raw_r.strip() if isinstance(raw_r, str) and raw_r.strip() else stream_tag
+        seq_part = f"#{seq}:" if (isinstance(seq, int) and not isinstance(seq, bool) and seq.bit_length() <= 63) else ""
+        tokens.append(f"{stream_tag}:{seq_part}{reason}"[:256])
+    if RuntimeSignal is not None:
+        return RuntimeSignal(halted=halted, epoch=raw_ep, incident_tokens=tuple(tokens))
+    return {"halted": halted, "epoch": raw_ep, "incident_tokens": tokens}
 
 
 if ExecutionCancelToken is None:
@@ -245,8 +292,6 @@ if ExecutionCancelToken is None:
 
 
 def _snap_is_estopped(snap: Optional[Dict[str, Any]]) -> bool:
-    if is_world_estopped is not None:
-        return bool(is_world_estopped(snap, state_inspector=roarm_is_estopped))
     if not isinstance(snap, dict):
         return False
     return bool(snap.get("estop")) or roarm_is_estopped(snap)
@@ -1804,33 +1849,20 @@ class VoiceRobotBrain:
                     infal_bin=infal_bin,
                     max_working_turns=10,
                     clarification_mode=self.clarification_mode,
-                    state_inspector=roarm_is_estopped,
-                    incident_extractor=roarm_incident_streams,
                     incident_error_code="PHYSICAL_CRASH_DETECTED",
-                    domain_impossibility_rules=ROBOTICS_IMPOSSIBILITY_RULES,
-                    extra_keep_still_patterns=ROBOTICS_KEEP_STILL_PATTERNS,
-                    extra_keep_still_exclusions=ROBOTICS_KEEP_STILL_EXCLUSIONS,
-                    extra_info_query_keywords=ROBOTICS_INFO_QUERY_KEYWORDS,
                     self_target_error_code="SELF_STACK_IMPOSSIBLE",
                 )
                 self.harness.governance.ensure_sealed()
                 self._sync_harness_vault()
             except Exception:
                 self.harness = None
-        self.intent_gate: Optional[Any] = (
-            self.harness.intent_gate
-            if self.harness is not None
-            else (
-                IntentClarificationGate(
-                    domain_impossibility_rules=ROBOTICS_IMPOSSIBILITY_RULES,
-                    extra_keep_still_patterns=ROBOTICS_KEEP_STILL_PATTERNS,
-                    extra_keep_still_exclusions=ROBOTICS_KEEP_STILL_EXCLUSIONS,
-                    extra_info_query_keywords=ROBOTICS_INFO_QUERY_KEYWORDS,
-                    self_target_error_code="SELF_STACK_IMPOSSIBLE",
-                )
-                if IntentClarificationGate is not None
-                else None
-            )
+        # Offline Chinese NLP clarification gate belongs to Demo 13's upper-layer offline frontend (NOT infal-harness).
+        self.intent_gate: Optional[Any] = IntentClarificationGate(
+            domain_impossibility_rules=ROBOTICS_IMPOSSIBILITY_RULES,
+            extra_keep_still_patterns=ROBOTICS_KEEP_STILL_PATTERNS,
+            extra_keep_still_exclusions=ROBOTICS_KEEP_STILL_EXCLUSIONS,
+            extra_info_query_keywords=ROBOTICS_INFO_QUERY_KEYWORDS,
+            self_target_error_code="SELF_STACK_IMPOSSIBLE",
         )
         self.llm_cfg: Dict[str, str] = {
             "provider": os.environ.get("INFAL_LLM_PROVIDER", "demo"),
@@ -2010,7 +2042,8 @@ class VoiceRobotBrain:
                 out["memory"] = self.harness.memory.stats()
                 out["vault_index"] = self.harness.vault.stats()
                 out["governance_kernel"] = self.harness.governance.stats()
-                out["intent_clarification"] = self.harness.intent_gate.stats()
+                out["decision_gate"] = self.harness.decision_gate.stats()
+                out["intent_clarification"] = self.intent_gate.stats() if self.intent_gate is not None else {}
                 out["clarification_mode"] = self.clarification_mode
             except Exception:
                 pass
@@ -2329,7 +2362,7 @@ class VoiceRobotBrain:
                     )
                 if len(matched_entry) == 1:
                     e_obj = matched_entry[0]
-                    entry_target_name = str(e_obj.get("name") or entry_target_id)
+                    entry_target_name = _safe_obj_label(e_obj, entry_target_id)
                     if "held" in e_obj and not isinstance(e_obj.get("held"), bool):
                         return (
                             False,
@@ -2352,8 +2385,9 @@ class VoiceRobotBrain:
                     )
                 e_held = next((o for o in entry_objs if isinstance(o, dict) and o.get("held") is True), None)
                 if isinstance(e_held, dict):
-                    entry_target_id = str(e_held.get("id") or "")
-                    entry_target_name = str(e_held.get("name") or entry_target_id)
+                    raw_eid = e_held.get("id")
+                    entry_target_id = raw_eid.strip() if isinstance(raw_eid, str) else ""
+                    entry_target_name = _safe_obj_label(e_held, entry_target_id or "手持物体")
                     entry_was_held = True
 
         def _check_stow_placement(pre_snap: Dict[str, Any], post_snap: Dict[str, Any]) -> Optional[Tuple[str, str]]:
@@ -2365,8 +2399,9 @@ class VoiceRobotBrain:
                     None,
                 )
                 if isinstance(pre_held, dict):
-                    target_id = str(pre_held.get("id") or "")
-                    target_name = str(pre_held.get("name") or target_id)
+                    raw_pid = pre_held.get("id")
+                    target_id = raw_pid.strip() if isinstance(raw_pid, str) else ""
+                    target_name = _safe_obj_label(pre_held, target_id or "手持物体")
             if not target_id:
                 return None
             post_objs = post_snap.get("objects") if isinstance(post_snap, dict) else None
@@ -2446,13 +2481,19 @@ class VoiceRobotBrain:
         if ExecutionGuardPipeline is not None and PostVerifyResult is not None:
             pipe = ExecutionGuardPipeline(
                 max_retries=0,
-                state_inspector=roarm_is_estopped,
-                incident_extractor=roarm_incident_streams,
                 incident_error_code="PHYSICAL_CRASH_DETECTED",
             )
+            stow_raw_box: Dict[str, Any] = {"pre": entry_snap, "last": entry_snap}
+
+            def _stow_signal() -> Any:
+                s = self.get_live_snapshot()
+                stow_raw_box["last"] = s
+                return roarm_to_runtime_signal(s)
 
             def _stow_runner(_ctx: Dict[str, Any]) -> Dict[str, Any]:
-                hold_err = _check_pre_stow_still_held(self.get_live_snapshot())
+                live_s = self.get_live_snapshot()
+                stow_raw_box["pre"] = live_s
+                hold_err = _check_pre_stow_still_held(live_s)
                 if hold_err:
                     return {
                         "ok": False,
@@ -2483,8 +2524,8 @@ class VoiceRobotBrain:
                     "error": combined_r,
                 }
 
-            def _verify_stow(_ctx: Dict[str, Any], pre_s: Dict[str, Any], post_s: Dict[str, Any]) -> Any:
-                issue = _check_stow_placement(pre_s, post_s)
+            def _verify_stow(_ctx: Dict[str, Any], _pre_sig: Any, _post_sig: Any) -> Any:
+                issue = _check_stow_placement(stow_raw_box["pre"], stow_raw_box["last"])
                 if issue is not None:
                     err_code, err_msg = issue
                     return PostVerifyResult(
@@ -2499,10 +2540,10 @@ class VoiceRobotBrain:
             gres = pipe.execute_guarded(
                 {"x": x, "y": y, "z": z},
                 _stow_runner,
-                world_snapshot_fn=self.get_live_snapshot,
+                signal_provider=_stow_signal,
                 cancel_token=self.cancel_token,
                 expected_generation=expected_gen,
-                baseline_snapshot=entry_snap,
+                baseline_signal=roarm_to_runtime_signal(entry_snap),
             )
             exec_info = gres.get("execution") or {}
             raw_out = str(exec_info.get("stdout") or "").strip()
@@ -2939,7 +2980,7 @@ class VoiceRobotBrain:
                 rec_bad_tel = self._make_clarify_record(
                     utterance=utterance,
                     trigger=trigger,
-                    reason=f"STOW_TELEMETRY_INVALID: 实时快照中物体【{bad_held.get('name', bad_held.get('id', '?'))}】的 held 字段非布尔类型 ({type(bh_val).__name__}: {_safe_telemetry_val(bh_val)})，已零动作拒绝执行。",
+                    reason=f"STOW_TELEMETRY_INVALID: 实时快照中物体【{_safe_obj_label(bad_held)}】的 held 字段非布尔类型 ({type(bh_val).__name__}: {_safe_telemetry_val(bh_val)})，已零动作拒绝执行。",
                     t_total=t_total,
                     code="STOW_TELEMETRY_INVALID",
                     ok=False,
@@ -3751,13 +3792,18 @@ class VoiceRobotBrain:
             pipe = ExecutionGuardPipeline(
                 max_retries=1,
                 governance=gov,
-                state_inspector=roarm_is_estopped,
-                incident_extractor=roarm_incident_streams,
                 incident_error_code="PHYSICAL_CRASH_DETECTED",
             )
+            exec_raw_box: Dict[str, Any] = {"pre": None, "last": None}
+
+            def _exec_signal() -> Any:
+                s = self.get_live_snapshot()
+                exec_raw_box["last"] = s
+                return roarm_to_runtime_signal(s)
 
             def _pre_drop_and_claw(_ctx: Dict[str, Any]) -> Any:
                 pre_snap = self.get_live_snapshot()
+                exec_raw_box["pre"] = pre_snap
                 drop_err = _check_preflight_drop_safety(skill_code, run_args, pre_snap, load_constitution_profile())
                 if drop_err:
                     return InterlockResult(
@@ -3772,6 +3818,8 @@ class VoiceRobotBrain:
                 return InterlockResult(ok=True)
 
             def _run_skill(_ctx: Dict[str, Any]) -> Dict[str, Any]:
+                if exec_raw_box["pre"] is None:
+                    exec_raw_box["pre"] = self.get_live_snapshot()
                 r_code, r_out, r_err, cancelled = self._run_infal_cancellable(
                     ["run", str(skill_file), "--", *run_args],
                     expected_gen=expected_gen,
@@ -3800,7 +3848,9 @@ class VoiceRobotBrain:
                     "error": combined,
                 }
 
-            def _post_grasp_verify(_ctx: Dict[str, Any], pre_snap: Dict[str, Any], post_snap: Dict[str, Any]) -> Any:
+            def _post_grasp_verify(_ctx: Dict[str, Any], _pre_sig: Any, _post_sig: Any) -> Any:
+                pre_snap = exec_raw_box["pre"] or self.get_live_snapshot()
+                post_snap = exec_raw_box["last"] or self.get_live_snapshot()
                 if _snap_is_estopped(post_snap):
                     return PostVerifyResult(ok=False, should_retry=False, code="ABORT_ESTOP_ACTIVE", message="执行期间触发急停锁存")
                 slip = _detect_grasp_slip(skill_code, run_args, pre_snap, post_snap)
@@ -3823,6 +3873,7 @@ class VoiceRobotBrain:
                     urllib.request.urlopen(f"http://{self.robot_addr}/js?json=%7B%22T%22:106,%22cmd%22:1.50,%22spd%22:0,%22acc%22:10%7D", timeout=3).read()
                 except Exception:
                     pass
+                exec_raw_box["pre"] = self.get_live_snapshot()
 
             pipe.add_pre_interlock("drop_and_claw_guard", _pre_drop_and_claw)
             pipe.add_post_verifier("grasp_slip_verify", _post_grasp_verify)
@@ -3831,7 +3882,7 @@ class VoiceRobotBrain:
             g_res = pipe.execute_guarded(
                 {},
                 _run_skill,
-                world_snapshot_fn=self.get_live_snapshot,
+                signal_provider=_exec_signal,
                 cancel_token=self.cancel_token,
                 expected_generation=expected_gen,
             )
