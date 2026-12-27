@@ -181,6 +181,23 @@ def roarm_incident_streams(snap: Optional[Dict[str, Any]]) -> Dict[str, List[Any
     }
 
 
+def _parse_roarm_torque_lock(tel: Dict[str, Any]) -> bool:
+    """
+    Parse torque-lock status from either simulator (`torqueLock`/`torque_lock`) or
+    physical Waveshare RoArm-M2-S `T:105` telemetry (`torswitchB/S/E/H`).
+    """
+    if isinstance(tel.get("torqueLock"), bool):
+        return bool(tel["torqueLock"])
+    if isinstance(tel.get("torque_lock"), bool):
+        return bool(tel["torque_lock"])
+    sw_keys = ("torswitchB", "torswitchS", "torswitchE", "torswitchH")
+    present = [tel[k] for k in sw_keys if k in tel]
+    if present:
+        # All reported axis torque switches off -> torque is physically disabled (TORQUE_OFF)
+        return any(bool(v) for v in present)
+    return True
+
+
 def _safe_obj_label(obj: Dict[str, Any], fallback: str = "?") -> str:
     """Safely extract human-readable string label from raw object telemetry (never calls str() on huge ints)."""
     for k in ("name", "id"):
@@ -1956,6 +1973,7 @@ class VoiceRobotBrain:
         snap["hardware_mode"] = "PHYSICAL_ROARM"
         url = f"http://{self.robot_addr}/js?json=%7B%22T%22:105%7D"
         tel: Optional[Dict[str, Any]] = None
+        fresh_ok = False
         try:
             with urllib.request.urlopen(url, timeout=1.5) as resp:
                 raw = resp.read().decode("utf-8", errors="replace")
@@ -1963,17 +1981,24 @@ class VoiceRobotBrain:
                 if isinstance(parsed, dict) and "x" in parsed and "y" in parsed and "z" in parsed:
                     tel = parsed
                     self._last_hw_telemetry = parsed
+                    fresh_ok = True
         except Exception:
-            tel = self._last_hw_telemetry
+            tel = None
+            fresh_ok = False
 
-        if tel is not None:
+        if fresh_ok and tel is not None:
             tx = float(tel.get("x", snap["arm"]["x"]))
             ty = float(tel.get("y", snap["arm"]["y"]))
             tz = float(tel.get("z", snap["arm"]["z"]))
             tt = float(tel.get("t", snap["arm"]["t"]))
-            torque_lock = bool(tel.get("torqueLock", True))
-            estop = bool(tel.get("estop", not torque_lock))
-            estop_mode = str(tel.get("estopMode") or ("TORQUE_OFF" if not torque_lock else ("HOLD_BRAKE" if estop else "NONE")))
+            torque_lock = _parse_roarm_torque_lock(tel)
+            estop = bool(tel.get("estop", False)) or (not torque_lock)
+            raw_em = tel.get("estopMode") or tel.get("estop_mode")
+            estop_mode = (
+                raw_em.strip()
+                if isinstance(raw_em, str) and raw_em.strip()
+                else ("TORQUE_OFF" if not torque_lock else ("HOLD_BRAKE" if estop else "NONE"))
+            )
             snap["arm"] = {
                 "x": round(tx, 1),
                 "y": round(ty, 1),
@@ -2020,15 +2045,23 @@ class VoiceRobotBrain:
                 warnings.append("外部摄像头尚未完成 4 点透视标定（运行 usb_camera_bridge.py --calibrate）。")
             if self.is_real_hardware():
                 warnings.append("真机首测请确认已串联 DC 12V 物理断电急停开关，并使用空塑料瓶/纸杯等轻质测试物。")
+            probe_tlock = _parse_roarm_torque_lock(data)
+            probe_estop = bool(data.get("estop", False)) or (not probe_tlock)
+            raw_pem = data.get("estopMode") or data.get("estop_mode")
+            probe_em = (
+                raw_pem.strip()
+                if isinstance(raw_pem, str) and raw_pem.strip()
+                else ("TORQUE_OFF" if not probe_tlock else ("HOLD_BRAKE" if probe_estop else "NONE"))
+            )
             return {
                 "ok": True,
                 "robot_addr": self.robot_addr,
                 "hardware_mode": "PHYSICAL_ROARM" if self.is_real_hardware() else "SIMULATOR",
                 "rtt_ms": rtt_ms,
                 "pose": {"x": round(x, 1), "y": round(y, 1), "z": round(z, 1), "t": round(t_rad, 2), "reach_mm": reach_mm},
-                "torque_lock": bool(data.get("torqueLock", True)),
-                "estop": bool(data.get("estop", False)),
-                "estop_mode": str(data.get("estopMode", "NONE")),
+                "torque_lock": probe_tlock,
+                "estop": probe_estop,
+                "estop_mode": probe_em,
                 "pose_safe": in_bounds and (not in_red),
                 "vision_calibrated": self.vision_calibrator.is_calibrated(),
                 "warnings": warnings,
@@ -2894,10 +2927,17 @@ class VoiceRobotBrain:
 
             # ISO 13850 Latched E-Stop Gate: refuse ALL motion/planning commands until explicit human reset!
             if _snap_is_estopped(sim_snap):
+                arm_d = sim_snap.get("arm") if isinstance(sim_snap.get("arm"), dict) else {}
+                raw_em = arm_d.get("estop_mode") or arm_d.get("estopMode") or arm_d.get("halt_mode")
+                em_txt = (
+                    raw_em.strip()[:40]
+                    if isinstance(raw_em, str) and raw_em.strip()
+                    else ("ESTOP" if raw_em is None else _safe_telemetry_val(raw_em))
+                )
                 rec_latched = self._make_clarify_record(
                     utterance=utterance,
                     trigger=trigger,
-                    reason=f"🛑 ESTOP_LATCHED: 机械臂当前处于急停锁存状态 ({sim_snap['arm'].get('estop_mode', 'ESTOP')})，未经显式复位（`POST /api/estop/reset` 或说「解除急停」）严禁自动恢复运动（零动作）。",
+                    reason=f"🛑 ESTOP_LATCHED: 机械臂当前处于急停锁存状态 ({em_txt})，未经显式复位（`POST /api/estop/reset` 或说「解除急停」）严禁自动恢复运动（零动作）。",
                     t_total=t_total,
                     code="ESTOP_LATCHED",
                     brain_source="LATCHED_ESTOP_INTERLOCK",
@@ -3540,7 +3580,7 @@ class VoiceRobotBrain:
             cacheable = bool(intent["cacheable"])
             intent_kind = intent["intent_kind"]
             obj = intent["target_obj"] or {"name": "安全目标", "x": 235, "y": 0, "z": 234}
-            obj_label = str(obj["name"])
+            obj_label = _safe_obj_label(obj, "安全目标")
             dst_label = str(intent.get("dst_label", ""))
             is_holding = any(o.get("held") for o in sim_snap["objects"])
             if intent_kind in ("wave", "home"):
@@ -3821,6 +3861,8 @@ class VoiceRobotBrain:
                 return roarm_to_runtime_signal(s)
 
             def _pre_drop_and_claw(_ctx: Dict[str, Any]) -> Any:
+                # Pure read-only preflight check: NEVER issue hardware commands (such as T:106 open-claw)
+                # BEFORE Phase 2 baseline continuity, incident, and estop checks have passed!
                 pre_snap = self.get_live_snapshot()
                 exec_raw_box["pre"] = pre_snap
                 drop_err = _check_preflight_drop_safety(skill_code, run_args, pre_snap, load_constitution_profile())
@@ -3829,16 +3871,28 @@ class VoiceRobotBrain:
                         ok=False, blocked=True, code="ESTOP_MIDAIR_DROP",
                         message=drop_err, stage_name="🛡️ 真实支撑面防摔预检（L1 禁止悬空松爪）", elapsed_ms=0.4,
                     )
-                if not any(o.get("held") for o in pre_snap["objects"]) and float(pre_snap["arm"].get("t", 1.5)) >= 2.55:
+                return InterlockResult(ok=True)
+
+            def _run_skill(_ctx: Dict[str, Any]) -> Dict[str, Any]:
+                # Only AFTER Phase 0 + Phase 1 + Phase 2 baseline/incident/estop gates ALL pass,
+                # reset an empty closed claw prior to launching the Infal skill.
+                live_s = exec_raw_box["last"] if isinstance(exec_raw_box.get("last"), dict) else self.get_live_snapshot()
+                exec_raw_box["pre"] = live_s
+                if self.cancel_token.is_cancelled(expected_gen) or _snap_is_estopped(live_s):
+                    return {
+                        "ok": False,
+                        "blocked": True,
+                        "error_code": "ABORT_ESTOP_ACTIVE",
+                        "stdout": "ABORT_ESTOP_ACTIVE",
+                        "error": "ABORT_ESTOP_ACTIVE: 运行前检测到急停或取消，已零动作中止",
+                    }
+                arm_s = live_s.get("arm") if isinstance(live_s.get("arm"), dict) else {}
+                objs_s = live_s.get("objects") if isinstance(live_s.get("objects"), list) else []
+                if not any(isinstance(o, dict) and o.get("held") for o in objs_s) and float(arm_s.get("t", 1.5)) >= 2.55:
                     try:
                         urllib.request.urlopen(f"http://{self.robot_addr}/js?json=%7B%22T%22:106,%22cmd%22:1.50,%22spd%22:0,%22acc%22:10%7D", timeout=3).read()
                     except Exception:
                         pass
-                return InterlockResult(ok=True)
-
-            def _run_skill(_ctx: Dict[str, Any]) -> Dict[str, Any]:
-                if exec_raw_box["pre"] is None:
-                    exec_raw_box["pre"] = self.get_live_snapshot()
                 r_code, r_out, r_err, cancelled = self._run_infal_cancellable(
                     ["run", str(skill_file), "--", *run_args],
                     expected_gen=expected_gen,

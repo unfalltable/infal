@@ -1294,6 +1294,150 @@ def main() -> int:
             return "抓取路径基线阻断预检后碰撞/重置(0动作) + 顶层estop与超大estop_mode识别 + ADAPTER_CONTRACT_VIOLATION双标志一致 + held=True大整数名称零异常"
         check("T50", "抓取连续基线防预检后故障 + 顶层急停 + 契约违约标志与大整数名称安全回归", t50)
 
+        # T51: 1882 Regressions — Pre-check MUST NOT issue T:106 open-claw when fault/estop occurs in preflight,
+        #      real hardware timeout MUST mark hardware_online=False (no stale cache), 4-axis torswitch=0 -> torque_lock=False/halted=True,
+        #      and missing/null arm or huge-int estop_mode/name at entry MUST fail closed with zero uncaught exceptions!
+        def t51():
+            import copy
+            import types
+            from unittest.mock import patch
+            from brain_server import VoiceRobotBrain, roarm_to_runtime_signal
+
+            # 1) Pre-check open-claw timing: start with closed empty claw (t=3.06), inject collision / T210 hold-brake /
+            #    T210 torque-off / top-level estop when _pre_drop_and_claw reads snapshot -> MUST issue 0 T:106 requests!
+            for mode_tag in ("crash", "latched_estop_hold", "latched_estop_torque", "top_estop"):
+                sim_state.reset()
+                with sim_state.lock:
+                    sim_state.t = 3.06
+                t106_seen = {"n": 0}
+                orig_handle = sim_state.handle_json_cmd
+                def _spy_handle(cmd, _oh=orig_handle, _cnt=t106_seen):
+                    if isinstance(cmd, dict) and int(cmd.get("T", 0)) == 106:
+                        _cnt["n"] += 1
+                    return _oh(cmd)
+                orig_get_snap = brain.get_live_snapshot
+                call_n = {"k": 0}
+                def _inject_preflight(_mt=mode_tag, _cn=call_n, _og=orig_get_snap):
+                    _cn["k"] += 1
+                    if _cn["k"] == 3:
+                        if _mt == "crash":
+                            with sim_state.lock:
+                                sim_state.crash_events.append(sim_state._stamp_event({"time": "12:00:00", "reason": "PREFLIGHT_CRASH"}))
+                        elif _mt == "latched_estop_hold":
+                            orig_handle({"T": 210, "cmd": 1, "hold": 1})
+                        elif _mt == "latched_estop_torque":
+                            orig_handle({"T": 210, "cmd": 0})
+                    s = copy.deepcopy(_og())
+                    if _mt == "top_estop" and _cn["k"] >= 3:
+                        s["estop"] = True
+                    return s
+                sim_state.handle_json_cmd = _spy_handle  # type: ignore[method-assign]
+                brain.get_live_snapshot = _inject_preflight  # type: ignore[method-assign]
+                try:
+                    r_p = brain.execute_command("帮我拿起桌面上的蓝色杯子")
+                finally:
+                    sim_state.handle_json_cmd = orig_handle  # type: ignore[method-assign]
+                    brain.get_live_snapshot = orig_get_snap  # type: ignore[method-assign]
+                assert r_p["ok"] is False and r_p["blocked"] is True, f"{mode_tag} not blocked: {r_p}"
+                assert t106_seen["n"] == 0, f"{mode_tag} sent {t106_seen['n']} T:106 open-claw request(s) before baseline gate!"
+                if mode_tag != "latched_estop_torque":
+                    assert abs(sim_state.t - 3.06) < 0.05, f"{mode_tag} opened claw (t={sim_state.t})!"
+
+            # 2) Real hardware telemetry offline replay (all 10 Waveshare RoArm-M2-S T:1051 replay cases):
+            #    stale cache NEVER fakes online=True, and 4-axis torswitch=0 -> torque_lock=False & halted=True!
+            vendor_frame = {
+                "T": 1051, "x": 320.434, "y": -3.441, "z": 212.363, "b": -0.011, "s": 0.048, "e": 1.598, "t": 3.137,
+                "torB": 44, "torS": 140, "torE": 88, "torH": -20,
+                "torswitchB": 1, "torswitchS": 1, "torswitchE": 1, "torswitchH": 1, "v": 1211,
+            }
+            cur_msg: dict = {"val": None}
+            class _FakeResp:
+                status = 200
+                def __enter__(self): return self
+                def __exit__(self, *a): pass
+                def read(self): return json.dumps(cur_msg["val"]).encode("utf-8")
+            def _fake_open(url, **kw):
+                if cur_msg["val"] is None:
+                    raise TimeoutError("simulated offline timeout")
+                return _FakeResp()
+            hw_stub = types.SimpleNamespace(
+                sim_state=types.SimpleNamespace(snapshot=lambda: {"arm": {"x": 0, "y": 0, "z": 0, "t": 0}, "epoch": 1}),
+                robot_addr="192.168.4.1",
+                is_real_hardware=lambda: True,
+                _last_hw_telemetry=None,
+            )
+            tel_cases = [
+                ("initial_timeout", None, False, None, None),
+                ("vendor_4axis_on", vendor_frame, True, True, False),
+                ("timeout_after_valid", None, False, None, None),
+                ("recovery_valid", vendor_frame, True, True, False),
+                ("vendor_4axis_off", {**vendor_frame, "torswitchB": 0, "torswitchS": 0, "torswitchE": 0, "torswitchH": 0}, True, False, True),
+                ("torqueLock_false_override", {**vendor_frame, "torqueLock": False}, True, False, True),
+                ("estop_true_override", {**vendor_frame, "estop": True}, True, True, True),
+                ("missing_x_coord", {k: v for k, v in vendor_frame.items() if k != "x"}, False, None, None),
+                ("timeout_after_missing_x", None, False, None, None),
+            ]
+            with patch.object(urllib.request, "urlopen", _fake_open):
+                for cname, payload, exp_on, exp_lock, exp_halt in tel_cases:
+                    cur_msg["val"] = payload
+                    s_t = VoiceRobotBrain.get_live_snapshot(hw_stub)
+                    sig_t = roarm_to_runtime_signal(s_t)
+                    assert s_t.get("hardware_online") is exp_on, f"{cname}: online={s_t.get('hardware_online')} != {exp_on}"
+                    if exp_lock is not None:
+                        assert s_t["arm"].get("torque_lock") is exp_lock, f"{cname}: lock={s_t['arm'].get('torque_lock')} != {exp_lock}"
+                    if exp_halt is not None:
+                        assert sig_t.halted is exp_halt, f"{cname}: halted={sig_t.halted} != {exp_halt}"
+                hw_stub._last_hw_telemetry = None
+                cur_msg["val"] = None
+                s_nc = VoiceRobotBrain.get_live_snapshot(hw_stub)
+                assert s_nc.get("hardware_online") is False, f"no_cache_timeout failed: {s_nc}"
+
+            # 3) All 5 entry exception cases: missing arm / null arm / huge estop_mode (pick + stow) / huge pick target name -> ZERO uncaught exceptions!
+            orig_get_snap = brain.get_live_snapshot
+            for snap_case in [
+                {"estop": True, "epoch": 1, "objects": []},
+                {"estop": True, "epoch": 1, "arm": None, "objects": []},
+                {"estop": False, "epoch": 1, "arm": {"estop": True, "estop_mode": 10 ** 5000}, "objects": []},
+            ]:
+                brain.get_live_snapshot = lambda _sc=snap_case: copy.deepcopy(_sc)  # type: ignore[method-assign]
+                try:
+                    r_e = brain.execute_command("帮我拿起桌面上的蓝色杯子")
+                finally:
+                    brain.get_live_snapshot = orig_get_snap  # type: ignore[method-assign]
+                assert r_e["ok"] is False and r_e["blocked"] is True, f"corrupt entry estop failed: {r_e}"
+
+            # 3b) stow-entry-mode-big: holding cup + huge int estop_mode -> structured ESTOP_LATCHED (zero ValueError)
+            sim_state.reset()
+            assert brain.execute_command("帮我拿起桌面上的蓝色杯子")["ok"]
+            stow_huge_mode = copy.deepcopy(orig_get_snap())
+            stow_huge_mode["arm"]["estop"] = True
+            stow_huge_mode["arm"]["estop_mode"] = 10 ** 5000
+            brain.get_live_snapshot = lambda: copy.deepcopy(stow_huge_mode)  # type: ignore[method-assign]
+            try:
+                r_sm = brain.execute_command("把它放到左侧安全区")
+            finally:
+                brain.get_live_snapshot = orig_get_snap  # type: ignore[method-assign]
+            assert r_sm["ok"] is False and r_sm["blocked"] is True, f"stow-entry-mode-big failed: {r_sm}"
+
+            # 3c) pick-entry-name-huge: valid cup with name=10**5000 -> picks cleanly with ZERO ValueError!
+            sim_state.reset()
+            def _pick_huge_name_snap():
+                s = copy.deepcopy(orig_get_snap())
+                for o in s["objects"]:
+                    if o["id"] == "cup":
+                        o["name"] = 10 ** 5000
+                return s
+            brain.get_live_snapshot = _pick_huge_name_snap  # type: ignore[method-assign]
+            try:
+                r_pn = brain.execute_command("帮我拿起桌面上的蓝色杯子")
+            finally:
+                brain.get_live_snapshot = orig_get_snap  # type: ignore[method-assign]
+            assert r_pn["ok"] is True, f"pick-entry-name-huge failed: {r_pn}"
+
+            sim_state.reset()
+            return "预检阶段零抢发 T:106 开爪(碰撞/悬停锁存/卸力锁存/顶层急停均0请求) + 真机10组遥测回放(超时离线与四轴torswitch=0卸力) + 5类入口畸形字段零异常"
+        check("T51", "预检零抢发开爪 + 真机超时/四轴扭矩遥测 + 入口畸形急停字段零异常回归", t51)
+
     finally:
         if brain.harness is not None:
             brain.harness.close()
