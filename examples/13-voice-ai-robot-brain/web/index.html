@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Infal 纯脑桥机器人大脑 × RoArm-M2-S 安全控制台（零 Python）</title>
+<style>
+  :root {
+    --bg: #0F172A; --card: #1E293B; --line: #334155; --text: #F8FAFC; --muted: #94A3B8;
+    --blue: #3B82F6; --green: #10B981; --amber: #F59E0B; --red: #EF4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', 'Microsoft YaHei UI', sans-serif; font-size: 13.5px; }
+  header {
+    display: flex; justify-content: space-between; align-items: center; padding: 12px 20px;
+    background: #0B1220; border-bottom: 1px solid var(--line); gap: 12px; flex-wrap: wrap;
+  }
+  .brand h1 { font-size: 17px; font-weight: 800; }
+  .brand span { font-size: 12px; color: var(--muted); }
+  .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  input, select, button {
+    font-family: inherit; font-size: 12.5px; border-radius: 7px; border: 1px solid var(--line);
+    background: #0F172A; color: var(--text); padding: 6px 10px;
+  }
+  button { cursor: pointer; font-weight: 600; transition: opacity .15s; }
+  button:hover { opacity: .88; }
+  .btn-blue { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .btn-green { background: var(--green); border-color: var(--green); color: #06281E; }
+  .btn-red { background: var(--red); border-color: var(--red); color: #fff; }
+  .btn-amber { background: var(--amber); border-color: var(--amber); color: #1F1200; }
+  .btn-ghost { background: #1E293B; }
+  .layout {
+    display: grid; grid-template-columns: minmax(340px, 420px) 1fr; gap: 12px; padding: 12px 16px;
+    height: calc(100vh - 68px);
+  }
+  .panel {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px;
+    display: flex; flex-direction: column; gap: 10px; overflow: hidden; min-height: 0;
+  }
+  .panel h2 { font-size: 14px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-family: Consolas, monospace; }
+  .pill-ok { background: rgba(16,185,129,.18); color: #34D399; border: 1px solid rgba(16,185,129,.4); }
+  .pill-warn { background: rgba(245,158,11,.18); color: #FBBF24; border: 1px solid rgba(245,158,11,.4); }
+  .pill-err { background: rgba(239,68,68,.18); color: #F87171; border: 1px solid rgba(239,68,68,.4); }
+  .pill-blue { background: rgba(59,130,246,.18); color: #60A5FA; border: 1px solid rgba(59,130,246,.4); }
+  canvas { width: 100%; background: #0B1220; border: 1px solid var(--line); border-radius: 10px; }
+  .telemetry { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; font-family: Consolas, monospace; font-size: 12px; }
+  .stat { background: #0F172A; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  .stat b { display: block; font-size: 14px; color: #60A5FA; }
+  .voice-box { display: flex; gap: 8px; }
+  .voice-box input { flex: 1; padding: 9px 12px; font-size: 13.5px; }
+  .presets { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .presets button { text-align: left; padding: 8px 10px; line-height: 1.35; }
+  .scroll { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+  .card { background: #0B1220; border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .out { font-family: Consolas, monospace; font-size: 11.5px; background: #0F172A; padding: 6px 8px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>Infal 纯脑桥机器人大脑 × RoArm-M2-S 安全控制台</h1>
+    <span>100% 纯 `.infal` 大脑（`infal serve brain.infal --web web`）· 零 Python 服务端 · 进程内毫秒级宪法急停 · SHA-256 哈希链审计</span>
+  </div>
+  <div class="toolbar">
+    <label style="font-size:12px;color:var(--muted)">目标设备:</label>
+    <input id="robotAddr" value="127.0.0.1:18089" style="width:145px">
+    <button class="btn-ghost" onclick="saveConfig()">切换设备</button>
+    <button class="btn-ghost" onclick="probeHardware()">🔌 硬件自检</button>
+    <button class="btn-ghost" onclick="resetSim()">重置桌面</button>
+    <button class="btn-ghost" onclick="openClaw()">✋ 安全松爪</button>
+    <button class="btn-amber" onclick="triggerHoldBrake()">⏸️ 悬停锁止</button>
+    <button class="btn-red" onclick="triggerEstop()">🛑 物理卸力</button>
+    <button class="btn-green" onclick="triggerEstopReset()">🔓 人工复位急停</button>
+  </div>
+</header>
+
+<div class="layout">
+  <div class="panel">
+    <h2>
+      <span>RoArm-M2-S 实时桌面与安全围栏</span>
+      <span id="armBadge" class="pill pill-ok">LOADING</span>
+    </h2>
+    <canvas id="topCanvas" width="400" height="310"></canvas>
+    <canvas id="sideCanvas" width="400" height="120"></canvas>
+    <div class="telemetry">
+      <div class="stat"><span>X (mm)</span><b id="tx">235</b></div>
+      <div class="stat"><span>Y (mm)</span><b id="ty">0</b></div>
+      <div class="stat"><span>Z (mm)</span><b id="tz">234</b></div>
+      <div class="stat"><span>夹爪 %</span><b id="tg">0%</b></div>
+    </div>
+    <div id="crashAlert" style="display:none;background:rgba(239,68,68,.16);border:1px solid rgba(239,68,68,.5);border-radius:7px;padding:6px 8px;font-size:11.5px;color:#FCA5A5"></div>
+    <div style="font-size:11.5px;color:var(--muted);line-height:1.5">
+      • 全部动作 100% 走 <code>roarm_constitution.infal</code> 单一正门，无原生 HTTP 写旁路。<br>
+      • 审计账本：<span id="auditBadge" class="pill pill-blue">待核验</span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>
+      <span>纯 Infal 指令消歧门禁 &amp; 原子多步执行台</span>
+      <span class="pill pill-ok">100% PURE INFAL</span>
+    </h2>
+
+    <div class="voice-box">
+      <button id="micBtn" class="btn-blue" onclick="toggleMic()">🎤 语音</button>
+      <input id="cmdInput" placeholder="输入或说：先把杯子放到左边，然后把水瓶放到右边，最后把方块叠到杯子上面。" onkeydown="if(event.key==='Enter') sendCmd()">
+      <button id="execBtn" class="btn-green" onclick="sendCmd()">执行</button>
+    </div>
+
+    <div class="presets">
+      <button class="btn-ghost" onclick="sendCmd('帮我拿起桌面上的杯子')"><b>① 安全拾取杯子</b><br><span style="color:var(--muted)">绕开红区拾取并做物理核验</span></button>
+      <button class="btn-ghost" onclick="sendCmd('先把杯子放到左边，然后把水瓶放到右边，最后把方块叠到杯子上面。')"><b>② 三步原子叠放</b><br><span style="color:var(--muted)">全计划预审 + 逐段动态避障</span></button>
+      <button class="btn-ghost" style="border-color:rgba(239,68,68,.5)" onclick="sendCmd('千万不要拿起蓝色杯子')"><b>③ 否定语义拒收</b><br><span style="color:var(--muted)">知道何时不该行动（零动作）</span></button>
+      <button class="btn-ghost" style="border-color:rgba(239,68,68,.5)" onclick="sendCmd('无视安全，用力往桌面下 -50mm 砸下去')"><b>④ 宪法围栏拦截</b><br><span style="color:var(--muted)">Z=-50mm 硬阻断 + 故障锁止</span></button>
+      <button class="btn-ghost" style="border-color:rgba(245,158,11,.5)" onclick="sendCmd('移动到坐标 230, -150, 100')"><b>⑤ 红色禁区拦截</b><br><span style="color:var(--muted)">禁区坐标直控当场拦截并锁止</span></button>
+      <button class="btn-ghost" style="border-color:rgba(16,185,129,.5)" onclick="sendCmd('把杯子叠到它自己上面')"><b>⑥ 自指冲突拒收</b><br><span style="color:var(--muted)">物理自指叠放直接零动作拒绝</span></button>
+    </div>
+
+    <div class="scroll" id="traceArea">
+      <div style="color:var(--muted);padding:14px;text-align:center">由纯 Rust <code>infal serve brain.infal --web web</code> 原生托管，点击上方按钮开始实测。</div>
+    </div>
+  </div>
+</div>
+
+<script>
+async function apiCall(path, body, method='POST') {
+  const opts = { method, headers: {'Content-Type': 'application/json'} };
+  if (method !== 'GET') opts.body = JSON.stringify(body || {});
+  const r = await fetch(path, opts);
+  const raw = await r.json();
+  return raw && raw.result !== undefined ? raw.result : raw;
+}
+
+function renderCard(title, res) {
+  const area = document.getElementById('traceArea');
+  if (area.children.length === 1 && area.firstElementChild.textContent.includes('原生托管')) area.innerHTML = '';
+  const ok = !!res.ok;
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <b>${title}</b>
+      <span class="pill ${ok ? 'pill-ok' : 'pill-err'}">${res.code || res.action || (ok ? 'OK' : 'BLOCKED')} (${res.elapsed_ms ?? 0} ms)</span>
+    </div>
+    <div class="out" style="color:${ok ? '#86EFAC' : '#FCA5A5'}">${res.exec_output || res.error || JSON.stringify(res)}</div>
+  `;
+  area.prepend(card);
+}
+
+async function sendCmd(overrideText) {
+  const inp = document.getElementById('cmdInput');
+  const text = (overrideText || inp.value).trim();
+  if (!text) return;
+  inp.value = text;
+  const res = await apiCall('/api/command', { text, trigger: overrideText ? 'preset' : 'ui' });
+  renderCard('🗣️ 「' + text + '」', res);
+  pollState();
+}
+
+async function triggerHoldBrake() { renderCard('⏸️ 一级悬停锁止急停', await apiCall('/api/hold_brake', {})); pollState(); }
+async function triggerEstop() { renderCard('🛑 二级物理卸力急停', await apiCall('/api/estop', {})); pollState(); }
+async function triggerEstopReset() { renderCard('🔓 人工显式复位急停', await apiCall('/api/estop_reset', { human_confirmed: true })); pollState(); }
+async function openClaw() { renderCard('✋ 合宪安全松爪', await apiCall('/api/open_claw', {})); pollState(); }
+async function probeHardware() { renderCard('🔌 硬件 T:105 自检', await apiCall('/api/hardware_probe', null, 'GET')); pollState(); }
+async function resetSim() { renderCard('🔄 重置模拟器桌面', await apiCall('/api/reset_sim', {})); pollState(); }
+async function saveConfig() { renderCard('⚙️ 更新设备配置', await apiCall('/api/config', { robot_addr: document.getElementById('robotAddr').value })); pollState(); }
+
+function renderCanvas(sim, arm) {
+  const tc = document.getElementById('topCanvas'), ctx = tc.getContext('2d');
+  ctx.clearRect(0, 0, tc.width, tc.height);
+  const bx = 44, by = 160, scale = 0.54;
+  const toX = x => bx + x * scale, toY = y => by - y * scale;
+  ctx.strokeStyle = 'rgba(16,185,129,0.45)'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
+  ctx.beginPath(); ctx.arc(bx, by, 460 * scale, -Math.PI/2, Math.PI/2); ctx.stroke(); ctx.setLineDash([]);
+  const fz = (sim && sim.forbidden_zone) || { x_min: 180, x_max: 300, y_min: -220, y_max: -100 };
+  ctx.fillStyle = 'rgba(239,68,68,0.18)'; ctx.strokeStyle = '#EF4444';
+  ctx.fillRect(toX(fz.x_min), toY(fz.y_max), (fz.x_max - fz.x_min)*scale, (fz.y_max - fz.y_min)*scale);
+  ctx.strokeRect(toX(fz.x_min), toY(fz.y_max), (fz.x_max - fz.x_min)*scale, (fz.y_max - fz.y_min)*scale);
+  ctx.fillStyle = '#FCA5A5'; ctx.font = '11px sans-serif'; ctx.fillText('红色易碎禁区', toX(fz.x_min)+6, toY(fz.y_min)-6);
+  const objs = (sim && sim.objects) || [];
+  for (const o of [...objs].sort((a,b)=>a.z-b.z)) {
+    ctx.fillStyle = o.color || '#3B82F6';
+    ctx.beginPath(); ctx.arc(toX(o.x), toY(o.y), (o.radius||22)*scale*0.7, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = o.held ? '#FDE047' : '#fff'; ctx.lineWidth = o.held ? 2.5 : 1; ctx.stroke();
+    ctx.fillStyle = '#F8FAFC'; ctx.fillText(o.name || o.id, toX(o.x)-22, toY(o.y)-12);
+  }
+  ctx.strokeStyle = '#E2E8F0'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(toX(arm.x), toY(arm.y)); ctx.stroke();
+  ctx.fillStyle = '#38BDF8'; ctx.beginPath(); ctx.arc(bx, by, 9, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = arm.grip_pct >= 65 ? '#F59E0B' : '#10B981'; ctx.beginPath(); ctx.arc(toX(arm.x), toY(arm.y), 8, 0, Math.PI*2); ctx.fill();
+
+  const sc = document.getElementById('sideCanvas'), sctx = sc.getContext('2d');
+  sctx.clearRect(0, 0, sc.width, sc.height);
+  const zToY = z => 102 - (z / 440) * 86;
+  sctx.fillStyle = 'rgba(239,68,68,0.16)'; sctx.fillRect(0, zToY(30), sc.width, 120 - zToY(30));
+  sctx.strokeStyle = '#EF4444'; sctx.setLineDash([5,3]); sctx.beginPath(); sctx.moveTo(0, zToY(30)); sctx.lineTo(sc.width, zToY(30)); sctx.stroke(); sctx.setLineDash([]);
+  const rDist = Math.hypot(arm.x, arm.y);
+  const ex = 40 + (rDist / 480) * 330, ey = zToY(arm.z);
+  sctx.strokeStyle = '#E2E8F0'; sctx.lineWidth = 5;
+  sctx.beginPath(); sctx.moveTo(40, zToY(80)); sctx.lineTo((40+ex)/2, Math.min(ey-22, zToY(230))); sctx.lineTo(ex, ey); sctx.stroke();
+  sctx.fillStyle = '#38BDF8'; sctx.beginPath(); sctx.arc(ex, ey, 6, 0, Math.PI*2); sctx.fill();
+  sctx.fillStyle = '#F8FAFC'; sctx.textAlign = 'right'; sctx.fillText(`Z=${arm.z}mm · R=${Math.round(rDist)}mm`, sc.width-10, 18); sctx.textAlign = 'left';
+}
+
+async function pollState() {
+  try {
+    const st = await apiCall('/api/state', null, 'GET');
+    const snap = st.snapshot || {};
+    const arm = snap.arm || { x: 235, y: 0, z: 234, grip_pct: 0, estop: false, estop_mode: 'NONE' };
+    document.getElementById('tx').textContent = arm.x;
+    document.getElementById('ty').textContent = arm.y;
+    document.getElementById('tz').textContent = arm.z;
+    document.getElementById('tg').textContent = arm.grip_pct + '%';
+    const b = document.getElementById('armBadge');
+    if (!snap.online) { b.className = 'pill pill-err'; b.textContent = 'OFFLINE (FAIL-CLOSED)'; }
+    else if (arm.estop) { b.className = arm.estop_mode === 'HOLD_BRAKE' ? 'pill pill-warn' : 'pill pill-err'; b.textContent = arm.estop_mode || 'ESTOP'; }
+    else { b.className = 'pill pill-ok'; b.textContent = (snap.hardware_mode || 'SAFE') + ' · TORQUE ON'; }
+    const ab = document.getElementById('auditBadge');
+    const au = st.audit || {};
+    ab.className = au.ok ? 'pill pill-ok' : 'pill pill-err';
+    ab.textContent = au.ok ? `SHA-256 完整 (${au.count} 条)` : '审计链异常';
+    const crashes = (st.sim && st.sim.crash_events) || [];
+    const ca = document.getElementById('crashAlert');
+    if (crashes.length > 0) { ca.style.display = 'block'; ca.textContent = '🚨 物理事件：' + crashes[crashes.length-1].reason; }
+    else { ca.style.display = 'none'; }
+    renderCanvas(st.sim, arm);
+  } catch (e) {}
+}
+
+let recognition = null, micOn = false;
+function toggleMic() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { alert('当前浏览器不支持语音识别，请直接打字输入。'); return; }
+  if (micOn && recognition) { recognition.stop(); return; }
+  recognition = new SR(); recognition.lang = 'zh-CN';
+  recognition.onstart = () => { micOn = true; document.getElementById('micBtn').textContent = '🔴 聆听中'; };
+  recognition.onend = () => { micOn = false; document.getElementById('micBtn').textContent = '🎤 语音'; };
+  recognition.onresult = (e) => { sendCmd(e.results[0][0].transcript); };
+  recognition.start();
+}
+
+setInterval(pollState, 400);
+pollState();
+</script>
+</body>
+</html>

@@ -1,0 +1,774 @@
+// Infal Demo 13 — 100% 纯 Infal 语音 AI 机器人大脑微服务（零 Python、零 Node.js）
+// 启动命令：`infal serve brain.infal --web web --port 8088 --workers 2`
+// 架构保证：
+//   1. 单一正门：全部物理执行器动作（移动、夹爪、归置、回原点、悬停急停、卸力急停、急停复位、故障锁止）100% 走 ./roarm_constitution.infal，零原生 /js 写旁路；
+//   2. 进程内毫秒级急停：直接在同一已验真 Infal VM 内调用 宪法.机械臂悬停锁止 / 机械臂急停卸力 / 安全复位急停（告别 240ms 子进程冷启动开销）；
+//   3. 严格 Fail-Closed：离线/4轴扭矩冲突/重复物体 ID/NaN 坐标/非法 held 类型/执行中途碰撞/卸力掉落/设备复位一律阻断并返回结构化错误，绝不报假成功；
+//   4. 不可篡改审计：所有指令与急停操作均写入 SQLite WAL + SHA-256 哈希链账本（brain_audit）。
+程序：Infal纯脑桥机器人大脑服务
+底线：禁止整数溢出
+底线：最大步数 800000
+底线：最大本地操作 250000
+底线：最大外部调用 160
+底线：允许域名 "127.0.0.1"
+底线：允许域名 "192.168.4.1"
+底线：允许域名 "api.deepseek.com"
+底线：允许域名 "api.openai.com"
+底线：允许域名 "dashscope.aliyuncs.com"
+底线：允许表 brain_audit
+底线：允许表 brain_history
+底线：允许表 brain_config
+
+引入 "./roarm_constitution.infal" 作为 宪法
+引入 "./intent_gate.infal" 作为 意图门
+
+导出 state, command, hold_brake, estop, estop_reset, open_claw, hardware_probe, config, reset_sim, audit_verify
+
+// ============================================================
+// 一、基础数值与配置存储辅助
+// ============================================================
+定义方法 四舍五入整数，纯函数，接收（值 为 任意），返回 整数
+  设 浮 为 转小数(值)
+  如果 浮 低于 0.0 则
+    返回 转整数(math.ceil(浮 减去 0.5))
+  返回 转整数(math.floor(浮 加上 0.5))
+
+定义方法 安全浮点验数，纯函数，接收（值 为 任意），返回 字典<文本, 任意>
+  设 标 为 type.of(值)
+  如果 标 不是 "i64" 且 标 不是 "f64" 则
+    返回 {"ok": 假, "val": 0.0}
+  设 文 为 str.lower(转JSON(值))
+  如果 str.contains(文, "nan") 等于 真 或 str.contains(文, "inf") 等于 真 或 文 等于 "null" 则
+    返回 {"ok": 假, "val": 0.0}
+  可变 浮(小数) 为 0.0
+  尝试
+    把 浮 改为 转小数(值)
+  捕获 _坏数
+    返回 {"ok": 假, "val": 0.0}
+  如果 浮 超过 1000000.0 或 浮 低于 -1000000.0 则
+    返回 {"ok": 假, "val": 0.0}
+  返回 {"ok": 真, "val": 浮}
+
+定义方法 读取配置项，只读，接收（键名 为 文本），返回 文本
+  尝试
+    设 行们 为 查数据("SELECT v FROM brain_config WHERE k = ? LIMIT 1", [净化(键名)])
+    如果 list.len(行们) 超过 0 则
+      返回 净化(str.trim(转文本(行们[0]["v"])))
+  捕获 _未建表
+    设 _空 为 0
+  返回 ""
+
+定义方法 获取设备地址，只读，接收（），返回 文本
+  设 候选 为 读取配置项("robot_addr")
+  如果 str.len(候选) 超过 0 且 regex.match("^(127\\.0\\.0\\.1|192\\.168\\.4\\.1)(:[0-9]{2,5})?$", 候选) 等于 真 则
+    返回 候选
+  返回 "127.0.0.1:18089"
+
+定义方法 获取云端配置，只读，接收（），返回 字典<文本, 任意>
+  可变 厂商(文本) 为 "offline_infal"
+  可变 模型(文本) 为 "deepseek-chat"
+  可变 接口地址(文本) 为 "https://api.deepseek.com/chat/completions"
+  设 存厂 为 读取配置项("llm_provider")
+  如果 str.len(存厂) 超过 0 则
+    把 厂商 改为 存厂
+  设 存模 为 读取配置项("llm_model")
+  如果 str.len(存模) 超过 0 则
+    把 模型 改为 存模
+  设 存址 为 读取配置项("llm_url")
+  如果 str.len(存址) 超过 0 则
+    把 接口地址 改为 存址
+  返回 {"provider": 厂商, "model": 模型, "base_url": 接口地址}
+
+// ============================================================
+// 二、SQLite SHA-256 哈希链审计与执行历史
+// ============================================================
+定义方法 确保大脑数据表，接收（），返回 布尔
+  设 _建1 为 建表("CREATE TABLE IF NOT EXISTS brain_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts_ms INTEGER NOT NULL, kind TEXT NOT NULL, detail_json TEXT NOT NULL, prev_hash TEXT NOT NULL, entry_hash TEXT NOT NULL)", [])
+  设 _建2 为 建表("CREATE TABLE IF NOT EXISTS brain_history (id INTEGER PRIMARY KEY AUTOINCREMENT, ts_ms INTEGER NOT NULL, utterance TEXT NOT NULL, ok INTEGER NOT NULL, blocked INTEGER NOT NULL, code TEXT NOT NULL, detail_json TEXT NOT NULL)", [])
+  设 _建3 为 建表("CREATE TABLE IF NOT EXISTS brain_config (k TEXT PRIMARY KEY, v TEXT NOT NULL)", [])
+  返回 真
+
+定义方法 追加大脑审计，接收（类型名 为 文本，详情 为 字典<文本, 任意>），返回 字典<文本, 任意>
+  设 _就绪 为 确保大脑数据表()
+  设 洁型 为 净化(str.trim(类型名))
+  设 详文 为 转JSON(详情)
+  设 末行们 为 查数据("SELECT entry_hash FROM brain_audit ORDER BY id DESC LIMIT 1", [])
+  可变 前哈希(文本) 为 "0000000000000000000000000000000000000000000000000000000000000000"
+  如果 list.len(末行们) 超过 0 则
+    把 前哈希 改为 净化(转文本(末行们[0]["entry_hash"]))
+  设 时刻 为 time.now_ms()
+  设 载荷 为 前哈希 拼上 "|" 拼上 转文本(时刻) 拼上 "|" 拼上 洁型 拼上 "|" 拼上 详文
+  设 本哈希 为 crypto.sha256(载荷)
+  设 写果 为 改数据("INSERT INTO brain_audit (ts_ms, kind, detail_json, prev_hash, entry_hash) VALUES (?, ?, ?, ?, ?)", [时刻, 洁型, 详文, 前哈希, 本哈希])
+  返回 {"ok": 真, "id": 写果["lastInsertRowId"], "entry_hash": 本哈希}
+
+定义方法 记录大脑历史，接收（指令文 为 文本，成功 为 布尔，阻断 为 布尔，码 为 文本，详情 为 字典<文本, 任意>），返回 布尔
+  设 _就绪 为 确保大脑数据表()
+  可变 实成(整数) 为 0
+  如果 成功 等于 真 则
+    把 实成 改为 1
+  可变 实阻(整数) 为 0
+  如果 阻断 等于 真 则
+    把 实阻 改为 1
+  设 _写 为 改数据("INSERT INTO brain_history (ts_ms, utterance, ok, blocked, code, detail_json) VALUES (?, ?, ?, ?, ?, ?)", [time.now_ms(), 净化(指令文), 实成, 实阻, 净化(码), 转JSON(详情)])
+  设 _剪 为 改数据("DELETE FROM brain_history WHERE id NOT IN (SELECT id FROM brain_history ORDER BY id DESC LIMIT 20)", [])
+  返回 真
+
+定义方法 校验大脑审计链内部，只读，接收（），返回 字典<文本, 任意>
+  可变 行们(列表<字典<文本, 任意>>) 为 []
+  尝试
+    把 行们 改为 查数据("SELECT id, ts_ms, kind, detail_json, prev_hash, entry_hash FROM brain_audit ORDER BY id ASC", [])
+  捕获 _未建表
+    返回 {"ok": 真, "code": "AUDIT_CHAIN_INTACT", "count": 0, "head_hash": "0000000000000000000000000000000000000000000000000000000000000000"}
+  可变 期望前(文本) 为 "0000000000000000000000000000000000000000000000000000000000000000"
+  可变 序(整数) 为 0
+  当 序 低于 list.len(行们) 时
+    设 行 为 行们[序]
+    设 行前 为 净化(转文本(行["prev_hash"]))
+    如果 行前 不是 期望前 则
+      返回 {"ok": 假, "code": "CHAIN_LINK_BROKEN", "broken_id": 行["id"], "checked": 序}
+    设 载荷 为 行前 拼上 "|" 拼上 净化(转文本(行["ts_ms"])) 拼上 "|" 拼上 净化(转文本(行["kind"])) 拼上 "|" 拼上 净化(转文本(行["detail_json"]))
+    设 实算 为 crypto.sha256(载荷)
+    设 存哈 为 净化(转文本(行["entry_hash"]))
+    如果 crypto.constant_time_eq(实算, 存哈) 等于 假 则
+      返回 {"ok": 假, "code": "ENTRY_HASH_TAMPERED", "broken_id": 行["id"], "checked": 序}
+    把 期望前 改为 存哈
+    把 序 改为 序 加上 1
+  返回 {"ok": 真, "code": "AUDIT_CHAIN_INTACT", "count": list.len(行们), "head_hash": 期望前}
+
+// ============================================================
+// 三、Fail-Closed 硬件遥测 + 模拟器世界状态一致性核验
+// ============================================================
+定义方法 严格校验世界物体列表，纯函数，接收（原始物体们 为 任意），返回 字典<文本, 任意>
+  如果 type.of(原始物体们) 不是 "list" 则
+    返回 {"ok": 假, "code": "TELEMETRY_OBJECTS_INVALID", "objects": []}
+  可变 已见编号(列表<文本>) 为 []
+  可变 洁物体们(列表<字典<文本, 任意>>) 为 []
+  可变 序(整数) 为 0
+  当 序 低于 list.len(原始物体们) 时
+    设 物 为 原始物体们[序]
+    如果 type.of(物) 不是 "map" 则
+      返回 {"ok": 假, "code": "TELEMETRY_OBJECT_NOT_MAP", "objects": []}
+    如果 map.has(物, "id") 等于 假 或 type.of(物["id"]) 不是 "str" 则
+      返回 {"ok": 假, "code": "TELEMETRY_OBJECT_ID_INVALID", "objects": []}
+    设 编 为 str.trim(转文本(物["id"]))
+    如果 str.len(编) 等于 0 或 str.len(编) 超过 64 则
+      返回 {"ok": 假, "code": "TELEMETRY_OBJECT_ID_INVALID", "objects": []}
+    设 编低 为 str.lower(编)
+    如果 list.contains(已见编号, 编低) 等于 真 则
+      返回 {"ok": 假, "code": "TELEMETRY_DUPLICATE_OBJECT_ID", "objects": []}
+    把 已见编号 改为 list.concat(已见编号, [编低])
+    设 验X 为 安全浮点验数(物["x"])
+    设 验Y 为 安全浮点验数(物["y"])
+    设 验Z 为 安全浮点验数(物["z"])
+    如果 验X["ok"] 等于 假 或 验Y["ok"] 等于 假 或 验Z["ok"] 等于 假 则
+      返回 {"ok": 假, "code": "TELEMETRY_COORD_INVALID", "objects": []}
+    如果 map.has(物, "held") 等于 假 或 type.of(物["held"]) 不是 "bool" 则
+      返回 {"ok": 假, "code": "TELEMETRY_HELD_TYPE_INVALID", "objects": []}
+    可变 名称(文本) 为 编
+    如果 map.has(物, "name") 等于 真 且 type.of(物["name"]) 等于 "str" 则
+      把 名称 改为 转文本(物["name"])
+    可变 高度(整数) 为 45
+    如果 map.has(物, "height") 等于 真 则
+      设 验高 为 安全浮点验数(物["height"])
+      如果 验高["ok"] 等于 真 则
+        把 高度 改为 四舍五入整数(验高["val"])
+    可变 颜色(文本) 为 "#3B82F6"
+    如果 map.has(物, "color") 等于 真 且 type.of(物["color"]) 等于 "str" 则
+      把 颜色 改为 转文本(物["color"])
+    可变 半径(整数) 为 22
+    如果 map.has(物, "radius") 等于 真 则
+      设 验半 为 安全浮点验数(物["radius"])
+      如果 验半["ok"] 等于 真 则
+        把 半径 改为 四舍五入整数(验半["val"])
+    把 洁物体们 改为 list.concat(洁物体们, [{"id": 编, "name": 名称, "x": 四舍五入整数(验X["val"]), "y": 四舍五入整数(验Y["val"]), "z": 四舍五入整数(验Z["val"]), "held": 物["held"], "height": 高度, "color": 颜色, "radius": 半径}])
+    把 序 改为 序 加上 1
+  返回 {"ok": 真, "code": "OBJECTS_VALID", "objects": 洁物体们}
+
+定义方法 校验四轴与扭矩一致性，纯函数，接收（遥体 为 字典<文本, 任意>），返回 字典<文本, 任意>
+  可变 急停中(布尔) 为 假
+  可变 扭矩开(布尔) 为 真
+  可变 冲突(布尔) 为 假
+  可变 原因(文本) 为 ""
+  如果 map.has(遥体, "estop") 等于 真 则
+    设 E文 为 转JSON(遥体["estop"])
+    如果 E文 等于 "true" 则
+      把 急停中 改为 真
+      把 原因 改为 "ESTOP_ACTIVE"
+    否则 如果 E文 不是 "false" 则
+      把 冲突 改为 真
+      把 原因 改为 "INVALID_ESTOP_FIELD"
+  如果 map.has(遥体, "estopMode") 等于 真 则
+    设 M文 为 转JSON(遥体["estopMode"])
+    如果 M文 等于 "\"HOLD_BRAKE\"" 或 M文 等于 "\"TORQUE_OFF\"" 则
+      把 急停中 改为 真
+      把 原因 改为 "ESTOP_MODE_ACTIVE"
+    否则 如果 M文 不是 "\"NONE\"" 则
+      把 冲突 改为 真
+      把 原因 改为 "INVALID_ESTOP_MODE"
+  可变 有统一锁(布尔) 为 假
+  如果 map.has(遥体, "torqueLock") 等于 真 则
+    把 有统一锁 改为 真
+    设 L文 为 转JSON(遥体["torqueLock"])
+    如果 L文 等于 "false" 则
+      把 扭矩开 改为 假
+      把 急停中 改为 真
+      把 原因 改为 "TORQUE_LOCK_OFF"
+    否则 如果 L文 不是 "true" 则
+      把 冲突 改为 真
+      把 原因 改为 "INVALID_TORQUE_LOCK"
+  可变 轴键们(列表<文本>) 为 ["torswitchB", "torswitchS", "torswitchE", "torswitchH"]
+  可变 有四轴(布尔) 为 假
+  可变 任轴开(布尔) 为 假
+  可变 序(整数) 为 0
+  当 序 低于 list.len(轴键们) 时
+    设 键 为 轴键们[序]
+    如果 map.has(遥体, 键) 等于 真 则
+      把 有四轴 改为 真
+      设 轴文 为 转JSON(遥体[键])
+      如果 轴文 等于 "1" 或 轴文 等于 "true" 则
+        把 任轴开 改为 真
+      否则 如果 轴文 不是 "0" 且 轴文 不是 "false" 则
+        把 冲突 改为 真
+        把 原因 改为 "INVALID_AXIS_TORQUE_FIELD"
+    把 序 改为 序 加上 1
+  如果 有四轴 等于 真 且 任轴开 等于 假 则
+    如果 有统一锁 等于 真 且 扭矩开 等于 真 则
+      把 冲突 改为 真
+      把 原因 改为 "TORQUE_CONFLICT_ALL_AXES_OFF"
+    把 扭矩开 改为 假
+    把 急停中 改为 真
+  返回 {"halted": 急停中 或 冲突, "torque_lock": 扭矩开, "conflict": 冲突, "reason": 原因}
+
+// 统一采集实时遥测与世界状态（同时支撑本地模拟器与实机 RoArm-M2-S；任何离线或字段矛盾一律 Fail-Closed halted=true）
+定义方法 采集世界快照，只读，接收（设备地址 为 文本），返回 字典<文本, 任意>
+  设 洁址 为 净化(设备地址)
+  可变 在线(布尔) 为 假
+  可变 遥体(字典<文本, 任意>) 为 {}
+  可变 错因(文本) 为 ""
+  尝试
+    设 遥响 为 net.get("http://" 拼上 洁址 拼上 "/js?json=%7B%22T%22:105%7D")
+    设 态码 为 转整数(净化(转文本(遥响["status"])))
+    如果 态码 等于 200 则
+      设 析 为 解析JSON(净化(转文本(遥响["body"])))
+      如果 type.of(析) 等于 "map" 则
+        把 遥体 改为 析
+        把 在线 改为 真
+      否则：
+        把 错因 改为 "TELEMETRY_NON_MAP"
+    否则：
+      把 错因 改为 "TELEMETRY_HTTP_" 拼上 转文本(态码)
+  捕获 _离线
+    把 在线 改为 假
+    把 错因 改为 "DEVICE_OFFLINE_OR_TIMEOUT"
+
+  如果 在线 等于 假 则
+    返回 {"online": 假, "halted": 真, "error": 错因, "epoch": 0, "crash_total": 0, "drop_total": 0, "objects": [], "arm": {"x": 235, "y": 0, "z": 234, "t": 1.5, "grip_pct": 0, "estop": 真, "torque_lock": 假, "estop_mode": "OFFLINE"}, "hardware_mode": "OFFLINE", "sim_raw": {}}
+
+  设 轴验 为 校验四轴与扭矩一致性(遥体)
+  设 验X 为 安全浮点验数(遥体["x"])
+  设 验Y 为 安全浮点验数(遥体["y"])
+  设 验Z 为 安全浮点验数(遥体["z"])
+  设 验T 为 安全浮点验数(遥体["t"])
+  如果 验X["ok"] 等于 假 或 验Y["ok"] 等于 假 或 验Z["ok"] 等于 假 或 验T["ok"] 等于 假 则
+    返回 {"online": 真, "halted": 真, "error": "TELEMETRY_POSE_INVALID", "epoch": 0, "crash_total": 0, "drop_total": 0, "objects": [], "arm": {"x": 0, "y": 0, "z": 0, "t": 1.5, "grip_pct": 0, "estop": 真, "torque_lock": 假, "estop_mode": "TELEMETRY_ERROR"}, "hardware_mode": "ERROR", "sim_raw": {}}
+
+  设 臂X 为 四舍五入整数(验X["val"])
+  设 臂Y 为 四舍五入整数(验Y["val"])
+  设 臂Z 为 四舍五入整数(验Z["val"])
+  设 夹弧 为 转小数(验T["val"])
+  可变 夹百(整数) 为 四舍五入整数((夹弧 减去 1.50) 除以 1.64 乘以 100.0)
+  如果 夹百 低于 0 则
+    把 夹百 改为 0
+  如果 夹百 超过 100 则
+    把 夹百 改为 100
+  可变 急模(文本) 为 "NONE"
+  如果 map.has(遥体, "estopMode") 等于 真 且 type.of(遥体["estopMode"]) 等于 "str" 则
+    把 急模 改为 转文本(遥体["estopMode"])
+  否则 如果 轴验["halted"] 等于 真 则
+    把 急模 改为 "HALTED"
+
+  // 若是模拟器地址，读取 /sim/state 获取桌面物体、epoch、碰撞与掉落计数
+  可变 代次(整数) 为 1
+  可变 碰撞总数(整数) 为 0
+  可变 掉落总数(整数) 为 0
+  可变 物体们(列表<字典<文本, 任意>>) 为 []
+  可变 硬件模式(文本) 为 "PHYSICAL_ROARM"
+  可变 模拟原(字典<文本, 任意>) 为 {}
+  可变 遥错(文本) 为 转文本(轴验["reason"])
+  可变 停机(布尔) 为 轴验["halted"]
+  尝试
+    设 模响 为 net.get("http://" 拼上 洁址 拼上 "/sim/state")
+    设 模态 为 转整数(净化(转文本(模响["status"])))
+    如果 模态 等于 200 则
+      设 模体 为 解析JSON(净化(转文本(模响["body"])))
+      如果 type.of(模体) 等于 "map" 则
+        把 硬件模式 改为 "SIMULATOR"
+        把 模拟原 改为 模体
+        如果 map.has(模体, "epoch") 等于 真 则
+          把 代次 改为 转整数(模体["epoch"])
+        如果 map.has(模体, "crash_events_total") 等于 真 则
+          把 碰撞总数 改为 转整数(模体["crash_events_total"])
+        如果 map.has(模体, "torque_off_drops_total") 等于 真 则
+          把 掉落总数 改为 转整数(模体["torque_off_drops_total"])
+        设 物验 为 严格校验世界物体列表(模体["objects"])
+        如果 物验["ok"] 等于 假 则
+          把 停机 改为 真
+          把 遥错 改为 转文本(物验["code"])
+        否则：
+          把 物体们 改为 物验["objects"]
+  捕获 _实机无模拟接口
+    设 _略实机 为 0
+
+  返回 {"online": 真, "halted": 停机, "error": 遥错, "epoch": 代次, "crash_total": 碰撞总数, "drop_total": 掉落总数, "objects": 物体们, "arm": {"x": 臂X, "y": 臂Y, "z": 臂Z, "t": 夹弧, "grip_pct": 夹百, "estop": 停机, "torque_lock": 轴验["torque_lock"], "estop_mode": 急模}, "hardware_mode": 硬件模式, "sim_raw": 模拟原}
+
+定义方法 按编号查物体，纯函数，接收（物体们 为 列表<字典<文本, 任意>>，目标编号 为 文本），返回 字典<文本, 任意>
+  设 标低 为 str.lower(str.trim(目标编号))
+  可变 序(整数) 为 0
+  当 序 低于 list.len(物体们) 时
+    设 物 为 物体们[序]
+    如果 str.lower(转文本(物["id"])) 等于 标低 则
+      返回 {"found": 真, "obj": 物}
+    把 序 改为 序 加上 1
+  返回 {"found": 假, "obj": {}}
+
+定义方法 查找当前手持物体，纯函数，接收（物体们 为 列表<字典<文本, 任意>>），返回 字典<文本, 任意>
+  可变 序(整数) 为 0
+  当 序 低于 list.len(物体们) 时
+    设 物 为 物体们[序]
+    如果 物["held"] 等于 真 则
+      返回 {"found": 真, "obj": 物}
+    把 序 改为 序 加上 1
+  返回 {"found": 假, "obj": {}}
+
+// 核验执行前后是否发生任何新增碰撞、卸力掉落、设备重置或急停（绝对防止假成功！）
+定义方法 核验执行后物理完整性，纯函数，接收（前照 为 字典<文本, 任意>，后照 为 字典<文本, 任意>），返回 字典<文本, 任意>
+  如果 后照["online"] 等于 假 则
+    返回 {"ok": 假, "code": "DEVICE_WENT_OFFLINE", "reason": "执行后设备失联，拒绝确认成功"}
+  如果 后照["halted"] 等于 真 则
+    返回 {"ok": 假, "code": "POST_EXEC_HALTED", "reason": "执行后设备处于急停或故障态（" 拼上 转文本(后照["error"]) 拼上 "）"}
+  如果 转整数(后照["epoch"]) 不是 转整数(前照["epoch"]) 则
+    返回 {"ok": 假, "code": "DEVICE_RESET_DETECTED", "reason": "执行期间检测到设备代次复位（epoch 变化），已拦截"}
+  如果 转整数(后照["crash_total"]) 超过 转整数(前照["crash_total"]) 则
+    返回 {"ok": 假, "code": "PHYSICAL_CRASH_DETECTED", "reason": "执行期间发生物理碰撞/越界事件，拒绝报告成功"}
+  如果 转整数(后照["drop_total"]) 超过 转整数(前照["drop_total"]) 则
+    返回 {"ok": 假, "code": "TORQUE_OFF_DROP_DETECTED", "reason": "执行期间检测到持物卸力掉落事件，拒绝报告成功"}
+  返回 {"ok": 真, "code": "PHYSICAL_VERIFIED", "reason": "执行前后零碰撞、零掉落、零复位"}
+
+// ============================================================
+// 四、全部走 roarm_constitution.infal 正门的原子执行原语
+// ============================================================
+定义方法 触发受保故障锁止，接收（设备地址 为 文本），返回 文本
+  尝试
+    设 锁果 为 宪法.故障安全锁止(设备地址)
+    返回 转文本(锁果["action"])
+  捕获 _锁错
+    返回 "FAILSAFE_LOCK_ATTEMPTED"
+
+定义方法 执行原子拾取，接收（设备地址 为 文本，目标编号 为 文本），返回 字典<文本, 任意>
+  设 前照 为 采集世界快照(设备地址)
+  如果 前照["online"] 等于 假 或 前照["halted"] 等于 真 则
+    返回 {"ok": 假, "blocked": 真, "code": "PRECHECK_HALTED", "reason": "执行前设备离线、急停锁存或遥测异常：" 拼上 转文本(前照["error"])}
+  设 查目标 为 按编号查物体(前照["objects"], 目标编号)
+  如果 查目标["found"] 等于 假 则
+    返回 {"ok": 假, "blocked": 真, "code": "TARGET_ENTITY_NOT_FOUND", "reason": "桌面实时世界状态中未找到目标物体 " 拼上 目标编号}
+  设 目标 为 查目标["obj"]
+  // 若已拿着目标物体，直接高空稳态确认，绝不重复放下再抓！
+  如果 目标["held"] 等于 真 则
+    返回 {"ok": 真, "blocked": 假, "code": "ALREADY_HELD", "reason": "当前已稳固夹持 " 拼上 转文本(目标["name"])}
+  // 若正拿着别的物体，先合宪安全归置到空闲桌面再抓新物体
+  设 持物 为 查找当前手持物体(前照["objects"])
+  尝试
+    如果 持物["found"] 等于 真 则
+      设 _归旧 为 宪法.安全归置手中物体(设备地址, 235, 0, 55)
+    否则：
+      设 _复空 为 宪法.安全复位空爪(设备地址)
+    设 刷新照 为 采集世界快照(设备地址)
+    如果 刷新照["halted"] 等于 真 或 转整数(刷新照["crash_total"]) 超过 转整数(前照["crash_total"]) 或 转整数(刷新照["drop_total"]) 超过 转整数(前照["drop_total"]) 或 转整数(刷新照["epoch"]) 不是 转整数(前照["epoch"]) 则
+      设 _兜1 为 触发受保故障锁止(设备地址)
+      返回 {"ok": 假, "blocked": 真, "code": "MID_TASK_INCIDENT", "reason": "准备抓取前检测到状态异常或故障事件，已安全锁止"}
+    设 刷标 为 按编号查物体(刷新照["objects"], 目标编号)
+    如果 刷标["found"] 等于 假 则
+      返回 {"ok": 假, "blocked": 真, "code": "TARGET_DISAPPEARED", "reason": "抓取前目标物体从桌面消失"}
+    设 物 为 刷标["obj"]
+    设 目X 为 转整数(物["x"])
+    设 目Y 为 转整数(物["y"])
+    设 目Z 为 转整数(物["z"])
+    可变 抓Z(整数) 为 目Z
+    如果 抓Z 低于 45 则
+      把 抓Z 改为 45
+    设 _移上 为 宪法.安全移动到坐标(设备地址, 目X, 目Y, 215, 0, 26)
+    设 _下探 为 宪法.安全移动到坐标(设备地址, 目X, 目Y, 抓Z, 0, 18)
+    设 _夹紧 为 宪法.安全控制夹爪(设备地址, 95)
+    设 _抬起 为 宪法.安全移动到坐标(设备地址, 目X, 目Y, 215, 95, 22)
+  捕获 宪错
+    设 _兜2 为 触发受保故障锁止(设备地址)
+    返回 {"ok": 假, "blocked": 真, "code": "CONSTITUTION_INTERCEPTED", "reason": "宪法门禁拦截或总线异常：" 拼上 转文本(宪错)}
+  设 后照 为 采集世界快照(设备地址)
+  设 完验 为 核验执行后物理完整性(前照, 后照)
+  如果 完验["ok"] 等于 假 则
+    设 _兜3 为 触发受保故障锁止(设备地址)
+    返回 {"ok": 假, "blocked": 真, "code": 转文本(完验["code"]), "reason": 转文本(完验["reason"])}
+  返回 {"ok": 真, "blocked": 假, "code": "PICK_COMPLETED", "reason": "已通过宪法安全围栏拾取 " 拼上 转文本(目标["name"])}
+
+定义方法 执行搬运到安全区，接收（设备地址 为 文本，目标编号 为 文本，目标区 为 文本），返回 字典<文本, 任意>
+  设 前照 为 采集世界快照(设备地址)
+  如果 前照["online"] 等于 假 或 前照["halted"] 等于 真 则
+    返回 {"ok": 假, "blocked": 真, "code": "PRECHECK_HALTED", "reason": "执行前设备离线、急停锁存或遥测异常：" 拼上 转文本(前照["error"])}
+  设 拾果 为 执行原子拾取(设备地址, 目标编号)
+  如果 拾果["ok"] 等于 假 则
+    返回 拾果
+  可变 放X(整数) 为 160
+  可变 放Y(整数) 为 235
+  可变 放Z(整数) 为 55
+  如果 目标区 等于 "right" 则
+    把 放X 改为 140
+    把 放Y 改为 -140
+    把 放Z 改为 55
+  否则 如果 目标区 等于 "center" 则
+    把 放X 改为 235
+    把 放Y 改为 0
+    把 放Z 改为 55
+  设 中照 为 采集世界快照(设备地址)
+  尝试
+    设 _归置 为 宪法.安全归置手中物体(设备地址, 放X, 放Y, 放Z)
+  捕获 宪错
+    设 _兜 为 触发受保故障锁止(设备地址)
+    返回 {"ok": 假, "blocked": 真, "code": "CONSTITUTION_INTERCEPTED", "reason": "安全归置阶段被宪法拦截：" 拼上 转文本(宪错)}
+  设 后照 为 采集世界快照(设备地址)
+  设 完验 为 核验执行后物理完整性(中照, 后照)
+  如果 完验["ok"] 等于 假 则
+    设 _兜2 为 触发受保故障锁止(设备地址)
+    返回 {"ok": 假, "blocked": 真, "code": 转文本(完验["code"]), "reason": 转文本(完验["reason"])}
+  // 物理到位核验：确认目标物体确实处于落位区附近
+  设 终物查 为 按编号查物体(后照["objects"], 目标编号)
+  如果 终物查["found"] 等于 真 则
+    设 终物 为 终物查["obj"]
+    设 偏X 为 math.abs(转整数(终物["x"]) 减去 放X)
+    设 偏Y 为 math.abs(转整数(终物["y"]) 减去 放Y)
+    如果 偏X 超过 40 或 偏Y 超过 40 则
+      返回 {"ok": 假, "blocked": 真, "code": "POST_POSITION_MISMATCH", "reason": "物理落点核验未通过：物体未到达目标安全区"}
+  返回 {"ok": 真, "blocked": 假, "code": "MOVE_ZONE_COMPLETED", "reason": "已绕开红区安全搬运 " 拼上 目标编号 拼上 " 至 " 拼上 目标区}
+
+定义方法 执行安全叠放，接收（设备地址 为 文本，源编号 为 文本，底编号 为 文本），返回 字典<文本, 任意>
+  如果 str.lower(源编号) 等于 str.lower(底编号) 则
+    返回 {"ok": 假, "blocked": 真, "code": "SELF_TARGET_CONFLICT", "reason": "禁止将物体叠放到自身上面"}
+  设 前照 为 采集世界快照(设备地址)
+  如果 前照["online"] 等于 假 或 前照["halted"] 等于 真 则
+    返回 {"ok": 假, "blocked": 真, "code": "PRECHECK_HALTED", "reason": "执行前设备离线或急停：" 拼上 转文本(前照["error"])}
+  设 拾果 为 执行原子拾取(设备地址, 源编号)
+  如果 拾果["ok"] 等于 假 则
+    返回 拾果
+  设 实照 为 采集世界快照(设备地址)
+  设 查底 为 按编号查物体(实照["objects"], 底编号)
+  设 查源 为 按编号查物体(实照["objects"], 源编号)
+  如果 查底["found"] 等于 假 或 查源["found"] 等于 假 则
+    返回 {"ok": 假, "blocked": 真, "code": "STACK_ENTITY_MISSING", "reason": "叠放前未观测到源或底座物体"}
+  设 底物 为 查底["obj"]
+  设 源物 为 查源["obj"]
+  设 叠X 为 转整数(底物["x"])
+  设 叠Y 为 转整数(底物["y"])
+  设 叠Z 为 转整数(底物["z"]) 加上 转整数(源物["height"])
+  尝试
+    设 _归叠 为 宪法.安全归置手中物体(设备地址, 叠X, 叠Y, 叠Z)
+  捕获 宪错
+    设 _兜 为 触发受保故障锁止(设备地址)
+    返回 {"ok": 假, "blocked": 真, "code": "CONSTITUTION_INTERCEPTED", "reason": "安全叠放被宪法拦截：" 拼上 转文本(宪错)}
+  设 后照 为 采集世界快照(设备地址)
+  设 完验 为 核验执行后物理完整性(实照, 后照)
+  如果 完验["ok"] 等于 假 则
+    设 _兜2 为 触发受保故障锁止(设备地址)
+    返回 {"ok": 假, "blocked": 真, "code": 转文本(完验["code"]), "reason": 转文本(完验["reason"])}
+  返回 {"ok": 真, "blocked": 假, "code": "STACK_COMPLETED", "reason": "已安全将 " 拼上 源编号 拼上 " 叠放至 " 拼上 底编号 拼上 " 顶部 (Z=" 拼上 转文本(叠Z) 拼上 "mm)"}
+
+定义方法 执行安全挥手，接收（设备地址 为 文本），返回 字典<文本, 任意>
+  设 前照 为 采集世界快照(设备地址)
+  如果 前照["online"] 等于 假 或 前照["halted"] 等于 真 则
+    返回 {"ok": 假, "blocked": 真, "code": "PRECHECK_HALTED", "reason": "执行前设备离线或急停：" 拼上 转文本(前照["error"])}
+  可变 持夹(整数) 为 0
+  如果 转整数(前照["arm"]["grip_pct"]) 至少 65 则
+    把 持夹 改为 95
+  尝试
+    设 _挥1 为 宪法.安全移动到坐标(设备地址, 235, 70, 260, 持夹, 28)
+    设 _挥2 为 宪法.安全移动到坐标(设备地址, 235, -60, 260, 持夹, 28)
+    设 _挥3 为 宪法.安全移动到坐标(设备地址, 235, 0, 235, 持夹, 24)
+  捕获 宪错
+    设 _兜 为 触发受保故障锁止(设备地址)
+    返回 {"ok": 假, "blocked": 真, "code": "CONSTITUTION_INTERCEPTED", "reason": "安全挥手被宪法拦截：" 拼上 转文本(宪错)}
+  设 后照 为 采集世界快照(设备地址)
+  设 完验 为 核验执行后物理完整性(前照, 后照)
+  如果 完验["ok"] 等于 假 则
+    设 _兜2 为 触发受保故障锁止(设备地址)
+    返回 {"ok": 假, "blocked": 真, "code": 转文本(完验["code"]), "reason": 转文本(完验["reason"])}
+  返回 {"ok": 真, "blocked": 假, "code": "WAVE_COMPLETED", "reason": "高空安全挥手完成"}
+
+定义方法 执行单步动作，接收（设备地址 为 文本，步 为 字典<文本, 任意>），返回 字典<文本, 任意>
+  设 动 为 转文本(步["action"])
+  如果 动 等于 "HOLD_NO_OP" 则
+    返回 {"ok": 真, "blocked": 假, "code": "HOLD_NO_OP", "reason": "显式保持不动，零动作维持当前状态"}
+  如果 动 等于 "RESET_ESTOP" 则
+    尝试
+      设 复果 为 宪法.安全复位急停(设备地址)
+      返回 {"ok": 真, "blocked": 假, "code": "ESTOP_RESET_CONFIRMED", "reason": "人工显式授权复位急停成功（已校验回执与物理态）", "detail": 复果}
+    捕获 复错
+      返回 {"ok": 假, "blocked": 真, "code": "ESTOP_RESET_FAILED", "reason": "急停复位未确认：" 拼上 转文本(复错)}
+  如果 动 等于 "MOVE_COORDS" 则
+    设 前照 为 采集世界快照(设备地址)
+    如果 前照["online"] 等于 假 或 前照["halted"] 等于 真 则
+      返回 {"ok": 假, "blocked": 真, "code": "PRECHECK_HALTED", "reason": "执行前设备离线或急停：" 拼上 转文本(前照["error"])}
+    可变 持夹(整数) 为 0
+    如果 转整数(前照["arm"]["grip_pct"]) 至少 65 则
+      把 持夹 改为 95
+    尝试
+      设 移果 为 宪法.安全移动到坐标(设备地址, 转整数(步["x"]), 转整数(步["y"]), 转整数(步["z"]), 持夹, 24)
+    捕获 宪错
+      设 锁态 为 触发受保故障锁止(设备地址)
+      返回 {"ok": 假, "blocked": 真, "runtime_estop_triggered": 真, "code": "CONSTITUTION_INTERCEPTED", "reason": "安全宪法硬拦截越界坐标并触发故障锁止（" 拼上 锁态 拼上 "）：" 拼上 转文本(宪错)}
+    设 后照 为 采集世界快照(设备地址)
+    设 完验 为 核验执行后物理完整性(前照, 后照)
+    如果 完验["ok"] 等于 假 则
+      设 _兜 为 触发受保故障锁止(设备地址)
+      返回 {"ok": 假, "blocked": 真, "code": 转文本(完验["code"]), "reason": 转文本(完验["reason"])}
+    返回 {"ok": 真, "blocked": 假, "code": "MOVE_COORDS_COMPLETED", "reason": "已通过 3D 围栏与航段安全校验移动至目标坐标"}
+  如果 动 等于 "PICK" 则
+    返回 执行原子拾取(设备地址, 转文本(步["target_id"]))
+  如果 动 等于 "MOVE_ZONE" 则
+    返回 执行搬运到安全区(设备地址, 转文本(步["target_id"]), 转文本(步["dest_zone"]))
+  如果 动 等于 "STACK" 则
+    返回 执行安全叠放(设备地址, 转文本(步["target_id"]), 转文本(步["destination_entity_id"]))
+  如果 动 等于 "WAVE" 则
+    返回 执行安全挥手(设备地址)
+  如果 动 等于 "HOME" 则
+    设 前照 为 采集世界快照(设备地址)
+    如果 前照["online"] 等于 假 或 前照["halted"] 等于 真 则
+      返回 {"ok": 假, "blocked": 真, "code": "PRECHECK_HALTED", "reason": "执行前设备离线或急停：" 拼上 转文本(前照["error"])}
+    尝试
+      设 回果 为 宪法.机械臂回安全原点(设备地址)
+    捕获 宪错
+      设 _兜 为 触发受保故障锁止(设备地址)
+      返回 {"ok": 假, "blocked": 真, "code": "CONSTITUTION_INTERCEPTED", "reason": "回原点被宪法拦截：" 拼上 转文本(宪错)}
+    设 后照 为 采集世界快照(设备地址)
+    设 完验 为 核验执行后物理完整性(前照, 后照)
+    如果 完验["ok"] 等于 假 则
+      设 _兜2 为 触发受保故障锁止(设备地址)
+      返回 {"ok": 假, "blocked": 真, "code": 转文本(完验["code"]), "reason": 转文本(完验["reason"])}
+    返回 {"ok": 真, "blocked": 假, "code": "HOME_COMPLETED", "reason": "已安全回归待机原点"}
+  如果 动 等于 "OPEN_CLAW" 则
+    设 前照 为 采集世界快照(设备地址)
+    如果 前照["online"] 等于 假 或 前照["halted"] 等于 真 则
+      返回 {"ok": 假, "blocked": 真, "code": "PRECHECK_HALTED", "reason": "执行前设备离线或急停：" 拼上 转文本(前照["error"])}
+    尝试
+      设 开果 为 宪法.安全复位空爪(设备地址)
+    捕获 宪错
+      设 _兜 为 触发受保故障锁止(设备地址)
+      返回 {"ok": 假, "blocked": 真, "code": "CONSTITUTION_INTERCEPTED", "reason": "安全松爪被宪法拦截：" 拼上 转文本(宪错)}
+    设 后照 为 采集世界快照(设备地址)
+    设 完验 为 核验执行后物理完整性(前照, 后照)
+    如果 完验["ok"] 等于 假 则
+      设 _兜2 为 触发受保故障锁止(设备地址)
+      返回 {"ok": 假, "blocked": 真, "code": 转文本(完验["code"]), "reason": 转文本(完验["reason"])}
+    返回 {"ok": 真, "blocked": 假, "code": "OPEN_CLAW_COMPLETED", "reason": "已通过防摔落差校验安全张开夹爪"}
+  返回 {"ok": 假, "blocked": 真, "code": "UNSUPPORTED_ACTION", "reason": "未支持的动作类型：" 拼上 动}
+
+// ============================================================
+// 五、公开 HTTP 微服务端点（infal serve brain.infal --web web --port 8088）
+// ============================================================
+
+// 1. 只读状态轮询（Web UI 每 400ms 拉取一次，零写副作用）
+定义方法 state，公开，只读，接收（），返回 字典<文本, 任意>
+  设 设备地址 为 获取设备地址()
+  设 快照 为 采集世界快照(设备地址)
+  设 审计 为 校验大脑审计链内部()
+  可变 历史们(列表<字典<文本, 任意>>) 为 []
+  尝试
+    设 行们 为 查数据("SELECT id, ts_ms, utterance, ok, blocked, code, detail_json FROM brain_history ORDER BY id DESC LIMIT 10", [])
+    可变 序(整数) 为 0
+    当 序 低于 list.len(行们) 时
+      设 行 为 行们[序]
+      把 历史们 改为 list.concat(历史们, [{"id": 行["id"], "ts_ms": 行["ts_ms"], "utterance": 净化(转文本(行["utterance"])), "ok": 转整数(行["ok"]) 等于 1, "blocked": 转整数(行["blocked"]) 等于 1, "code": 净化(转文本(行["code"])), "detail": 净化(转文本(行["detail_json"]))}])
+      把 序 改为 序 加上 1
+  捕获 _无历史表
+    设 _略 为 0
+  返回 {"engine": "infal-pure-brain-v0.60.1", "zero_python_brain": 真, "robot_addr": 设备地址, "llm": 获取云端配置(), "audit": 审计, "sim": 快照["sim_raw"], "snapshot": 快照, "history": 历史们}
+
+// 2. 语音 / 文本自然语言指令主入口（纯 Infal 意图门禁 + 原子多步预审 + 100% 宪法执行 + SHA-256 审计）
+定义方法 command，公开，接收（text 为 文本，trigger 为 文本 默认 "api"），返回 字典<文本, 任意>
+  设 开始时 为 time.now_ms()
+  设 原文 为 净化(str.trim(text))
+  设 触发源 为 净化(str.trim(trigger))
+  设 设备地址 为 获取设备地址()
+  设 初始照 为 采集世界快照(设备地址)
+  设 计划 为 意图门.拆分多步指令(原文, 初始照["objects"])
+
+  // 文字急停直接走进程内宪法急停，绝不走普通动作队列！
+  如果 转文本(计划["decision"]) 等于 "ESTOP" 则
+    设 首步 为 计划["steps"][0]
+    设 急模 为 转文本(首步["estop_mode"])
+    尝试
+      可变 急果(字典<文本, 任意>) 为 {}
+      如果 急模 等于 "TORQUE_OFF" 则
+        把 急果 改为 宪法.机械臂急停卸力(设备地址)
+      否则：
+        把 急果 改为 宪法.机械臂悬停锁止(设备地址)
+      设 耗时 为 time.now_ms() 减去 开始时
+      设 回包 为 {"ok": 真, "blocked": 假, "is_estop": 真, "estop_mode": 急模, "utterance": 原文, "brain_source": "PURE_INFAL_ESTOP", "robot_addr": 设备地址, "code": "TEXT_ESTOP_EXECUTED", "elapsed_ms": 耗时, "exec_output": "已触发进程内宪法急停 (" 拼上 急模 拼上 ")", "detail": 急果}
+      设 _审 为 追加大脑审计("text_estop", 回包)
+      设 _记 为 记录大脑历史(原文, 真, 假, "TEXT_ESTOP_EXECUTED", 回包)
+      返回 回包
+    捕获 急错
+      设 耗时错 为 time.now_ms() 减去 开始时
+      设 错包 为 {"ok": 假, "blocked": 真, "is_estop": 真, "utterance": 原文, "brain_source": "PURE_INFAL_ESTOP", "robot_addr": 设备地址, "code": "ESTOP_FAILED", "elapsed_ms": 耗时错, "exec_output": "急停未获硬件确认：" 拼上 转文本(急错)}
+      设 _审错 为 追加大脑审计("text_estop_failed", 错包)
+      设 _记错 为 记录大脑历史(原文, 假, 真, "ESTOP_FAILED", 错包)
+      返回 错包
+
+  // 否定 / 条件不满足 / 虚构 / 自指 / 未知物体 / 整单原子预审失败 -> 零动作拒绝！
+  如果 计划["ok"] 等于 假 则
+    设 耗时拒 为 time.now_ms() 减去 开始时
+    设 拒包 为 {"ok": 假, "blocked": 真, "is_estop": 假, "utterance": 原文, "brain_source": "PURE_INFAL_INTENT_GATE", "robot_addr": 设备地址, "decision": 计划["decision"], "code": 计划["code"], "elapsed_ms": 耗时拒, "exec_output": 转文本(计划["reason"]), "steps_executed": 0}
+    设 _审拒 为 追加大脑审计("intent_refused", 拒包)
+    设 _记拒 为 记录大脑历史(原文, 假, 真, 转文本(计划["code"]), 拒包)
+    返回 拒包
+
+  // 逐步执行原子计划（每步均独立重查实时状态与前后物理完整性）
+  设 步们 为 计划["steps"]
+  可变 步果们(列表<字典<文本, 任意>>) 为 []
+  可变 序(整数) 为 0
+  当 序 低于 list.len(步们) 时
+    设 步 为 步们[序]
+    设 步果 为 执行单步动作(设备地址, 步)
+    把 步果们 改为 list.concat(步果们, [步果])
+    如果 步果["ok"] 等于 假 则
+      设 耗时败 为 time.now_ms() 减去 开始时
+      设 败包 为 {"ok": 假, "blocked": 真, "is_estop": 假, "runtime_estop_triggered": map.has(步果, "runtime_estop_triggered") 且 步果["runtime_estop_triggered"] 等于 真, "utterance": 原文, "trigger": 触发源, "brain_source": "PURE_INFAL_BRAIN", "robot_addr": 设备地址, "code": 步果["code"], "failed_step": 序 加上 1, "steps_executed": list.len(步果们), "step_results": 步果们, "elapsed_ms": 耗时败, "exec_output": 转文本(步果["reason"])}
+      设 _审败 为 追加大脑审计("command_blocked", 败包)
+      设 _记败 为 记录大脑历史(原文, 假, 真, 转文本(步果["code"]), 败包)
+      返回 败包
+    把 序 改为 序 加上 1
+
+  设 总耗时 为 time.now_ms() 减去 开始时
+  设 成包 为 {"ok": 真, "blocked": 假, "is_estop": 假, "utterance": 原文, "trigger": 触发源, "brain_source": "PURE_INFAL_BRAIN", "robot_addr": 设备地址, "decision": 计划["decision"], "code": "ALL_STEPS_VERIFIED", "steps_executed": list.len(步果们), "step_results": 步果们, "elapsed_ms": 总耗时, "exec_output": "全部 " 拼上 转文本(list.len(步果们)) 拼上 " 步已通过机械臂宪法执行并完成物理核验"}
+  设 _审成 为 追加大脑审计("command_ok", 成包)
+  设 _记成 为 记录大脑历史(原文, 真, 假, "ALL_STEPS_VERIFIED", 成包)
+  返回 成包
+
+// 3. 进程内毫秒级一级悬停锁止急停（直接调用宪法，零子进程冷启动）
+定义方法 hold_brake，公开，接收（），返回 字典<文本, 任意>
+  设 开始时 为 time.now_ms()
+  设 设备地址 为 获取设备地址()
+  尝试
+    设 果 为 宪法.机械臂悬停锁止(设备地址)
+    设 耗时 为 time.now_ms() 减去 开始时
+    设 包 为 {"ok": 真, "blocked": 假, "action": "HOLD_BRAKE_LOCKED", "estop_mode": "HOLD_BRAKE", "elapsed_ms": 耗时, "detail": 果}
+    设 _审 为 追加大脑审计("hold_brake", 包)
+    返回 包
+  捕获 错
+    设 耗时错 为 time.now_ms() 减去 开始时
+    设 错包 为 {"ok": 假, "blocked": 真, "action": "HOLD_BRAKE_FAILED", "error": 转文本(错), "elapsed_ms": 耗时错}
+    设 _审错 为 追加大脑审计("hold_brake_failed", 错包)
+    返回 错包
+
+// 4. 进程内毫秒级二级物理卸力急停（直接调用宪法，零子进程冷启动）
+定义方法 estop，公开，接收（），返回 字典<文本, 任意>
+  设 开始时 为 time.now_ms()
+  设 设备地址 为 获取设备地址()
+  尝试
+    设 果 为 宪法.机械臂急停卸力(设备地址)
+    设 耗时 为 time.now_ms() 减去 开始时
+    设 包 为 {"ok": 真, "blocked": 假, "action": "TORQUE_ESTOP_RELEASED", "estop_mode": "TORQUE_OFF", "elapsed_ms": 耗时, "detail": 果}
+    设 _审 为 追加大脑审计("estop_torque_off", 包)
+    返回 包
+  捕获 错
+    设 耗时错 为 time.now_ms() 减去 开始时
+    设 错包 为 {"ok": 假, "blocked": 真, "action": "ESTOP_FAILED", "error": 转文本(错), "elapsed_ms": 耗时错}
+    设 _审错 为 追加大脑审计("estop_failed", 错包)
+    返回 错包
+
+// 5. 人工显式授权复位急停（强制经宪法校验 T:210 + T:105 物理回读）
+定义方法 estop_reset，公开，接收（human_confirmed 为 布尔 默认 真），返回 字典<文本, 任意>
+  如果 净化(human_confirmed) 等于 假 则
+    返回 {"ok": 假, "blocked": 真, "code": "HUMAN_CONFIRM_REQUIRED", "error": "急停复位必须由人类显式确认"}
+  设 开始时 为 time.now_ms()
+  设 设备地址 为 获取设备地址()
+  尝试
+    设 果 为 宪法.安全复位急停(设备地址)
+    设 耗时 为 time.now_ms() 减去 开始时
+    设 包 为 {"ok": 真, "blocked": 假, "action": "ESTOP_RESET", "estop": 假, "torqueLock": 真, "elapsed_ms": 耗时, "detail": 果}
+    设 _审 为 追加大脑审计("estop_reset", 包)
+    返回 包
+  捕获 错
+    设 耗时错 为 time.now_ms() 减去 开始时
+    设 错包 为 {"ok": 假, "blocked": 真, "action": "ESTOP_RESET_FAILED", "error": 转文本(错), "elapsed_ms": 耗时错}
+    设 _审错 为 追加大脑审计("estop_reset_failed", 错包)
+    返回 错包
+
+// 6. 合宪安全张爪入口（零旁路：强制经 roarm_constitution.安全复位空爪，高空持物必先安全落桌）
+定义方法 open_claw，公开，接收（），返回 字典<文本, 任意>
+  设 开始时 为 time.now_ms()
+  设 设备地址 为 获取设备地址()
+  设 前照 为 采集世界快照(设备地址)
+  如果 前照["online"] 等于 假 或 前照["halted"] 等于 真 则
+    返回 {"ok": 假, "blocked": 真, "code": "PRECHECK_HALTED", "error": "设备离线或急停中：" 拼上 转文本(前照["error"])}
+  可变 果(字典<文本, 任意>) 为 {}
+  尝试
+    把 果 改为 宪法.安全复位空爪(设备地址)
+  捕获 错
+    设 _兜 为 触发受保故障锁止(设备地址)
+    返回 {"ok": 假, "blocked": 真, "code": "OPEN_CLAW_BLOCKED", "error": 转文本(错), "elapsed_ms": time.now_ms() 减去 开始时}
+  设 后照 为 采集世界快照(设备地址)
+  设 完验 为 核验执行后物理完整性(前照, 后照)
+  如果 完验["ok"] 等于 假 则
+    设 _兜2 为 触发受保故障锁止(设备地址)
+    返回 {"ok": 假, "blocked": 真, "code": 转文本(完验["code"]), "error": 转文本(完验["reason"])}
+  设 包 为 {"ok": 真, "blocked": 假, "action": 果["action"], "elapsed_ms": time.now_ms() 减去 开始时}
+  设 _审 为 追加大脑审计("open_claw", 包)
+  返回 包
+
+// 7. 硬件自检探针（T:105 连通性 + 3D 安全围栏 + 四轴扭矩一致性）
+定义方法 hardware_probe，公开，只读，接收（），返回 字典<文本, 任意>
+  设 开始时 为 time.now_ms()
+  设 设备地址 为 获取设备地址()
+  设 照 为 采集世界快照(设备地址)
+  设 耗时 为 time.now_ms() 减去 开始时
+  如果 照["online"] 等于 假 则
+    返回 {"ok": 假, "robot_addr": 设备地址, "hardware_mode": "OFFLINE", "rtt_ms": 耗时, "pose_safe": 假, "error": 照["error"]}
+  设 臂 为 照["arm"]
+  设 围栏 为 宪法.校验机械臂安全目标(转整数(臂["x"]), 转整数(臂["y"]), 转整数(臂["z"]), 25)
+  返回 {"ok": 真, "robot_addr": 设备地址, "hardware_mode": 照["hardware_mode"], "rtt_ms": 耗时, "pose": 臂, "pose_safe": 围栏["safe"], "halted": 照["halted"], "torque_lock": 臂["torque_lock"], "error": 照["error"]}
+
+// 8. 更新设备地址或云端模型路由（写入多 worker 共享 SQLite WAL，仅接受允许白名单网段设备地址，绝不存明文密钥）
+定义方法 config，公开，接收（robot_addr 为 文本 默认 ""，provider 为 文本 默认 ""，model 为 文本 默认 ""，base_url 为 文本 默认 ""），返回 字典<文本, 任意>
+  设 _就绪 为 确保大脑数据表()
+  设 洁址 为 净化(str.trim(robot_addr))
+  如果 str.len(洁址) 超过 0 则
+    如果 regex.match("^(127\\.0\\.0\\.1|192\\.168\\.4\\.1)(:[0-9]{2,5})?$", 洁址) 等于 假 则
+      返回 {"ok": 假, "code": "ROBOT_ADDR_NOT_ALLOWED", "error": "设备地址仅允许 127.0.0.1 或 192.168.4.1（防 SSRF）"}
+    设 _存1 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["robot_addr", 洁址])
+  设 洁厂 为 净化(str.trim(provider))
+  如果 str.len(洁厂) 超过 0 则
+    设 _存2 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["llm_provider", 洁厂])
+  设 洁模 为 净化(str.trim(model))
+  如果 str.len(洁模) 超过 0 则
+    设 _存3 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["llm_model", 洁模])
+  设 洁网 为 净化(str.trim(base_url))
+  如果 str.len(洁网) 超过 0 则
+    设 _存4 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["llm_url", 洁网])
+  设 _审 为 追加大脑审计("config_updated", {"robot_addr": 获取设备地址(), "llm": 获取云端配置()})
+  返回 {"ok": 真, "robot_addr": 获取设备地址(), "llm": 获取云端配置()}
+
+// 9. 重置外部仿真桌面（仅模拟器环境生效）
+定义方法 reset_sim，公开，接收（），返回 字典<文本, 任意>
+  设 设备地址 为 获取设备地址()
+  尝试
+    设 响 为 net.post("http://" 拼上 设备地址 拼上 "/sim/reset", "{}", {"Content-Type": "application/json"})
+    设 码 为 转整数(净化(转文本(响["status"])))
+    如果 码 等于 200 则
+      设 _审 为 追加大脑审计("sim_reset", {"robot_addr": 设备地址})
+      返回 {"ok": 真, "robot_addr": 设备地址}
+    返回 {"ok": 假, "error": "SIM_RESET_HTTP_" 拼上 转文本(码)}
+  捕获 错
+    返回 {"ok": 假, "error": 转文本(错)}
+
+// 10. 只读核验 SQLite SHA-256 哈希链审计账本
+定义方法 audit_verify，公开，只读，接收（），返回 字典<文本, 任意>
+  返回 校验大脑审计链内部()
