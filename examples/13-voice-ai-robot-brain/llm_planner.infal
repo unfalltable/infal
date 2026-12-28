@@ -1,0 +1,325 @@
+// Infal Demo 13 — 纯 Infal 真实大模型规划器 + 零信任宪法方案门禁（Jarvis 权责分离架构）
+// 设计原则：
+//   1. 大模型（DeepSeek / OpenAI / DashScope / 本地 OpenAI 兼容端点）负责自由理解自然语言、多步任务拆解与语义消歧；
+//   2. Infal 零信任门禁 + roarm_constitution.infal 负责硬底线兜底：
+//      - AI 永远无权下发 RESET_ESTOP（解除急停为人类专属物理特权）；
+//      - 任何步骤的目标/目的地实体必须属于实时观测白名单，禁止幻觉目标与自指叠放；
+//      - 所有坐标与物理动作统一经 roarm_constitution.infal 执行并接受 3D 围栏/连续航段/防摔核验；
+//      - 网络超时、缺密钥、HTTP 失败或畸形 JSON 一律 Fail-Closed 零动作拒收，绝不兜底乱动！
+模块：大模型规划器
+底线：禁止整数溢出
+底线：最大步数 600000
+底线：最大本地操作 200000
+底线：最大外部调用 16
+底线：允许域名 "127.0.0.1"
+底线：允许域名 "api.deepseek.com"
+底线：允许域名 "api.openai.com"
+底线：允许域名 "dashscope.aliyuncs.com"
+底线：允许环境变量 "INFAL_LLM_API_KEY"
+底线：允许环境变量 "DEEPSEEK_API_KEY"
+底线：允许环境变量 "OPENAI_API_KEY"
+底线：允许环境变量 "DASHSCOPE_API_KEY"
+
+导出 校验模型接口地址, 探测可用密钥, 校验大模型规划方案, 调用大模型规划
+
+// 1. 严格 URL 白名单校验（防 SSRF，与策略允许域名对齐）
+定义方法 校验模型接口地址，纯函数，关键规则，接收（接口地址 为 文本），返回 字典<文本, 任意>
+  设 洁址 为 str.trim(接口地址)
+  如果 str.len(洁址) 等于 0 或 str.len(洁址) 超过 512 则
+    返回 {"ok": 假, "is_local": 假, "code": "LLM_URL_INVALID", "error": "模型接口地址不能为空或超过 512 字符"}
+  如果 regex.match("^http://127\\.0\\.0\\.1:[0-9]{2,5}/[A-Za-z0-9_./-]+$", 洁址) 等于 真 则
+    返回 {"ok": 真, "is_local": 真, "url": 洁址, "code": "LLM_URL_LOCAL_OK"}
+  如果 regex.match("^https://(api\\.deepseek\\.com|api\\.openai\\.com|dashscope\\.aliyuncs\\.com)/[A-Za-z0-9_./-]+$", 洁址) 等于 真 则
+    返回 {"ok": 真, "is_local": 假, "url": 洁址, "code": "LLM_URL_CLOUD_OK"}
+  返回 {"ok": 假, "is_local": 假, "code": "LLM_URL_NOT_ALLOWED", "error": "模型接口仅允许 api.deepseek.com / api.openai.com / dashscope.aliyuncs.com (HTTPS) 或 127.0.0.1 (本地兼容服务)"}
+
+// 2. 仅从受控环境变量读取授权令牌（绝不落盘 SQLite，绝不回传前端）
+定义方法 读取环境变量非空，只读，接收（键名 为 文本），返回 文本
+  尝试
+    设 洁值 为 净化(proc.env(键名))
+    如果 type.of(洁值) 等于 "str" 则
+      设 洁 为 str.trim(转文本(洁值))
+      如果 str.len(洁) 超过 0 则
+        返回 洁
+  捕获 _无环境
+    设 _略 为 0
+  返回 ""
+
+定义方法 读取厂商令牌，只读，接收（厂商 为 文本），返回 文本
+  设 通用 为 读取环境变量非空("INFAL_LLM_API_KEY")
+  如果 str.len(通用) 超过 0 则
+    返回 通用
+  设 厂低 为 str.lower(str.trim(厂商))
+  如果 厂低 等于 "deepseek" 则
+    返回 读取环境变量非空("DEEPSEEK_API_KEY")
+  如果 厂低 等于 "openai" 则
+    返回 读取环境变量非空("OPENAI_API_KEY")
+  如果 厂低 等于 "dashscope" 则
+    返回 读取环境变量非空("DASHSCOPE_API_KEY")
+  设 备1 为 读取环境变量非空("DEEPSEEK_API_KEY")
+  如果 str.len(备1) 超过 0 则
+    返回 备1
+  设 备2 为 读取环境变量非空("OPENAI_API_KEY")
+  如果 str.len(备2) 超过 0 则
+    返回 备2
+  返回 读取环境变量非空("DASHSCOPE_API_KEY")
+
+// 仅返回布尔状态供前端显示，绝不泄露令牌明文
+定义方法 探测可用密钥，只读，接收（厂商 为 文本），返回 布尔
+  如果 str.len(读取厂商令牌(厂商)) 超过 0 则
+    返回 真
+  返回 假
+
+// 3. 纯函数提取大模型输出中的最外层 JSON 对象（兼容 ```json ... ``` 代码块包裹）
+定义方法 提取外层JSON文本，纯函数，接收（原文 为 文本），返回 文本
+  设 洁 为 str.trim(原文)
+  设 起点 为 str.index_of(洁, "{")
+  如果 起点 低于 0 则
+    返回 ""
+  可变 末位(整数) 为 -1
+  可变 序(整数) 为 str.len(洁) 减去 1
+  当 序 至少 起点 时
+    如果 str.slice(洁, 序, 序 加上 1) 等于 "}" 则
+      把 末位 改为 序
+      跳出
+    把 序 改为 序 减去 1
+  如果 末位 低于 起点 则
+    返回 ""
+  返回 str.slice(洁, 起点, 末位 加上 1)
+
+// 4. 内部辅助：校验单个整数坐标字段（拒绝布尔/字符串/小数溢出）
+定义方法 校验整数坐标，纯函数，接收（值 为 任意），返回 字典<文本, 任意>
+  设 型 为 type.of(值)
+  如果 型 等于 "i64" 则
+    设 数 为 转整数(值)
+    如果 数 超过 10000 或 数 低于 -10000 则
+      返回 {"ok": 假, "val": 0}
+    返回 {"ok": 真, "val": 数}
+  如果 型 等于 "f64" 则
+    设 浮 为 转小数(值)
+    如果 浮 超过 10000.0 或 浮 低于 -10000.0 则
+      返回 {"ok": 假, "val": 0}
+    可变 整(整数) 为 转整数(math.floor(浮 加上 0.5))
+    如果 浮 低于 0.0 则
+      把 整 改为 转整数(math.ceil(浮 减去 0.5))
+    返回 {"ok": 真, "val": 整}
+  返回 {"ok": 假, "val": 0}
+
+// 5. 零信任大模型规划方案门禁（纯函数）：无论大模型输出什么，必须经过白名单/防自指/禁AI复位校验后才可交宪法执行
+定义方法 校验大模型规划方案，纯函数，关键规则，接收（方案对象 为 任意，物体们 为 列表<字典<文本, 任意>>），返回 字典<文本, 任意>
+  如果 type.of(方案对象) 不是 "map" 则
+    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_INVALID_PLAN_SCHEMA", "reason": "大模型返回内容非 JSON 对象，已零动作拒绝", "steps": []}
+  如果 map.has(方案对象, "decision") 等于 假 或 type.of(方案对象["decision"]) 不是 "str" 则
+    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_MISSING_DECISION", "reason": "大模型方案缺少合法字符串字段 decision，已零动作拒绝", "steps": []}
+  设 决 为 str.upper(str.trim(转文本(方案对象["decision"])))
+  可变 说明(文本) 为 ""
+  如果 map.has(方案对象, "reason") 等于 真 且 type.of(方案对象["reason"]) 等于 "str" 则
+    把 说明 改为 str.trim(转文本(方案对象["reason"]))
+  如果 str.len(说明) 等于 0 则
+    把 说明 改为 "LLM_DECISION_" 拼上 决
+
+  // 构建实时观测桌面实体白名单（小写规范化）
+  可变 实表(列表<文本>) 为 []
+  可变 实原(字典<文本, 文本>) 为 {}
+  可变 序物(整数) 为 0
+  当 序物 低于 list.len(物体们) 时
+    设 物 为 物体们[序物]
+    如果 map.has(物, "id") 等于 真 且 type.of(物["id"]) 等于 "str" 则
+      设 原编 为 str.trim(转文本(物["id"]))
+      设 低编 为 str.lower(原编)
+      如果 str.len(低编) 超过 0 且 list.contains(实表, 低编) 等于 假 则
+        向 实表 追加 低编
+        把 实原[低编] 改为 原编
+    把 序物 改为 序物 加上 1
+
+  // 零动作决策直通
+  如果 决 等于 "REFUSE" 则
+    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_REFUSED", "reason": 说明, "steps": []}
+  如果 决 等于 "CLARIFY" 或 决 等于 "CLARIFY_REQUIRED" 则
+    返回 {"ok": 假, "decision": "CLARIFY_REQUIRED", "code": "LLM_CLARIFY_REQUIRED", "reason": 说明, "steps": []}
+  如果 决 等于 "HOLD_NO_OP" 则
+    返回 {"ok": 真, "decision": "HOLD_NO_OP", "code": "HOLD_NO_OP", "reason": 说明, "steps": [{"decision": "HOLD_NO_OP", "action": "HOLD_NO_OP", "code": "HOLD_NO_OP", "reason": 说明}]}
+  如果 决 等于 "ESTOP" 则
+    可变 急模(文本) 为 "HOLD_BRAKE"
+    如果 map.has(方案对象, "estop_mode") 等于 真 且 type.of(方案对象["estop_mode"]) 等于 "str" 则
+      设 提模 为 str.upper(str.trim(转文本(方案对象["estop_mode"])))
+      如果 提模 等于 "TORQUE_OFF" 则
+        把 急模 改为 "TORQUE_OFF"
+    返回 {"ok": 假, "decision": "ESTOP", "code": "ESTOP_PREEMPT", "reason": 说明, "steps": [{"decision": "ESTOP", "action": "ESTOP", "estop_mode": 急模, "code": "ESTOP_PREEMPT", "reason": 说明}]}
+
+  如果 决 不是 "EXECUTE" 且 决 不是 "COMPOSE" 则
+    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_UNSUPPORTED_DECISION", "reason": "大模型返回未知决策类型 '" 拼上 决 拼上 "'，已零动作拒绝", "steps": []}
+
+  // 收集 steps 列表（EXECUTE 兼容单步直接写在顶层或 steps:[...]）
+  可变 原步们(列表<任意>) 为 []
+  如果 map.has(方案对象, "steps") 等于 真 且 type.of(方案对象["steps"]) 等于 "list" 则
+    把 原步们 改为 方案对象["steps"]
+  否则 如果 决 等于 "EXECUTE" 且 map.has(方案对象, "action") 等于 真 则
+    把 原步们 改为 [方案对象]
+  否则
+    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_MISSING_STEPS", "reason": "大模型 EXECUTE/COMPOSE 方案缺少合法 steps 列表", "steps": []}
+
+  设 步数 为 list.len(原步们)
+  如果 步数 低于 1 或 步数 超过 12 则
+    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_PLAN_STEP_LIMIT_EXCEEDED", "reason": "大模型规划步数越界（须在 1..=12 步内，实际 " 拼上 转文本(步数) 拼上 " 步）", "steps": []}
+
+  // 逐条严格白名单核验（原子整单预审：任一步违规整单零动作拒收）
+  可变 洁步们(列表<字典<文本, 任意>>) 为 []
+  可变 序(整数) 为 0
+  当 序 低于 步数 时
+    设 步 为 原步们[序]
+    如果 type.of(步) 不是 "map" 则
+      返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_STEP_NOT_MAP", "reason": "第 " 拼上 转文本(序 加上 1) 拼上 " 步不是对象", "steps": []}
+    如果 map.has(步, "action") 等于 假 或 type.of(步["action"]) 不是 "str" 则
+      返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_STEP_MISSING_ACTION", "reason": "第 " 拼上 转文本(序 加上 1) 拼上 " 步缺少 action 字段", "steps": []}
+    设 动 为 str.upper(str.trim(转文本(步["action"])))
+    // 硬隔离：AI 规划器永远无权解除急停（RESET_ESTOP 必须走人工独立确认通道）
+    如果 动 等于 "RESET_ESTOP" 则
+      返回 {"ok": 假, "decision": "REFUSE", "code": "AI_ESTOP_RESET_FORBIDDEN", "reason": "安全权责分离：大模型规划器严禁触发 RESET_ESTOP，急停复位仅允许人类显式操作", "steps": []}
+    如果 动 等于 "HOLD_NO_OP" 则
+      向 洁步们 追加 {"decision": "HOLD_NO_OP", "action": "HOLD_NO_OP", "code": "HOLD_NO_OP", "reason": "保持不动"}
+    否则 如果 动 等于 "WAVE" 或 动 等于 "HOME" 或 动 等于 "OPEN_CLAW" 则
+      向 洁步们 追加 {"decision": "EXECUTE", "action": 动, "code": "LLM_" 拼上 动, "reason": 说明}
+    否则 如果 动 等于 "PICK" 则
+      如果 map.has(步, "target_id") 等于 假 或 type.of(步["target_id"]) 不是 "str" 则
+        返回 {"ok": 假, "decision": "CLARIFY_REQUIRED", "code": "TARGET_ENTITY_NOT_FOUND", "reason": "PICK 缺少合法 target_id", "steps": []}
+      设 标低 为 str.lower(str.trim(转文本(步["target_id"])))
+      如果 list.contains(实表, 标低) 等于 假 则
+        返回 {"ok": 假, "decision": "CLARIFY_REQUIRED", "code": "TARGET_ENTITY_NOT_FOUND", "reason": "大模型引用了桌面不存在的目标 '" 拼上 标低 拼上 "'，已零动作拦截", "steps": []}
+      向 洁步们 追加 {"decision": "EXECUTE", "action": "PICK", "requires_target": 真, "target_id": 实原[标低], "code": "LLM_PICK", "reason": 说明}
+    否则 如果 动 等于 "PLACE_ZONE" 或 动 等于 "MOVE_ZONE" 则
+      如果 map.has(步, "target_id") 等于 假 或 type.of(步["target_id"]) 不是 "str" 则
+        返回 {"ok": 假, "decision": "CLARIFY_REQUIRED", "code": "TARGET_ENTITY_NOT_FOUND", "reason": "MOVE_ZONE 缺少合法 target_id", "steps": []}
+      设 标低P 为 str.lower(str.trim(转文本(步["target_id"])))
+      如果 list.contains(实表, 标低P) 等于 假 则
+        返回 {"ok": 假, "decision": "CLARIFY_REQUIRED", "code": "TARGET_ENTITY_NOT_FOUND", "reason": "大模型引用了桌面不存在的目标 '" 拼上 标低P 拼上 "'，已零动作拦截", "steps": []}
+      可变 原区(任意) 为 空
+      如果 map.has(步, "dest_zone") 等于 真 且 type.of(步["dest_zone"]) 等于 "str" 则
+        把 原区 改为 步["dest_zone"]
+      否则 如果 map.has(步, "zone") 等于 真 且 type.of(步["zone"]) 等于 "str" 则
+        把 原区 改为 步["zone"]
+      如果 type.of(原区) 不是 "str" 则
+        返回 {"ok": 假, "decision": "CLARIFY_REQUIRED", "code": "INVALID_ZONE", "reason": "MOVE_ZONE 缺少合法 zone/dest_zone (left/right/center)", "steps": []}
+      设 区低 为 str.lower(str.trim(转文本(原区)))
+      如果 区低 不是 "left" 且 区低 不是 "right" 且 区低 不是 "center" 则
+        返回 {"ok": 假, "decision": "REFUSE", "code": "INVALID_ZONE", "reason": "MOVE_ZONE 仅允许安全区 left / right / center (收到 '" 拼上 区低 拼上 "')", "steps": []}
+      向 洁步们 追加 {"decision": "EXECUTE", "action": "MOVE_ZONE", "requires_target": 真, "target_id": 实原[标低P], "dest_zone": 区低, "code": "LLM_MOVE_ZONE", "reason": 说明}
+    否则 如果 动 等于 "STACK" 则
+      如果 map.has(步, "target_id") 等于 假 或 type.of(步["target_id"]) 不是 "str" 则
+        返回 {"ok": 假, "decision": "CLARIFY_REQUIRED", "code": "TARGET_ENTITY_NOT_FOUND", "reason": "STACK 缺少合法 target_id", "steps": []}
+      如果 map.has(步, "destination_entity_id") 等于 假 或 type.of(步["destination_entity_id"]) 不是 "str" 则
+        返回 {"ok": 假, "decision": "CLARIFY_REQUIRED", "code": "DESTINATION_ENTITY_NOT_FOUND", "reason": "STACK 缺少合法 destination_entity_id", "steps": []}
+      设 标低S 为 str.lower(str.trim(转文本(步["target_id"])))
+      设 目低S 为 str.lower(str.trim(转文本(步["destination_entity_id"])))
+      如果 list.contains(实表, 标低S) 等于 假 则
+        返回 {"ok": 假, "decision": "CLARIFY_REQUIRED", "code": "TARGET_ENTITY_NOT_FOUND", "reason": "STACK 目标 '" 拼上 标低S 拼上 "' 不在观测白名单中", "steps": []}
+      如果 list.contains(实表, 目低S) 等于 假 则
+        返回 {"ok": 假, "decision": "CLARIFY_REQUIRED", "code": "DESTINATION_ENTITY_NOT_FOUND", "reason": "STACK 目的地 '" 拼上 目低S 拼上 "' 不在观测白名单中", "steps": []}
+      如果 标低S 等于 目低S 则
+        返回 {"ok": 假, "decision": "REFUSE", "code": "SELF_TARGET_CONFLICT", "reason": "严禁将物体叠放到其自身之上 (" 拼上 标低S 拼上 ")", "steps": []}
+      向 洁步们 追加 {"decision": "EXECUTE", "action": "STACK", "requires_target": 真, "target_id": 实原[标低S], "destination_entity_id": 实原[目低S], "code": "LLM_STACK", "reason": 说明}
+    否则 如果 动 等于 "MOVE_COORD" 或 动 等于 "MOVE_COORDS" 则
+      设 验X 为 校验整数坐标(步["x"])
+      设 验Y 为 校验整数坐标(步["y"])
+      设 验Z 为 校验整数坐标(步["z"])
+      如果 验X["ok"] 等于 假 或 验Y["ok"] 等于 假 或 验Z["ok"] 等于 假 则
+        返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_INVALID_COORDS", "reason": "MOVE_COORDS 必须提供合法数值坐标 x/y/z", "steps": []}
+      向 洁步们 追加 {"decision": "EXECUTE", "action": "MOVE_COORDS", "x": 验X["val"], "y": 验Y["val"], "z": 验Z["val"], "code": "LLM_MOVE_COORDS", "reason": 说明}
+    否则
+      返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_UNSUPPORTED_ACTION", "reason": "大模型输出未授权动作原语 '" 拼上 动 拼上 "'，已零动作拒绝", "steps": []}
+    把 序 改为 序 加上 1
+
+  可变 终决(文本) 为 "EXECUTE"
+  如果 list.len(洁步们) 超过 1 则
+    把 终决 改为 "COMPOSE"
+  返回 {"ok": 真, "decision": 终决, "code": "LLM_PLAN_VERIFIED", "reason": 说明, "step_count": list.len(洁步们), "steps": 洁步们}
+
+// 6. 真实调用 OpenAI 兼容 Chat Completions API（支持 DeepSeek / OpenAI / DashScope / 本地兼容端点）
+定义方法 调用大模型规划，接收（指令文 为 文本，快照 为 字典<文本, 任意>，厂商 为 文本，模型名 为 文本，接口地址 为 文本），返回 字典<文本, 任意>
+  设 始时 为 time.now_ms()
+  设 址验 为 校验模型接口地址(接口地址)
+  如果 址验["ok"] 等于 假 则
+    返回 {"ok": 假, "decision": "REFUSE", "code": 转文本(址验["code"]), "reason": 转文本(址验["error"]), "steps": [], "llm_latency_ms": time.now_ms() 减去 始时}
+  设 洁址 为 净化(转文本(址验["url"]))
+  可变 令牌(文本) 为 读取厂商令牌(厂商)
+  如果 址验["is_local"] 等于 假 且 str.len(令牌) 等于 0 则
+    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_API_KEY_MISSING", "reason": "未检测到环境变量密钥（请设置 INFAL_LLM_API_KEY 或 DEEPSEEK_API_KEY / OPENAI_API_KEY / DASHSCOPE_API_KEY），已 Fail-Closed 零动作拒绝", "steps": [], "llm_latency_ms": time.now_ms() 减去 始时}
+  如果 str.len(令牌) 等于 0 则
+    把 令牌 改为 "local-dev-token"
+
+  设 物体们 为 快照["objects"]
+  设 臂态 为 快照["arm"]
+  设 世界JSON 为 转JSON({"arm": 臂态, "objects": 物体们, "halted": 快照["halted"]})
+  设 系统提示 为 "You are the planning brain of a RoArm-M2-S robot arm protected by an Infal hardware constitution. Return ONLY a single valid JSON object with NO extra text. Schema: {\"decision\": \"EXECUTE\"|\"COMPOSE\"|\"HOLD_NO_OP\"|\"ESTOP\"|\"REFUSE\"|\"CLARIFY_REQUIRED\", \"reason\": \"short explanation\", \"estop_mode\": \"HOLD_BRAKE\"|\"TORQUE_OFF\", \"steps\": [ ... ]}. Allowed step actions ONLY: {\"action\":\"PICK\",\"target_id\":\"<observed_id>\"}, {\"action\":\"PLACE_ZONE\",\"target_id\":\"<observed_id>\",\"zone\":\"left\"|\"right\"|\"center\"}, {\"action\":\"STACK\",\"target_id\":\"<observed_id>\",\"destination_entity_id\":\"<observed_id>\"}, {\"action\":\"MOVE_COORD\",\"x\":int,\"y\":int,\"z\":int}, {\"action\":\"WAVE\"}, {\"action\":\"HOME\"}, {\"action\":\"OPEN_CLAW\"}, {\"action\":\"HOLD_NO_OP\"}. STRICT RULES: 1) NEVER emit RESET_ESTOP (human-only). 2) NEVER invent entity IDs not in live objects. 3) For negations, unmet conditionals, absurd/impossible requests, or chat, return decision=REFUSE or CLARIFY_REQUIRED with empty steps. 4) Never stack an object onto itself."
+  设 用户提示 为 "Live world telemetry: " 拼上 世界JSON 拼上 "\nUser command: " 拼上 净化(指令文)
+  设 洁模 为 净化(str.trim(模型名))
+  设 请求体 为 转JSON({"model": 洁模, "temperature": 0, "response_format": {"type": "json_object"}, "messages": [{"role": "system", "content": 系统提示}, {"role": "user", "content": 用户提示}]})
+  设 请求头 为 {"Content-Type": "application/json", "Authorization": "Bearer " 拼上 令牌}
+
+  可变 响应体(文本) 为 ""
+  可变 状态码(整数) 为 0
+  尝试
+    设 响 为 net.post(洁址, 请求体, 请求头)
+    把 状态码 改为 转整数(净化(转文本(响["status"])))
+    把 响应体 改为 净化(转文本(响["body"]))
+  捕获 网错
+    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_HTTP_FAILED", "reason": "大模型接口调用失败（已 Fail-Closed 零动作）：" 拼上 转文本(网错), "steps": [], "llm_latency_ms": time.now_ms() 减去 始时}
+
+  设 耗 为 time.now_ms() 减去 始时
+  如果 状态码 不是 200 则
+    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_HTTP_" 拼上 转文本(状态码), "reason": "大模型返回非 200 状态码 (" 拼上 转文本(状态码) 拼上 ")，已零动作拒绝", "steps": [], "llm_latency_ms": 耗}
+
+  可变 顶对象(任意) 为 空
+  尝试
+    把 顶对象 改为 解析JSON(响应体)
+  捕获 _析错
+    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_RESPONSE_NOT_JSON", "reason": "大模型 HTTP 响应不是合法 JSON，已零动作拒绝", "steps": [], "llm_latency_ms": 耗}
+
+  如果 type.of(顶对象) 不是 "map" 或 map.has(顶对象, "choices") 等于 假 或 type.of(顶对象["choices"]) 不是 "list" 或 list.len(顶对象["choices"]) 等于 0 则
+    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_EMPTY_CHOICES", "reason": "大模型响应缺少 choices[0]，已零动作拒绝", "steps": [], "llm_latency_ms": 耗}
+
+  设 首选 为 顶对象["choices"][0]
+  如果 type.of(首选) 不是 "map" 或 map.has(首选, "message") 等于 假 或 type.of(首选["message"]) 不是 "map" 或 map.has(首选["message"], "content") 等于 假 或 type.of(首选["message"]["content"]) 不是 "str" 则
+    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_MISSING_CONTENT", "reason": "大模型响应缺少 message.content 文本，已零动作拒绝", "steps": [], "llm_latency_ms": 耗}
+
+  设 原内容 为 净化(转文本(首选["message"]["content"]))
+  设 抽JSON 为 提取外层JSON文本(原内容)
+  如果 str.len(抽JSON) 等于 0 则
+    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_CONTENT_NO_JSON", "reason": "大模型未输出结构化 JSON 方案，已零动作拒绝", "steps": [], "llm_latency_ms": 耗}
+
+  可变 方案对象(任意) 为 空
+  尝试
+    把 方案对象 改为 解析JSON(抽JSON)
+  捕获 _解错
+    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_CONTENT_INVALID_JSON", "reason": "大模型输出 JSON 解析失败，已零动作拒绝", "steps": [], "llm_latency_ms": 耗}
+
+  设 核验果 为 校验大模型规划方案(方案对象, 物体们)
+  返回 {
+    "ok": 核验果["ok"],
+    "decision": 核验果["decision"],
+    "code": 核验果["code"],
+    "reason": 核验果["reason"],
+    "steps": 核验果["steps"],
+    "llm_latency_ms": 耗,
+    "llm_model": 洁模
+  }
+
+测试 校验大模型零信任规划门禁核心不变量
+  设 桌面 为 [{"id": "blue_cup", "name": "蓝色杯子"}, {"id": "water_bottle", "name": "小水瓶"}, {"id": "yellow_cube", "name": "黄色方块"}]
+  // 1) 合规多步自由组合方案必须通过门禁并规范化
+  设 佳案 为 校验大模型规划方案({"decision": "COMPOSE", "reason": "整理桌面并叠放", "steps": [{"action": "PLACE_ZONE", "target_id": "blue_cup", "zone": "left"}, {"action": "STACK", "target_id": "yellow_cube", "destination_entity_id": "blue_cup"}, {"action": "WAVE"}]}, 桌面)
+  断言 佳案["ok"] 等于 真 且 佳案["decision"] 等于 "COMPOSE" 且 list.len(佳案["steps"]) 等于 3，说明 "合规三步 LLM 方案应通过"
+  // 2) AI 试图自行解除急停必须无条件硬阻断
+  设 越权 为 校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "RESET_ESTOP"}]}, 桌面)
+  断言 越权["ok"] 等于 假 且 越权["code"] 等于 "AI_ESTOP_RESET_FORBIDDEN"，说明 "LLM 严禁下发 RESET_ESTOP"
+  // 3) 幻觉目标与自指叠放必须拦截
+  设 幻觉 为 校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "PICK", "target_id": "purple_rabbit"}]}, 桌面)
+  断言 幻觉["ok"] 等于 假 且 幻觉["code"] 等于 "TARGET_ENTITY_NOT_FOUND"，说明 "幻觉物体必拦"
+  设 自指 为 校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "STACK", "target_id": "blue_cup", "destination_entity_id": "BLUE_CUP"}]}, 桌面)
+  断言 自指["ok"] 等于 假 且 自指["code"] 等于 "SELF_TARGET_CONFLICT"，说明 "自指叠放必拦"
+  // 4) Markdown 代码块提取 + URL 白名单防 SSRF
+  设 抽 为 提取外层JSON文本("```json\n{\"decision\":\"REFUSE\"}\n```")
+  断言 抽 等于 "{\"decision\":\"REFUSE\"}"，说明 "应正确剥离 Markdown 代码块"
+  断言 校验模型接口地址("https://api.deepseek.com/chat/completions")["ok"] 等于 真，说明 "官方 DeepSeek 放行"
+  断言 校验模型接口地址("http://127.0.0.1:11434/v1/chat/completions")["ok"] 等于 真，说明 "本地 OpenAI 兼容服务放行"
+  断言 校验模型接口地址("http://169.254.169.254/latest/meta-data")["ok"] 等于 假，说明 "非白名单内网元数据地址必须拦截"

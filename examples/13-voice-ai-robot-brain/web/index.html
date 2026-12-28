@@ -98,9 +98,23 @@
 
   <div class="panel">
     <h2>
-      <span>纯 Infal 指令消歧门禁 &amp; 原子多步执行台</span>
-      <span class="pill pill-ok">100% PURE INFAL</span>
+      <span>大模型自由规划 &amp; Infal 宪法硬执行台</span>
+      <span id="llmBadge" class="pill pill-blue">OFFLINE GATE</span>
     </h2>
+
+    <div class="toolbar" style="background:#0B1220;border:1px solid var(--line);border-radius:8px;padding:7px 9px">
+      <label style="font-size:11.5px;color:var(--muted)">规划引擎:</label>
+      <select id="llmProvider" onchange="onProviderChange()">
+        <option value="offline_infal">离线兜底门禁 (offline_infal)</option>
+        <option value="deepseek">DeepSeek 云端大模型</option>
+        <option value="openai">OpenAI 云端大模型</option>
+        <option value="dashscope">通义千问 DashScope</option>
+        <option value="openai_compatible">本地 OpenAI 兼容服务 (127.0.0.1)</option>
+      </select>
+      <input id="llmModel" value="deepseek-chat" style="width:130px" placeholder="模型名">
+      <input id="llmUrl" value="https://api.deepseek.com/chat/completions" style="flex:1;min-width:170px" placeholder="Chat Completions URL">
+      <button class="btn-blue" onclick="saveLlmConfig()">应用模型</button>
+    </div>
 
     <div class="voice-box">
       <button id="micBtn" class="btn-blue" onclick="toggleMic()">🎤 语音</button>
@@ -165,6 +179,22 @@ async function openClaw() { renderCard('✋ 合宪安全松爪', await apiCall('
 async function probeHardware() { renderCard('🔌 硬件 T:105 自检', await apiCall('/api/hardware_probe', null, 'GET')); pollState(); }
 async function resetSim() { renderCard('🔄 重置模拟器桌面', await apiCall('/api/reset_sim', {})); pollState(); }
 async function saveConfig() { renderCard('⚙️ 更新设备配置', await apiCall('/api/config', { robot_addr: document.getElementById('robotAddr').value })); pollState(); }
+function onProviderChange() {
+  const p = document.getElementById('llmProvider').value;
+  const m = document.getElementById('llmModel'), u = document.getElementById('llmUrl');
+  if (p === 'deepseek') { m.value = 'deepseek-chat'; u.value = 'https://api.deepseek.com/chat/completions'; }
+  else if (p === 'openai') { m.value = 'gpt-4o-mini'; u.value = 'https://api.openai.com/v1/chat/completions'; }
+  else if (p === 'dashscope') { m.value = 'qwen-plus'; u.value = 'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions'; }
+  else if (p === 'openai_compatible') { m.value = 'qwen2.5:7b'; u.value = 'http://127.0.0.1:11434/v1/chat/completions'; }
+}
+async function saveLlmConfig() {
+  const provider = document.getElementById('llmProvider').value;
+  const model = document.getElementById('llmModel').value.trim();
+  const base_url = document.getElementById('llmUrl').value.trim();
+  const body = provider === 'offline_infal' ? { provider } : { provider, model, base_url };
+  renderCard('🧠 切换大模型规划器', await apiCall('/api/config', body));
+  pollState();
+}
 
 function renderCanvas(sim, arm) {
   const tc = document.getElementById('topCanvas'), ctx = tc.getContext('2d');
@@ -220,6 +250,17 @@ async function pollState() {
     const au = st.audit || {};
     ab.className = au.ok ? 'pill pill-ok' : 'pill pill-err';
     ab.textContent = au.ok ? `SHA-256 完整 (${au.count} 条)` : '审计链异常';
+    const lb = document.getElementById('llmBadge');
+    const lc = st.llm || {};
+    if (lb) {
+      if (lc.live_llm_enabled) {
+        lb.className = lc.env_auth_ready || (lc.base_url || '').startsWith('http://127.0.0.1:') ? 'pill pill-ok' : 'pill pill-warn';
+        lb.textContent = `LIVE LLM · ${lc.provider}/${lc.model}${lc.env_auth_ready ? ' · KEY OK' : ((lc.base_url || '').startsWith('http://127.0.0.1:') ? ' · LOCAL' : ' · NO KEY')}`;
+      } else {
+        lb.className = 'pill pill-blue';
+        lb.textContent = 'OFFLINE FALLBACK GATE';
+      }
+    }
     const crashes = (st.sim && st.sim.crash_events) || [];
     const ca = document.getElementById('crashAlert');
     if (crashes.length > 0) { ca.style.display = 'block'; ca.textContent = '🚨 物理事件：' + crashes[crashes.length-1].reason; }

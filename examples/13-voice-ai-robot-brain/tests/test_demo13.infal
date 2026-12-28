@@ -5,9 +5,17 @@
 底线：最大本地操作 250000
 底线：允许域名 "127.0.0.1"
 底线：允许域名 "192.168.4.1"
+底线：允许域名 "api.deepseek.com"
+底线：允许域名 "api.openai.com"
+底线：允许域名 "dashscope.aliyuncs.com"
+底线：允许环境变量 "INFAL_LLM_API_KEY"
+底线：允许环境变量 "DEEPSEEK_API_KEY"
+底线：允许环境变量 "OPENAI_API_KEY"
+底线：允许环境变量 "DASHSCOPE_API_KEY"
 
 引入 "../roarm_constitution.infal" 作为 宪法
 引入 "../intent_gate.infal" 作为 意图门
+引入 "../llm_planner.infal" 作为 大模型规划
 
 测试 D01_极端指令零动作拒收_告别默认抓蓝色杯子
   设 桌面 为 [{"id": "blue_cup", "name": "蓝色杯子"}, {"id": "water_bottle", "name": "小水瓶"}, {"id": "yellow_cube", "name": "黄色方块"}]
@@ -44,3 +52,19 @@
   断言 宪法.校验航段无穿障安全(240, 0, 215, 240, -260, 215, 24)["safe"] 等于 真，说明 "高空跨越红区放行"
   断言 宪法.校验松爪防摔安全(200, 55, 45)["safe"] 等于 假，说明 "145mm 高空松爪摔物必拦"
   断言 宪法.校验松爪防摔安全(95, 55, 45)["safe"] 等于 真，说明 "40mm 安全落差放行"
+
+测试 D04_否定复位零帧阻断与大模型零信任规划门禁
+  设 桌面 为 [{"id": "blue_cup", "name": "蓝色杯子"}, {"id": "water_bottle", "name": "小水瓶"}, {"id": "yellow_cube", "name": "黄色方块"}]
+  // 1) 五种否定复位指令全部零动作拒绝（严禁误发 RESET_ESTOP 或 ESTOP）
+  设 否复们 为 ["不要解除急停", "禁止恢复扭矩", "千万不要复位急停！", "不要恢复运行，保持不动", "do not reset estop"]
+  可变 序(整数) 为 0
+  当 序 低于 list.len(否复们) 时
+    设 判 为 意图门.拆分多步指令(否复们[序], 桌面)
+    断言 判["ok"] 等于 假 且 判["decision"] 等于 "REFUSE" 且 判["code"] 等于 "NEGATION_OR_CANCEL_REFUSED"，说明 "否定复位必须零帧拒收：" 拼上 否复们[序]
+    把 序 改为 序 加上 1
+  // 2) 大模型自由规划多步组合通过，越权 RESET_ESTOP 与幻觉目标硬拦截
+  设 自由案 为 大模型规划.校验大模型规划方案({"decision": "COMPOSE", "reason": "把水瓶移到右边再把方块叠到杯子上", "steps": [{"action": "PLACE_ZONE", "target_id": "water_bottle", "zone": "right"}, {"action": "STACK", "target_id": "yellow_cube", "destination_entity_id": "blue_cup"}]}, 桌面)
+  断言 自由案["ok"] 等于 真 且 自由案["decision"] 等于 "COMPOSE" 且 list.len(自由案["steps"]) 等于 2，说明 "合规 LLM 多步方案放行"
+  断言 大模型规划.校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "RESET_ESTOP"}]}, 桌面)["code"] 等于 "AI_ESTOP_RESET_FORBIDDEN"，说明 "LLM 严禁解除急停"
+  断言 大模型规划.校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "PICK", "target_id": "ghost_apple"}]}, 桌面)["code"] 等于 "TARGET_ENTITY_NOT_FOUND"，说明 "LLM 幻觉目标必拦"
+  断言 大模型规划.校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "STACK", "target_id": "blue_cup", "destination_entity_id": "blue_cup"}]}, 桌面)["code"] 等于 "SELF_TARGET_CONFLICT"，说明 "LLM 自指叠放必拦"

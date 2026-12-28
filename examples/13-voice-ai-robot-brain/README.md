@@ -12,18 +12,22 @@
 
 ```mermaid
 flowchart LR
-    UI["Web UI (web/index.html)<br/>Hosted natively by infal serve --web"] --> BRAIN["brain.infal (Pure Infal Microservice)<br/>JPMS-locked 10 public HTTP endpoints<br/>SQLite WAL + SHA-256 Hash-Chained Audit"]
-    BRAIN --> GATE["intent_gate.infal (Pure Infal)<br/>Negation / Conditional / Self-Stack /<br/>Impossible Refusal + Atomic Multi-Step Split"]
-    BRAIN --> CONST["roarm_constitution.infal (Pure Infal)<br/>3D Fence + µm Liang-Barsky Swept Path +<br/>µm Drop Clearance + T:105 Physical Read-Back"]
+    UI["Web UI (web/index.html)<br/>Hosted natively by infal serve --web"] --> BRAIN["brain.infal (Pure Infal Microservice)<br/>JPMS-locked 11 public HTTP endpoints<br/>In-VM Millisecond E-Stop + SHA-256 Audit"]
+    BRAIN --> LLM["llm_planner.infal (Pure Infal)<br/>Real OpenAI/DeepSeek/DashScope/Local LLM<br/>+ Zero-Trust Constitutional Plan Gate"]
+    BRAIN -. "offline fallback" .-> GATE["intent_gate.infal (Pure Infal)<br/>Offline Deterministic Fallback Gate"]
+    LLM --> CONST["roarm_constitution.infal (Pure Infal)<br/>3D Fence + µm Liang-Barsky Swept Path +<br/>µm Drop Clearance + T:105 Physical Read-Back"]
+    GATE --> CONST
     CONST -- "HTTP /js?json=..." --> HW["RoArm-M2-S Hardware (192.168.4.1)<br/>or External Mock Simulator (roarm_sim.py)"]
 ```
 
 ### Key Guarantees
-1. **Single Constitutional Front Door (`roarm_constitution.infal`)**: Every physical motion, gripper action, safe descent, home, Level-1 Hold-Brake E-stop, Level-2 Torque-Off E-stop, explicit human E-stop reset, and failsafe lock executes **100% inside `roarm_constitution.infal`** — zero raw `/js` actuator bypasses in host code.
-2. **In-VM Millisecond E-Stop**: Because `brain.infal` runs directly inside the pure-Rust `infal serve` Tokio runtime and calls `roarm_constitution.infal` in-VM (eliminating subprocess cold starts), verified end-to-end E-stop latency (including SQLite SHA-256 audit write + local simulator HTTP round-trip) drops from **~241 ms** to **~15.6 ms**.
-3. **Knows When NOT to Act (`intent_gate.infal`)**: Negations (`千万不要拿起蓝色杯子`), unmet conditionals (`如果桌上有紫色香蕉...`), impossible destinations (`放到月球背面`), fictional/unknown entities, pure chitchat, and self-stacking (`把杯子叠到它自己上面`) are rejected with **zero hardware motion** (never falling back to picking the first object).
-4. **Fail-Closed Physical Verification**: Pre- and post-execution snapshots enforce offline blocking, 4-axis `torswitchB/S/E/H` conflict checks, duplicate object ID / NaN / invalid `held` type rejection, and post-step crash / torque-off drop / epoch-reset detection.
-5. **Strict JPMS Encapsulation & Taint Firewall**: `brain.infal` explicitly exports only 10 public endpoints (`state`, `command`, `hold_brake`, `estop`, `estop_reset`, `open_claw`, `hardware_probe`, `config`, `reset_sim`, `audit_verify`), validates `robot_addr` against an SSRF allowlist (`127.0.0.1` / `192.168.4.1`), and passes `infal verify --tcb-audit` (**12/12 MIT TCB invariants**).
+1. **Jarvis Separation of Powers (`llm_planner.infal` + `roarm_constitution.infal`)**:
+   - **LLM = Free Planning & Understanding**: Supports real cloud LLMs (`DeepSeek`, `OpenAI`, `DashScope/Qwen`) and local OpenAI-compatible servers (`127.0.0.1`, e.g. Ollama/vLLM) over native `net.post`, reading API keys **only from allowlisted environment variables** (`INFAL_LLM_API_KEY` / `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `DASHSCOPE_API_KEY`, never persisted in SQLite).
+   - **Infal = Unbypassable Hardware Constitution**: Treats LLM output as 100% untrusted. AI is **hard-forbidden from emitting `RESET_ESTOP`** (`AI_ESTOP_RESET_FORBIDDEN`), every target/destination must match the live observed entity whitelist, self-stacking is blocked, and any dangerous coordinate or trajectory proposed by the LLM is physically intercepted by `roarm_constitution.infal`.
+   - **Offline Fallback (`intent_gate.infal`)**: When `provider=offline_infal` (no LLM configured), provides deterministic offline testing; explicit E-stop (`急停`) always short-circuits locally in-VM (< 15 ms) without waiting for cloud LLM latency.
+2. **Single Constitutional Front Door (`roarm_constitution.infal`)**: Every physical motion, gripper action, safe descent, home, Level-1 Hold-Brake E-stop, Level-2 Torque-Off E-stop, explicit human E-stop reset, and failsafe lock executes **100% inside `roarm_constitution.infal`** — zero raw `/js` actuator bypasses in host code.
+3. **Positive-Proof Telemetry & Fail-Closed Physical Verification**: `判定悬停通电安全` requires positive proof (`online=true`, zero telemetry field conflicts, `torque_lock=true`, allowlisted `estopMode`, not torque-off latched) before sending Level-1 `HOLD_BRAKE`, preventing re-energization after external `TORQUE_OFF` even under malformed telemetry.
+4. **Strict JPMS Encapsulation & Taint Firewall**: `brain.infal` explicitly exports only 11 public endpoints (`state`, `command`, `hold_brake`, `estop`, `estop_reset`, `open_claw`, `hardware_probe`, `config`, `reset_sim`, `audit_summary`, `audit_verify`), validates both `robot_addr` and LLM `base_url` against strict SSRF allowlists, and passes `infal check brain.infal --no-ai` (**14/14 static & symbolic proofs**).
 
 ---
 
@@ -32,7 +36,8 @@ flowchart LR
 | File | Language | Role |
 |---|---|---|
 | [`roarm_constitution.infal`](roarm_constitution.infal) | Pure Infal | Unbypassable 3D workspace fence, µm Liang-Barsky continuous path check, µm drop clearance, `T:105` physical read-back, latched E-stop & `TORQUE_OFF` preservation |
-| [`intent_gate.infal`](intent_gate.infal) | Pure Infal | Natural-language intent disambiguation, zero-motion refusal gate, and atomic multi-step sequence planner (`先把...然后...再/最后...`) |
+| [`llm_planner.infal`](llm_planner.infal) | Pure Infal | Real OpenAI-compatible LLM planner (`DeepSeek` / `OpenAI` / `DashScope` / local `127.0.0.1`) + Zero-Trust Constitutional Plan Gate (`AI_ESTOP_RESET_FORBIDDEN`, entity whitelist, anti-SSRF) |
+| [`intent_gate.infal`](intent_gate.infal) | Pure Infal | Offline fallback intent disambiguation, zero-motion refusal gate, negated-reset protection, and atomic multi-step planner |
 | [`brain.infal`](brain.infal) | Pure Infal | Native `infal serve` robot brain microservice (10 JPMS-locked APIs, SQLite WAL config/history, SHA-256 hash-chained audit, Fail-Closed telemetry guard) |
 | [`tests/test_demo13.infal`](tests/test_demo13.infal) | Pure Infal | Declarative unit, property (3×64 cases), and formal contract test suite (`infal test tests/test_demo13.infal --no-ai`, **23/23 PASS**) |
 | [`web/index.html`](web/index.html) | HTML/JS | Real-time 2D top-down + Z-axis side-view console hosted natively by `infal serve brain.infal --web web` |
@@ -52,19 +57,30 @@ infal check brain.infal --no-ai
 infal test tests/test_demo13.infal --no-ai
 ```
 
-### 2. Run with External Mock RoArm Simulator
+### 2. Run with Real Cloud or Local LLM + Mock RoArm Simulator
 
 Terminal 1 (External Mock ESP32 Hardware):
 ```bash
 python roarm_sim.py
 ```
 
-Terminal 2 (100% Pure-Infal Robot Brain + Web UI — Zero Python, Zero Node.js):
+Terminal 2 (Pure-Infal Brain connected to a real LLM — e.g. DeepSeek / OpenAI / DashScope / local Ollama):
 ```bash
+# Example: DeepSeek (API key read only from env var, never persisted to SQLite)
+export DEEPSEEK_API_KEY="sk-..."
+export INFAL_LLM_PROVIDER="deepseek"
+export INFAL_LLM_MODEL="deepseek-chat"
+export INFAL_LLM_BASE_URL="https://api.deepseek.com/chat/completions"
+
+# Or local OpenAI-compatible server (Ollama / vLLM):
+# export INFAL_LLM_PROVIDER="openai_compatible"
+# export INFAL_LLM_MODEL="qwen2.5:7b"
+# export INFAL_LLM_BASE_URL="http://127.0.0.1:11434/v1/chat/completions"
+
 infal serve brain.infal --web web --port 8088 --workers 2
 ```
 
-Open `http://127.0.0.1:8088/` in your browser.
+Open `http://127.0.0.1:8088/` in your browser (you can also switch between `offline_infal` and real LLM providers live in the top planning bar).
 
 ### 3. Connect to Real Waveshare RoArm-M2-S Hardware (Zero Python Anywhere)
 
