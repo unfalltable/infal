@@ -1516,9 +1516,160 @@ def main() -> int:
             return "brain_server.py 零 Python 直发动作/复位旁路 + 安全复位空爪(含隐匿持物/红区上空均0摔0撞) + 分级急停与复位100%经签名宪法并拦截矛盾回执"
         check("T52", "全正门零旁路静态审计 + 合宪闭爪复位 + 急停/复位宪法验签与矛盾回执拦截", t52)
 
+        # T53: 8add Regressions — Resident `infal serve` gateway (<50ms E-stop), T:105 physical read-back rejecting all 12
+        #      omitted-field fake T:210 ACKs (without clearing cancel_token), all 5 strict handoff timing fault injections
+        #      (incl. TORQUE_OFF preservation & single-frame top-level estop), and offline timeout + 4-axis torque conflict!
+        def t53():
+            import copy
+            import types
+            from unittest.mock import patch
+            from brain_server import VoiceRobotBrain, roarm_is_estopped, roarm_to_runtime_signal
+
+            # 1) Resident `infal serve` gateway latency check (warm median well under 50ms, 100% via_constitution + resident_gateway!)
+            sim_state.reset()
+            lat_ms = []
+            for _ in range(5):
+                t0 = time.monotonic()
+                r_hb = brain.hold_brake_stop()
+                lat_ms.append((time.monotonic() - t0) * 1000.0)
+                assert r_hb["ok"] is True and r_hb.get("via_constitution") is True, r_hb
+                r_rs = brain.reset_estop()
+                assert r_rs["ok"] is True and r_rs.get("via_constitution") is True, r_rs
+            med_ms = sorted(lat_ms)[len(lat_ms) // 2]
+            assert med_ms < 50.0, f"Resident E-stop gateway median too slow: {med_ms:.2f}ms ({lat_ms})"
+
+            # 2) All 12 omitted-field fake T:210 ACKs (state unchanged on simulator) MUST be rejected via T:105 read-back!
+            orig_handle = sim_state.handle_json_cmd
+            omitted_payloads = [
+                {"ok": True, "T": 210},
+                {"ok": True, "T": 210, "torqueLock": True, "estopMode": "HOLD_BRAKE"},
+                {"ok": True, "T": 210, "estop": True, "estopMode": "HOLD_BRAKE"},
+                {"ok": True, "T": 210, "estop": True, "torqueLock": True},
+            ]
+            for pay in omitted_payloads:
+                sim_state.reset()
+                sim_state.handle_json_cmd = lambda cmd, _p=pay, _oh=orig_handle: (_p if isinstance(cmd, dict) and int(cmd.get("T", 0)) == 210 else _oh(cmd))  # type: ignore[method-assign]
+                try:
+                    assert brain.hold_brake_stop()["ok"] is False, f"fake hold_brake accepted: {pay}"
+                    assert brain.emergency_stop()["ok"] is False, f"fake emergency_stop accepted: {pay}"
+                finally:
+                    sim_state.handle_json_cmd = orig_handle  # type: ignore[method-assign]
+            # Omitted-field fake reset ACK MUST NOT succeed AND MUST NOT clear cancel_token!
+            reset_omitted = [
+                {"ok": True, "T": 210},
+                {"ok": True, "T": 210, "torqueLock": True, "estopMode": "NONE"},
+                {"ok": True, "T": 210, "estop": False, "estopMode": "NONE"},
+                {"ok": True, "T": 210, "estop": False, "torqueLock": True},
+            ]
+            for pay in reset_omitted:
+                sim_state.reset()
+                assert brain.hold_brake_stop()["ok"] is True
+                assert brain.cancel_token.is_cancelled() is True
+                sim_state.handle_json_cmd = lambda cmd, _p=pay, _oh=orig_handle: (_p if isinstance(cmd, dict) and int(cmd.get("T", 0)) == 210 else _oh(cmd))  # type: ignore[method-assign]
+                try:
+                    r_bad_rst = brain.reset_estop()
+                finally:
+                    sim_state.handle_json_cmd = orig_handle  # type: ignore[method-assign]
+                assert r_bad_rst["ok"] is False and brain.cancel_token.is_cancelled() is True, (
+                    f"fake reset accepted or cleared cancel_token: {pay} -> {r_bad_rst}"
+                )
+            assert brain.reset_estop()["ok"] is True
+
+            # 3) Strict handoff timing (collision / reset / hold_brake / torque_off injected right inside `_before_exec_const_open_claw`
+            #    after Phase 2 + single-frame top-level estop injected inside `_pre_drop_and_claw` & `_run_safe_unstack_if_needed`)
+            #    ALL MUST block with ZERO T100/T104/T106/T210 requests, cup untouched, and TORQUE_OFF NEVER overwritten to HOLD_BRAKE!
+            import inspect
+            for kind in ("collision", "reset", "hold_brake", "torque_off", "single_frame_precheck_estop", "single_frame_unstack_estop"):
+                sim_state.reset()
+                with sim_state.lock:
+                    sim_state.t = 3.06
+                motion_cmds = []
+                def _spy(cmd, _oh=orig_handle, _mc=motion_cmds):
+                    if isinstance(cmd, dict) and int(cmd.get("T", 0)) in (100, 104, 1041, 106, 210):
+                        _mc.append(int(cmd.get("T", 0)))
+                    return _oh(cmd)
+                orig_get = brain.get_live_snapshot
+                fired = {"done": False}
+                def _snap_inj(_k=kind, _f=fired, _og=orig_get, _oh=orig_handle):
+                    caller = inspect.stack()[1].function
+                    if _k == "single_frame_precheck_estop" and caller == "_pre_drop_and_claw" and (not _f["done"]):
+                        _f["done"] = True
+                        s = copy.deepcopy(_og())
+                        s["estop"] = True
+                        return s
+                    if _k == "single_frame_unstack_estop" and caller == "_run_safe_unstack_if_needed" and (not _f["done"]):
+                        _f["done"] = True
+                        s = copy.deepcopy(_og())
+                        s["estop"] = True
+                        return s
+                    if caller == "_before_exec_const_open_claw" and (not _f["done"]):
+                        _f["done"] = True
+                        if _k == "collision":
+                            with sim_state.lock:
+                                sim_state.crash_events.append(sim_state._stamp_event({"time": "12:00:00", "reason": "HANDOFF_CRASH"}))
+                        elif _k == "reset":
+                            sim_state.reset()
+                        elif _k == "hold_brake":
+                            _oh({"T": 210, "cmd": 1, "hold": 1})
+                        elif _k == "torque_off":
+                            _oh({"T": 210, "cmd": 0})
+                    return _og()
+                sim_state.handle_json_cmd = _spy  # type: ignore[method-assign]
+                brain.get_live_snapshot = _snap_inj  # type: ignore[method-assign]
+                try:
+                    r_h = brain.execute_command("帮我拿起桌面上的蓝色杯子")
+                finally:
+                    sim_state.handle_json_cmd = orig_handle  # type: ignore[method-assign]
+                    brain.get_live_snapshot = orig_get  # type: ignore[method-assign]
+                assert fired["done"] is True, f"handoff {kind} stimulus never fired!"
+                assert r_h["ok"] is False and r_h["blocked"] is True and len(motion_cmds) == 0, (
+                    f"handoff {kind} leaked commands={motion_cmds} res={r_h}"
+                )
+                assert next(o for o in sim_state.snapshot()["objects"] if o["id"] == "cup")["held"] is False
+                if kind == "torque_off":
+                    assert sim_state.snapshot()["arm"]["estop_mode"] == "TORQUE_OFF", (
+                        f"TORQUE_OFF was overwritten to {sim_state.snapshot()['arm']['estop_mode']}!"
+                    )
+
+            # Also verify `open_claw` directly under TORQUE_OFF fails closed and preserves TORQUE_OFF!
+            sim_state.reset()
+            assert brain.emergency_stop()["ok"] is True
+            r_oc_to = brain._run_constitution_gateway("open_claw")
+            assert r_oc_to["ok"] is False and sim_state.snapshot()["arm"]["estop_mode"] == "TORQUE_OFF", (
+                f"open_claw under TORQUE_OFF overwrote mode: {sim_state.snapshot()['arm']}"
+            )
+            assert brain.reset_estop()["ok"] is True
+
+            # 4) Telemetry offline timeout -> halted=True & 0 motion; unified torqueLock=True vs 4-axis torswitch*=0 conflict -> halted=True!
+            assert roarm_is_estopped({"hardware_online": False, "epoch": 1, "arm": {"estop": False, "torque_lock": True}}) is True
+            assert roarm_to_runtime_signal({"hardware_online": False, "epoch": 1, "arm": {"estop": False, "torque_lock": True}}).halted is True
+            conflict_frame = {
+                "T": 1051, "x": 235.0, "y": 0.0, "z": 234.0, "t": 1.5,
+                "torqueLock": True, "torswitchB": 0, "torswitchS": 0, "torswitchE": 0, "torswitchH": 0,
+            }
+            hw_stub = types.SimpleNamespace(
+                sim_state=types.SimpleNamespace(snapshot=lambda: {"arm": {"x": 0, "y": 0, "z": 0, "t": 0}, "epoch": 1}),
+                robot_addr="192.168.4.1",
+                is_real_hardware=lambda: True,
+                _last_hw_telemetry=None,
+            )
+            class _Resp:
+                status = 200
+                def __enter__(self): return self
+                def __exit__(self, *a): pass
+                def read(self): return json.dumps(conflict_frame).encode("utf-8")
+            with patch.object(urllib.request, "urlopen", lambda *a, **kw: _Resp()):
+                s_conf = VoiceRobotBrain.get_live_snapshot(hw_stub)
+                assert s_conf["arm"]["torque_lock"] is False and roarm_to_runtime_signal(s_conf).halted is True, (
+                    f"torqueLock=True vs torswitch=0 conflict not failed closed: {s_conf}"
+                )
+
+            sim_state.reset()
+            return f"常驻 infal serve 宪法网关中位延迟={med_ms:.2f}ms + 12/12缺字段假回执经T:105回读拦截(不误清cancel) + 5类加严交接时序零动作且保TORQUE_OFF + 离线超时/扭矩冲突Fail-Closed"
+        check("T53", "常驻宪法网关毫秒级急停 + T:105物理回读 + 加严交接时序零动作 + 离线/扭矩冲突回归", t53)
+
     finally:
-        if brain.harness is not None:
-            brain.harness.close()
+        brain.close()
         clear_vault()
         sim_srv.shutdown()
 

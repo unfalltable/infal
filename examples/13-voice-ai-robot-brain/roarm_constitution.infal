@@ -10,7 +10,7 @@
 
 引入 "../../packages/robotics_bus_kit/mod.infal" 作为 总线安全
 
-导出 校验机械臂安全目标, 校验松爪防摔安全, 校验航段无穿障安全, 校验硬件响应报文, 校验分级急停模式, 夹爪开合转弧度文本, 安全移动到坐标, 安全控制夹爪, 安全松爪释放, 安全归置手中物体, 安全复位空爪, 机械臂回安全原点, 机械臂悬停锁止, 机械臂急停卸力, 安全复位急停, 查询机械臂遥测
+导出 校验机械臂安全目标, 校验松爪防摔安全, 校验航段无穿障安全, 校验硬件响应报文, 校验分级急停模式, 夹爪开合转弧度文本, 安全移动到坐标, 安全控制夹爪, 安全松爪释放, 安全归置手中物体, 安全复位空爪, 机械臂回安全原点, 机械臂悬停锁止, 机械臂急停卸力, 安全复位急停, 故障安全锁止, 查询机械臂遥测
 
 // 1. 不可绕过的 3D 工作空间围栏 + 桌面防砸高度 + 红色易碎禁区校验（纯整数毫米，零浮点漂移）
 //    安全约束：Z 轴 [30mm, 420mm]（绝不砸桌面），最大水平伸展半径 460mm，红色禁区 X∈[180,300] & Y∈[-220,-100] & Z≤180
@@ -194,7 +194,7 @@
       抛出 "HARDWARE_BUS_ERROR:ACK_T_MISMATCH"
   返回 1
 
-// 1d-1c. 遥测/运动回执急停状态字段严格类型与未急停校验（杜绝 estop:null / "true" / torqueLock:null / 未知 estopMode 绕过）
+// 1d-1c. 遥测/运动回执急停状态字段严格类型与未急停校验（杜绝 estop:null / torqueLock:null / 四轴 torswitch 全0 或与 torqueLock 冲突 / 未知 estopMode 绕过）
 定义方法 校验非急停状态字段，关键规则，接收（体 为 字典<文本, 任意>，急停错误码 为 文本），返回 整数
   可变 报异常(布尔) 为 假
   可变 报急停(布尔) 为 假
@@ -222,6 +222,54 @@
       把 报急停 改为 真
     否则 如果 L文 不是 "true" 则
       把 报异常 改为 真
+  // 真机 Waveshare RoArm-M2-S 四轴扭矩开关校验（全 0 必判卸力；与 torqueLock=true 矛盾必判异常）
+  可变 有四轴(布尔) 为 假
+  可变 任轴上电(布尔) 为 假
+  可变 轴B文(文本) 为 ""
+  尝试
+    把 轴B文 改为 转JSON(体["torswitchB"])
+    把 有四轴 改为 真
+    如果 轴B文 等于 "1" 或 轴B文 等于 "true" 则
+      把 任轴上电 改为 真
+    否则 如果 轴B文 不是 "0" 且 轴B文 不是 "false" 则
+      把 报异常 改为 真
+  捕获 _无B
+    设 _略B 为 0
+  可变 轴S文(文本) 为 ""
+  尝试
+    把 轴S文 改为 转JSON(体["torswitchS"])
+    把 有四轴 改为 真
+    如果 轴S文 等于 "1" 或 轴S文 等于 "true" 则
+      把 任轴上电 改为 真
+    否则 如果 轴S文 不是 "0" 且 轴S文 不是 "false" 则
+      把 报异常 改为 真
+  捕获 _无S
+    设 _略S 为 0
+  可变 轴E文(文本) 为 ""
+  尝试
+    把 轴E文 改为 转JSON(体["torswitchE"])
+    把 有四轴 改为 真
+    如果 轴E文 等于 "1" 或 轴E文 等于 "true" 则
+      把 任轴上电 改为 真
+    否则 如果 轴E文 不是 "0" 且 轴E文 不是 "false" 则
+      把 报异常 改为 真
+  捕获 _无E
+    设 _略E 为 0
+  可变 轴H文(文本) 为 ""
+  尝试
+    把 轴H文 改为 转JSON(体["torswitchH"])
+    把 有四轴 改为 真
+    如果 轴H文 等于 "1" 或 轴H文 等于 "true" 则
+      把 任轴上电 改为 真
+    否则 如果 轴H文 不是 "0" 且 轴H文 不是 "false" 则
+      把 报异常 改为 真
+  捕获 _无H
+    设 _略H 为 0
+  如果 有四轴 等于 真 则
+    如果 任轴上电 等于 假 则
+      如果 有L键 等于 真 且 L文 等于 "true" 则
+        把 报异常 改为 真
+      把 报急停 改为 真
   可变 有M键(布尔) 为 假
   可变 M文(文本) 为 ""
   尝试
@@ -552,92 +600,226 @@
   设 _报体 为 校验指令显式确认(洁状态, 转文本(响应["body"]), 100)
   返回 {"ok": 真, "action": "HOME", "status": 洁状态}
 
-// 7a. 一级悬停锁止急停（RoArm-M2-S 标准 T:210 cmd:1 保持舵机力矩锁止当前位姿，强制校验设备显式确认与急停状态严格一致无畸形）
+// 7-aux. 物理状态 T:105 回读确认：当 T:210 回执缺失任一状态字段时，强制回读 T:105 验证设备真实物理状态已切换至目标态
+定义方法 回读确认急停物理态，关键规则，接收（洁地址 为 文本，目标态 为 文本），返回 整数
+  设 遥响应 为 net.get("http://" 拼上 洁地址 拼上 "/js?json=%7B%22T%22:105%7D")
+  设 遥状态 为 转整数(净化(转文本(遥响应["status"])))
+  设 遥体 为 校验硬件响应报文(遥状态, 转文本(遥响应["body"]))
+  设 _遥帧 为 校验可选帧号一致(遥体, 105)
+  可变 有E(布尔) 为 假
+  可变 E文(文本) 为 ""
+  尝试
+    把 E文 改为 转JSON(遥体["estop"])
+    把 有E 改为 真
+  捕获 _无E
+    把 有E 改为 假
+  可变 有L(布尔) 为 假
+  可变 L文(文本) 为 ""
+  尝试
+    把 L文 改为 转JSON(遥体["torqueLock"])
+    把 有L 改为 真
+  捕获 _无L
+    把 有L 改为 假
+  可变 有M(布尔) 为 假
+  可变 M文(文本) 为 ""
+  尝试
+    把 M文 改为 转JSON(遥体["estopMode"])
+    把 有M 改为 真
+  捕获 _无M
+    把 有M 改为 假
+  可变 有四轴(布尔) 为 假
+  可变 任轴上电(布尔) 为 假
+  可变 四轴坏(布尔) 为 假
+  尝试
+    设 轴B 为 转JSON(遥体["torswitchB"])
+    把 有四轴 改为 真
+    如果 轴B 等于 "1" 或 轴B 等于 "true" 则
+      把 任轴上电 改为 真
+    否则 如果 轴B 不是 "0" 且 轴B 不是 "false" 则
+      把 四轴坏 改为 真
+  捕获 _略B
+    设 _空B 为 0
+  尝试
+    设 轴S 为 转JSON(遥体["torswitchS"])
+    把 有四轴 改为 真
+    如果 轴S 等于 "1" 或 轴S 等于 "true" 则
+      把 任轴上电 改为 真
+    否则 如果 轴S 不是 "0" 且 轴S 不是 "false" 则
+      把 四轴坏 改为 真
+  捕获 _略S
+    设 _空S 为 0
+  尝试
+    设 轴E 为 转JSON(遥体["torswitchE"])
+    把 有四轴 改为 真
+    如果 轴E 等于 "1" 或 轴E 等于 "true" 则
+      把 任轴上电 改为 真
+    否则 如果 轴E 不是 "0" 且 轴E 不是 "false" 则
+      把 四轴坏 改为 真
+  捕获 _略E
+    设 _空E 为 0
+  尝试
+    设 轴H 为 转JSON(遥体["torswitchH"])
+    把 有四轴 改为 真
+    如果 轴H 等于 "1" 或 轴H 等于 "true" 则
+      把 任轴上电 改为 真
+    否则 如果 轴H 不是 "0" 且 轴H 不是 "false" 则
+      把 四轴坏 改为 真
+  捕获 _略H
+    设 _空H 为 0
+  如果 四轴坏 等于 真 则
+    抛出 "HARDWARE_BUS_ERROR:INVALID_STATUS_FIELD"
+  如果 目标态 等于 "HOLD_BRAKE" 则
+    如果 有E 等于 假 或 E文 不是 "true" 则
+      抛出 "HARDWARE_BUS_ERROR:ESTOP_STATE_NOT_CONFIRMED"
+    如果 有L 等于 真 且 L文 不是 "true" 则
+      抛出 "HARDWARE_BUS_ERROR:ESTOP_STATE_NOT_CONFIRMED"
+    如果 有四轴 等于 真 且 任轴上电 等于 假 则
+      抛出 "HARDWARE_BUS_ERROR:ESTOP_STATE_NOT_CONFIRMED"
+    如果 有L 等于 假 且 有四轴 等于 假 则
+      抛出 "HARDWARE_BUS_ERROR:ESTOP_STATE_NOT_CONFIRMED"
+    如果 有M 等于 真 且 M文 不是 "\"HOLD_BRAKE\"" 则
+      抛出 "HARDWARE_BUS_ERROR:ESTOP_STATE_NOT_CONFIRMED"
+    返回 1
+  如果 目标态 等于 "TORQUE_OFF" 则
+    可变 扭矩已卸(布尔) 为 假
+    如果 有L 等于 真 且 L文 等于 "false" 则
+      把 扭矩已卸 改为 真
+    如果 有四轴 等于 真 且 任轴上电 等于 假 则
+      把 扭矩已卸 改为 真
+    如果 有L 等于 真 且 L文 等于 "true" 则
+      抛出 "HARDWARE_BUS_ERROR:ESTOP_STATE_NOT_CONFIRMED"
+    如果 有四轴 等于 真 且 任轴上电 等于 真 则
+      抛出 "HARDWARE_BUS_ERROR:ESTOP_STATE_NOT_CONFIRMED"
+    如果 扭矩已卸 等于 假 则
+      抛出 "HARDWARE_BUS_ERROR:ESTOP_STATE_NOT_CONFIRMED"
+    如果 有E 等于 真 且 E文 不是 "true" 则
+      抛出 "HARDWARE_BUS_ERROR:ESTOP_STATE_NOT_CONFIRMED"
+    如果 有M 等于 真 且 M文 不是 "\"TORQUE_OFF\"" 则
+      抛出 "HARDWARE_BUS_ERROR:ESTOP_STATE_NOT_CONFIRMED"
+    返回 1
+  // 目标态 == "NONE" (ESTOP_RESET): 必须确认已解除急停且扭矩锁恢复上电无冲突
+  如果 有E 等于 真 且 E文 不是 "false" 则
+    抛出 "HARDWARE_BUS_ERROR:ESTOP_RESET_STATE_NOT_CONFIRMED"
+  如果 有M 等于 真 且 M文 不是 "\"NONE\"" 则
+    抛出 "HARDWARE_BUS_ERROR:ESTOP_RESET_STATE_NOT_CONFIRMED"
+  如果 有L 等于 假 且 有四轴 等于 假 则
+    抛出 "HARDWARE_BUS_ERROR:ESTOP_RESET_STATE_NOT_CONFIRMED"
+  如果 有L 等于 真 且 L文 不是 "true" 则
+    抛出 "HARDWARE_BUS_ERROR:ESTOP_RESET_STATE_NOT_CONFIRMED"
+  如果 有四轴 等于 真 且 任轴上电 等于 假 则
+    抛出 "HARDWARE_BUS_ERROR:ESTOP_RESET_STATE_NOT_CONFIRMED"
+  返回 1
+
+// 7a. 一级悬停锁止急停（RoArm-M2-S 标准 T:210 cmd:1 保持舵机力矩锁止当前位姿，强制校验设备显式确认；回执缺字段时必须经 T:105 回读确认物理生效）
 定义方法 机械臂悬停锁止，关键规则，接收（设备地址 为 文本），返回 字典<文本, 任意>
   设 洁地址 为 净化(设备地址)
   设 响应 为 net.get("http://" 拼上 洁地址 拼上 "/js?json=%7B%22T%22:210,%22cmd%22:1,%22hold%22:1%7D")
   设 洁状态 为 转整数(净化(转文本(响应["status"])))
   设 报体 为 校验指令显式确认(洁状态, 转文本(响应["body"]), 210)
   可变 状态矛盾(布尔) 为 假
+  可变 缺字段(布尔) 为 假
   尝试
     设 急文 为 转JSON(报体["estop"])
     如果 急文 不是 "true" 则
       把 状态矛盾 改为 真
   捕获 _略H1
-    设 _无H1 为 0
+    把 缺字段 改为 真
   尝试
     设 锁文 为 转JSON(报体["torqueLock"])
     如果 锁文 不是 "true" 则
       把 状态矛盾 改为 真
   捕获 _略H2
-    设 _无H2 为 0
+    把 缺字段 改为 真
   尝试
     设 模文 为 转JSON(报体["estopMode"])
     如果 模文 不是 "\"HOLD_BRAKE\"" 则
       把 状态矛盾 改为 真
   捕获 _略H3
-    设 _无H3 为 0
+    把 缺字段 改为 真
   如果 状态矛盾 等于 真 则
     抛出 "HARDWARE_BUS_ERROR:ESTOP_ACK_CONTRADICTION"
+  如果 缺字段 等于 真 则
+    设 _回读H 为 回读确认急停物理态(洁地址, "HOLD_BRAKE")
   返回 {"ok": 真, "action": "HOLD_BRAKE_LOCKED", "torqueLock": 真, "status": 洁状态}
 
-// 7b. 二级硬件扭矩锁一键卸力急停（RoArm-M2-S 标准 T:210 cmd:0 指令，强制校验设备显式确认与卸力状态严格一致无畸形）
+// 7b. 二级硬件扭矩锁一键卸力急停（RoArm-M2-S 标准 T:210 cmd:0 指令，强制校验设备显式确认；回执缺字段时必须经 T:105 回读确认物理卸力生效）
 定义方法 机械臂急停卸力，关键规则，接收（设备地址 为 文本），返回 字典<文本, 任意>
   设 洁地址 为 净化(设备地址)
   设 响应 为 net.get("http://" 拼上 洁地址 拼上 "/js?json=%7B%22T%22:210,%22cmd%22:0%7D")
   设 洁状态 为 转整数(净化(转文本(响应["status"])))
   设 报体 为 校验指令显式确认(洁状态, 转文本(响应["body"]), 210)
   可变 状态矛盾(布尔) 为 假
+  可变 缺字段(布尔) 为 假
   尝试
     设 急文 为 转JSON(报体["estop"])
     如果 急文 不是 "true" 则
       把 状态矛盾 改为 真
   捕获 _略O1
-    设 _无O1 为 0
+    把 缺字段 改为 真
   尝试
     设 锁文 为 转JSON(报体["torqueLock"])
     如果 锁文 不是 "false" 则
       把 状态矛盾 改为 真
   捕获 _略O2
-    设 _无O2 为 0
+    把 缺字段 改为 真
   尝试
     设 模文 为 转JSON(报体["estopMode"])
     如果 模文 不是 "\"TORQUE_OFF\"" 则
       把 状态矛盾 改为 真
   捕获 _略O3
-    设 _无O3 为 0
+    把 缺字段 改为 真
   如果 状态矛盾 等于 真 则
     抛出 "HARDWARE_BUS_ERROR:ESTOP_ACK_CONTRADICTION"
+  如果 缺字段 等于 真 则
+    设 _回读O 为 回读确认急停物理态(洁地址, "TORQUE_OFF")
   返回 {"ok": 真, "action": "TORQUE_ESTOP_RELEASED", "torqueLock": 假, "status": 洁状态}
 
-// 7c. 人工显式授权复位急停并恢复扭矩锁（RoArm-M2-S 标准 T:210 cmd:1 hold:0；强制校验设备显式确认且 estop=false & torqueLock=true & estopMode="NONE"）
+// 7c. 人工显式授权复位急停并恢复扭矩锁（RoArm-M2-S 标准 T:210 cmd:1 hold:0；回执缺字段时必须经 T:105 回读确认物理急停已真正解除）
 定义方法 安全复位急停，关键规则，接收（设备地址 为 文本），返回 字典<文本, 任意>
   设 洁地址 为 净化(设备地址)
   设 响应 为 net.get("http://" 拼上 洁地址 拼上 "/js?json=%7B%22T%22:210,%22cmd%22:1,%22hold%22:0%7D")
   设 洁状态 为 转整数(净化(转文本(响应["status"])))
   设 报体 为 校验指令显式确认(洁状态, 转文本(响应["body"]), 210)
   可变 状态矛盾(布尔) 为 假
+  可变 缺字段(布尔) 为 假
   尝试
     设 急文 为 转JSON(报体["estop"])
     如果 急文 不是 "false" 则
       把 状态矛盾 改为 真
   捕获 _略R1
-    设 _无R1 为 0
+    把 缺字段 改为 真
   尝试
     设 锁文 为 转JSON(报体["torqueLock"])
     如果 锁文 不是 "true" 则
       把 状态矛盾 改为 真
   捕获 _略R2
-    设 _无R2 为 0
+    把 缺字段 改为 真
   尝试
     设 模文 为 转JSON(报体["estopMode"])
     如果 模文 不是 "\"NONE\"" 则
       把 状态矛盾 改为 真
   捕获 _略R3
-    设 _无R3 为 0
+    把 缺字段 改为 真
   如果 状态矛盾 等于 真 则
     抛出 "HARDWARE_BUS_ERROR:ESTOP_RESET_ACK_CONTRADICTION"
+  如果 缺字段 等于 真 则
+    设 _回读R 为 回读确认急停物理态(洁地址, "NONE")
   返回 {"ok": 真, "action": "ESTOP_RESET", "estop": 假, "torqueLock": 真, "status": 洁状态}
+
+// 7d. 故障兜底安全锁止：仅在机械臂尚未进入急停锁存态时才发一级悬停锁止；若已处于 TORQUE_OFF 或 HOLD_BRAKE，绝不发送 T:210 hold:1 覆写二级卸力！
+定义方法 故障安全锁止，关键规则，接收（设备地址 为 文本），返回 字典<文本, 任意>
+  设 洁地址 为 净化(设备地址)
+  设 遥响应 为 net.get("http://" 拼上 洁地址 拼上 "/js?json=%7B%22T%22:105%7D")
+  设 遥状态 为 转整数(净化(转文本(遥响应["status"])))
+  设 遥体 为 校验硬件响应报文(遥状态, 转文本(遥响应["body"]))
+  可变 已急停(布尔) 为 假
+  尝试
+    设 _非急 为 校验非急停状态字段(遥体, "ALREADY_ESTOPPED")
+  捕获 _已停
+    把 已急停 改为 真
+  如果 已急停 等于 真 则
+    返回 {"ok": 真, "action": "ALREADY_ESTOPPED_PRESERVED"}
+  返回 机械臂悬停锁止(洁地址)
 
 // 8. 读取机械臂实时 3D 坐标与状态遥测（RoArm-M2-S 标准 T:105 指令，含 JSON 报文完整性校验）
 定义方法 查询机械臂遥测，接收（设备地址 为 文本），返回 字典<文本, 任意>
