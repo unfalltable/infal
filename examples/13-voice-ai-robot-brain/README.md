@@ -1,5 +1,7 @@
 # Demo 13 — 100% Pure-Infal Voice AI Robot Brain & RoArm-M2-S Safety Console
 
+> **Scope Notice (Reference Application Boundary)**: This directory is an **upper-layer reference application** demonstrating how to build a voice-controlled robot brain on top of the Infal runtime and a domain constitution (`roarm_constitution.infal`). When evaluating the **Infal language kernel / TCB**, **Infal Studio**, or **`infal-harness`**, do **not** attribute domain-specific robotics/sensor/intent logic in this example to the language kernel or harness layers. See the [Four-Layer Evaluation Boundary](../../README.md#four-layer-responsibility--contract-based-qa-boundary).
+
 > **100% Pure-Infal Robot Brain (Zero Python Brain / Zero Node.js)**: The entire robot brain, intent disambiguation gate, multi-step atomic planner, constitutional safety envelope, in-VM millisecond E-stop, SHA-256 hash-chained SQLite audit ledger, and Web UI hosting run natively inside `infal serve brain.infal --web web --port 8088`.
 >
 > Only the **external mock hardware simulator** (`roarm_sim.py`, standing in for physical Waveshare RoArm-M2-S ESP32 hardware) and the optional external USB camera bridge (`usb_camera_bridge.py`) remain in Python — when physical RoArm-M2-S hardware arrives at `192.168.4.1`, **zero Python processes are needed at all**.

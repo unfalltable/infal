@@ -33,6 +33,19 @@ Under the hood, `.infal` uses **Multilingual Controlled Natural Language** (`en`
 
 ---
 
+## Four-Layer Responsibility & Contract-Based QA Boundary
+
+To keep architecture reviews and external QA evaluations objective and unambiguous, Infal separates guarantees across four independent layers:
+
+| Layer | Location | Guaranteed by This Layer (Defects Count Here) | Explicitly Out of Scope (Upper-Layer / Caller Responsibility) |
+|---|---|---|---|
+| **1. Language Kernel & TCB** | `infal` binary (`pons-core`) + [`verifier/`](verifier/README.md) | Static types, algebraic effects, taint non-interference, exact declared resource budgets (`max_steps`, `max_memory_bytes`, `max_handles`), Ed25519 + 12/12 MIT TCB, VM/JIT parity, explicit SQLite transaction atomicity | Application business logic correctness, caller algorithm complexity ($O(N^2)$ hitting declared budgets), or omitted transactions |
+| **2. Infal Studio** | `infal studio` | Strict consistency across Human Approval -> Signed Record -> Generated `.infal` -> Execution Result, stale-proposal & conflict rejection, invalid parameter blocking | Domain-specific numeric policy choices (financial limits, physical tolerances) |
+| **3. General Runtime Harness** | [`infal-harness`](https://github.com/unfalltable/infal-harness) (`CONTRACT.md`) | Domain-neutral structured `DecisionGate`, strict `RuntimeSignal` (up to 256 tokens, multiset & cross-epoch continuity), atomic concurrent audit chain + paginated verification, lossless anti-hardcoding skill audit & 4-tier bounded memory | Natural-language disambiguation, domain safety rules, hardware protocol decoding, physical post-grasp verification |
+| **4. Reference Demo Applications** | [`examples/`](examples/) (e.g., [Demo 13](examples/13-voice-ai-robot-brain/README.md)) | End-to-end reference integrations demonstrating how callers wire constitutions and hardware/business adapters | **Not a proxy for kernel or harness guarantees**; production deployments must customize domain constitutions and closed-loop sensor checks for their target hardware |
+
+---
+
 ## Visual Architecture & AI-to-Production Delivery Loop
 
 <p align="center">
