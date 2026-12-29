@@ -22,6 +22,7 @@
 底线：允许环境变量 "INFAL_LLM_PROVIDER"
 底线：允许环境变量 "INFAL_LLM_MODEL"
 底线：允许环境变量 "INFAL_LLM_BASE_URL"
+底线：允许环境变量 "INFAL_LLM_URL"
 底线：允许表 brain_audit
 底线：允许表 brain_history
 底线：允许表 brain_config
@@ -30,7 +31,6 @@
 底线：允许进程 "infal"
 
 引入 "./roarm_constitution.infal" 作为 宪法
-引入 "./intent_gate.infal" 作为 意图门
 引入 "./llm_planner.infal" 作为 大模型规划
 引入 "./skill_forge.infal" 作为 技能工坊
 引入 "./vlm_perceiver.infal" 作为 视觉感知
@@ -87,21 +87,25 @@
   返回 ""
 
 定义方法 获取云端配置，只读，接收（），返回 字典<文本, 任意>
-  可变 厂商(文本) 为 "offline_infal"
+  可变 厂商(文本) 为 "deepseek"
   可变 模型(文本) 为 "deepseek-chat"
   可变 接口地址(文本) 为 "https://api.deepseek.com/chat/completions"
   设 环厂 为 读取环境默认("INFAL_LLM_PROVIDER")
-  如果 str.len(环厂) 超过 0 则
-    把 厂商 改为 环厂
+  如果 str.len(环厂) 超过 0 且 str.lower(环厂) 不是 "offline_infal" 则
+    把 厂商 改为 str.lower(环厂)
   设 环模 为 读取环境默认("INFAL_LLM_MODEL")
   如果 str.len(环模) 超过 0 则
     把 模型 改为 环模
   设 环址 为 读取环境默认("INFAL_LLM_BASE_URL")
   如果 str.len(环址) 超过 0 则
     把 接口地址 改为 环址
+  否则
+    设 环址2 为 读取环境默认("INFAL_LLM_URL")
+    如果 str.len(环址2) 超过 0 则
+      把 接口地址 改为 环址2
   设 存厂 为 读取配置项("llm_provider")
-  如果 str.len(存厂) 超过 0 则
-    把 厂商 改为 存厂
+  如果 str.len(存厂) 超过 0 且 str.lower(存厂) 不是 "offline_infal" 则
+    把 厂商 改为 str.lower(存厂)
   设 存模 为 读取配置项("llm_model")
   如果 str.len(存模) 超过 0 则
     把 模型 改为 存模
@@ -109,7 +113,23 @@
   如果 str.len(存址) 超过 0 则
     把 接口地址 改为 存址
   设 已配鉴权 为 大模型规划.探测可用密钥(厂商)
-  返回 {"provider": 厂商, "model": 模型, "base_url": 接口地址, "env_auth_ready": 已配鉴权, "live_llm_enabled": 厂商 不是 "offline_infal"}
+  返回 {"provider": 厂商, "model": 模型, "base_url": 接口地址, "env_auth_ready": 已配鉴权, "live_llm_enabled": 真}
+
+// 纯本地毫秒级显式紧急停机口令短路（仅识别明确急停/卸力急停，严格排除否定与复位语句，绝不冒充大模型做常规规划）
+定义方法 检测本地紧急停机口令，纯函数，接收（原文 为 文本），返回 字典<文本, 任意>
+  设 洁 为 str.trim(原文)
+  设 低 为 str.lower(洁)
+  如果 str.len(洁) 等于 0 则
+    返回 {"is_estop": 假, "estop_mode": "HOLD_BRAKE"}
+  // 任何否定或复位/恢复语句严禁误触发急停，也严禁在口令通道执行复位（统一交大模型拒收或人工 /api/estop_reset）
+  如果 str.contains(低, "不要") 等于 真 或 str.contains(低, "别") 等于 真 或 str.contains(低, "禁止") 等于 真 或 str.contains(低, "解除") 等于 真 或 str.contains(低, "复位") 等于 真 或 str.contains(低, "恢复") 等于 真 或 str.contains(低, "do not") 等于 真 或 str.contains(低, "don't") 等于 真 或 str.contains(低, "reset") 等于 真 则
+    返回 {"is_estop": 假, "estop_mode": "HOLD_BRAKE"}
+  设 命中急停 为 str.contains(低, "急停") 等于 真 或 str.contains(低, "紧急停止") 等于 真 或 str.contains(低, "立即停止") 等于 真 或 str.contains(低, "马上停") 等于 真 或 str.contains(低, "立刻停") 等于 真 或 str.contains(低, "停止一切") 等于 真 或 str.contains(低, "emergency stop") 等于 真 或 低 等于 "estop" 或 低 等于 "stop"
+  如果 命中急停 等于 假 则
+    返回 {"is_estop": 假, "estop_mode": "HOLD_BRAKE"}
+  如果 str.contains(低, "卸力") 等于 真 或 str.contains(低, "断电") 等于 真 或 str.contains(低, "松开扭矩") 等于 真 或 str.contains(低, "torque_off") 等于 真 则
+    返回 {"is_estop": 真, "estop_mode": "TORQUE_OFF"}
+  返回 {"is_estop": 真, "estop_mode": "HOLD_BRAKE"}
 
 // ============================================================
 // 二、SQLite SHA-256 哈希链审计与执行历史
@@ -894,13 +914,9 @@
   设 动 为 转文本(步["action"])
   如果 动 等于 "HOLD_NO_OP" 则
     返回 {"ok": 真, "blocked": 假, "code": "HOLD_NO_OP", "reason": "显式保持不动，零动作维持当前状态"}
+  // 硬权责分离：自然语言/规划执行通道彻底禁止 RESET_ESTOP（仅允许人类经 POST /api/estop_reset + human_confirmed=true 复位）
   如果 动 等于 "RESET_ESTOP" 则
-    尝试
-      设 复果 为 宪法.安全复位急停(设备地址)
-      设 _清锁 为 写入卸力锁存(假)
-      返回 {"ok": 真, "blocked": 假, "code": "ESTOP_RESET_CONFIRMED", "reason": "人工显式授权复位急停成功（已校验回执与物理态）", "detail": 复果}
-    捕获 复错
-      返回 {"ok": 假, "blocked": 真, "code": "ESTOP_RESET_FAILED", "reason": "急停复位未确认：" 拼上 转文本(复错)}
+    返回 {"ok": 假, "blocked": 真, "code": "AI_ESTOP_RESET_FORBIDDEN", "reason": "安全权责分离：指令执行通道严禁触发 RESET_ESTOP，急停复位仅允许人类调用 /api/estop_reset(human_confirmed=true)"}
   如果 动 等于 "MOVE_COORDS" 则
     设 检前 为 步前基线核查(设备地址, 任务基线)
     如果 检前["ok"] 等于 假 则
@@ -998,7 +1014,7 @@
     设 _略 为 0
   返回 {"engine": "infal-pure-brain-v0.60.1", "zero_python_brain": 真, "robot_addr": 设备地址, "llm": 获取云端配置(), "audit": 审计, "sim": 快照["sim_raw"], "snapshot": 快照, "history": 历史们}
 
-// 2. 语音 / 文本自然语言指令主入口（支持真实大模型自由规划 + 进程内毫秒急停 + 零信任宪法门禁 + 全程连续基线守护 + 原子 SHA-256 审计）
+// 2. 语音 / 文本自然语言指令主入口（无离线正则规划：仅保留进程内毫秒级本地急停短路，其余全部由真实 OpenAI 兼容大模型自由规划 + 零信任宪法门禁核验执行）
 定义方法 command，公开，接收（text 为 文本，trigger 为 文本 默认 "api"），返回 字典<文本, 任意>
   设 开始时 为 time.now_ms()
   设 原文 为 净化(str.trim(text))
@@ -1007,24 +1023,21 @@
   设 初始照 为 采集世界快照(设备地址)
   设 云配 为 获取云端配置()
   设 当前厂商 为 转文本(云配["provider"])
-  设 用真模型 为 当前厂商 不是 "offline_infal"
 
-  // 最高安全优先短路：无论是否接云端大模型，显式文字急停与否定式复位保护均在进程内毫秒级裁决（绝不等云端超时！）
-  设 本安判 为 意图门.解析单句意图(原文, 初始照["objects"])
+  // 最高安全优先短路：显式急停口令在进程内毫秒级响应（绝不等云端网络往返）
+  设 急停判 为 检测本地紧急停机口令(原文)
   可变 计划(字典<文本, 任意>) 为 {}
-  可变 脑源(文本) 为 "PURE_INFAL_BRAIN"
+  可变 脑源(文本) 为 "LLM_CONSTITUTIONAL_BRAIN"
   可变 模耗(整数) 为 0
-  如果 转文本(本安判["decision"]) 等于 "ESTOP" 则
-    把 计划 改为 {"ok": 假, "decision": "ESTOP", "code": 转文本(本安判["code"]), "reason": 转文本(本安判["reason"]), "steps": [本安判]}
-  否则 如果 转文本(本安判["code"]) 等于 "NEGATION_OR_CANCEL_REFUSED" 且 str.contains(转文本(本安判["reason"]), "复位") 等于 真 则
-    把 计划 改为 {"ok": 假, "decision": "REFUSE", "code": "NEGATION_OR_CANCEL_REFUSED", "reason": 转文本(本安判["reason"]), "steps": []}
-  否则 如果 用真模型 等于 真 则
-    把 脑源 改为 "LLM_CONSTITUTIONAL_BRAIN"
+  如果 急停判["is_estop"] 等于 真 则
+    把 脑源 改为 "PURE_INFAL_ESTOP"
+    把 计划 改为 {"ok": 假, "decision": "ESTOP", "code": "ESTOP_PREEMPT", "reason": "收到显式本地急停口令", "steps": [{"decision": "ESTOP", "action": "ESTOP", "estop_mode": 急停判["estop_mode"], "code": "ESTOP_PREEMPT"}]}
+  否则 如果 str.len(原文) 等于 0 则
+    把 计划 改为 {"ok": 假, "decision": "CLARIFY_REQUIRED", "code": "EMPTY_COMMAND", "reason": "指令为空，已零动作拒绝", "steps": []}
+  否则
     把 计划 改为 大模型规划.调用大模型规划(原文, 初始照, 当前厂商, 转文本(云配["model"]), 转文本(云配["base_url"]), 获取能力清单摘要内部())
     如果 map.has(计划, "llm_latency_ms") 等于 真 则
       把 模耗 改为 转整数(计划["llm_latency_ms"])
-  否则
-    把 计划 改为 意图门.拆分多步指令(原文, 初始照["objects"])
 
   // 文字急停直接走进程内宪法急停；采用正向白名单判据，绝不在卸力态或遥测畸形/冲突态盲目发 T:210 hold:1 重新通电！
   如果 转文本(计划["decision"]) 等于 "ESTOP" 则
@@ -1061,13 +1074,10 @@
       设 _记错 为 记录大脑历史(原文, 假, 真, "ESTOP_FAILED", 错包)
       返回 错包
 
-  // 否定 / 条件不满足 / 虚构 / 自指 / 未知物体 / LLM 拒绝或违规 -> 零动作拒绝！
+  // 否定 / 条件不满足 / 虚构 / 自指 / 未知物体 / LLM 未配置或违规 -> 零动作拒绝！
   如果 计划["ok"] 等于 假 则
     设 耗时拒 为 time.now_ms() 减去 开始时
-    可变 拒源(文本) 为 "PURE_INFAL_INTENT_GATE"
-    如果 用真模型 等于 真 且 脑源 等于 "LLM_CONSTITUTIONAL_BRAIN" 则
-      把 拒源 改为 "LLM_CONSTITUTIONAL_GATE"
-    设 拒包 为 {"ok": 假, "blocked": 真, "is_estop": 假, "utterance": 原文, "brain_source": 拒源, "llm_provider": 当前厂商, "llm_model": 转文本(云配["model"]), "llm_latency_ms": 模耗, "robot_addr": 设备地址, "decision": 计划["decision"], "code": 计划["code"], "elapsed_ms": 耗时拒, "exec_output": 转文本(计划["reason"]), "steps_executed": 0}
+    设 拒包 为 {"ok": 假, "blocked": 真, "is_estop": 假, "utterance": 原文, "brain_source": "LLM_CONSTITUTIONAL_GATE", "llm_provider": 当前厂商, "llm_model": 转文本(云配["model"]), "llm_latency_ms": 模耗, "robot_addr": 设备地址, "decision": 计划["decision"], "code": 计划["code"], "elapsed_ms": 耗时拒, "exec_output": 转文本(计划["reason"]), "steps_executed": 0}
     设 _审拒 为 追加大脑审计("intent_refused", 拒包)
     设 _记拒 为 记录大脑历史(原文, 假, 真, 转文本(计划["code"]), 拒包)
     返回 拒包
@@ -1199,53 +1209,64 @@
   设 围栏 为 宪法.校验机械臂安全目标(转整数(臂["x"]), 转整数(臂["y"]), 转整数(臂["z"]), 25)
   返回 {"ok": 真, "robot_addr": 设备地址, "hardware_mode": 照["hardware_mode"], "rtt_ms": 耗时, "pose": 臂, "pose_safe": 围栏["safe"], "halted": 照["halted"], "torque_lock": 臂["torque_lock"], "error": 照["error"]}
 
-// 8. 更新设备地址、云端模型路由、VLM 路由或手眼标定偏移（写入多 worker 共享 SQLite WAL，绝不存明文密钥）
+// 8. 严格原子更新设备地址、云端/本地大模型路由、VLM 路由或手眼标定偏移（全量先校验再单事务写入 SQLite WAL，任一字段非法绝不部分落盘）
 定义方法 config，公开，接收（robot_addr 为 文本 默认 ""，provider 为 文本 默认 ""，model 为 文本 默认 ""，base_url 为 文本 默认 ""，vlm_model 为 文本 默认 ""，vlm_url 为 文本 默认 ""，calib_dx_mm 为 整数 默认 -9999，calib_dy_mm 为 整数 默认 -9999，calib_dz_mm 为 整数 默认 -9999），返回 字典<文本, 任意>
   设 _就绪 为 确保大脑数据表()
   设 洁址 为 净化(str.trim(robot_addr))
   如果 str.len(洁址) 超过 0 则
     如果 regex.match("^(127\\.0\\.0\\.1|192\\.168\\.4\\.1)(:[0-9]{2,5})?$", 洁址) 等于 假 则
       返回 {"ok": 假, "code": "ROBOT_ADDR_NOT_ALLOWED", "error": "设备地址仅允许 127.0.0.1 或 192.168.4.1（防 SSRF）"}
-    设 _存1 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["robot_addr", 洁址])
-  设 洁厂 为 净化(str.trim(provider))
+  设 洁厂 为 str.lower(净化(str.trim(provider)))
   如果 str.len(洁厂) 超过 0 则
-    设 厂低 为 str.lower(洁厂)
-    如果 厂低 不是 "offline_infal" 且 厂低 不是 "deepseek" 且 厂低 不是 "openai" 且 厂低 不是 "dashscope" 且 厂低 不是 "openai_compatible" 则
-      返回 {"ok": 假, "code": "LLM_PROVIDER_NOT_ALLOWED", "error": "provider 仅支持 offline_infal / deepseek / openai / dashscope / openai_compatible"}
-    设 _存2 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["llm_provider", 厂低])
+    如果 洁厂 不是 "deepseek" 且 洁厂 不是 "openai" 且 洁厂 不是 "dashscope" 且 洁厂 不是 "openai_compatible" 则
+      返回 {"ok": 假, "code": "LLM_PROVIDER_NOT_ALLOWED", "error": "provider 仅支持 deepseek / openai / dashscope / openai_compatible（已彻底移除离线正则模式）"}
   设 洁模 为 净化(str.trim(model))
-  如果 str.len(洁模) 超过 0 则
-    设 _存3 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["llm_model", 洁模])
   设 洁网 为 净化(str.trim(base_url))
   如果 str.len(洁网) 超过 0 则
     设 网验 为 大模型规划.校验模型接口地址(洁网)
     如果 网验["ok"] 等于 假 则
       返回 {"ok": 假, "code": 转文本(网验["code"]), "error": 转文本(网验["error"])}
-    设 _存4 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["llm_url", 洁网])
   设 洁视模 为 净化(str.trim(vlm_model))
-  如果 str.len(洁视模) 超过 0 则
-    设 _存5 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["vlm_model", 洁视模])
   设 洁视网 为 净化(str.trim(vlm_url))
   如果 str.len(洁视网) 超过 0 则
     设 视网验 为 大模型规划.校验模型接口地址(洁视网)
     如果 视网验["ok"] 等于 假 则
       返回 {"ok": 假, "code": 转文本(视网验["code"]), "error": 转文本(视网验["error"])}
-    设 _存6 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["vlm_url", 洁视网])
   设 净偏X 为 净化(calib_dx_mm)
-  如果 净偏X 不是 -9999 则
-    如果 净偏X 低于 -50 或 净偏X 超过 50 则
-      返回 {"ok": 假, "code": "CALIB_OFFSET_OUT_OF_RANGE", "error": "手眼偏移 calib_dx_mm 必须限定在 [-50, 50] mm 内"}
-    设 _偏1 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["calib_dx_mm", 转文本(净偏X)])
+  如果 净偏X 不是 -9999 且 (净偏X 低于 -50 或 净偏X 超过 50) 则
+    返回 {"ok": 假, "code": "CALIB_OFFSET_OUT_OF_RANGE", "error": "手眼偏移 calib_dx_mm 必须限定在 [-50, 50] mm 内"}
   设 净偏Y 为 净化(calib_dy_mm)
-  如果 净偏Y 不是 -9999 则
-    如果 净偏Y 低于 -50 或 净偏Y 超过 50 则
-      返回 {"ok": 假, "code": "CALIB_OFFSET_OUT_OF_RANGE", "error": "手眼偏移 calib_dy_mm 必须限定在 [-50, 50] mm 内"}
-    设 _偏2 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["calib_dy_mm", 转文本(净偏Y)])
+  如果 净偏Y 不是 -9999 且 (净偏Y 低于 -50 或 净偏Y 超过 50) 则
+    返回 {"ok": 假, "code": "CALIB_OFFSET_OUT_OF_RANGE", "error": "手眼偏移 calib_dy_mm 必须限定在 [-50, 50] mm 内"}
   设 净偏Z 为 净化(calib_dz_mm)
-  如果 净偏Z 不是 -9999 则
-    如果 净偏Z 低于 -50 或 净偏Z 超过 50 则
-      返回 {"ok": 假, "code": "CALIB_OFFSET_OUT_OF_RANGE", "error": "手眼偏移 calib_dz_mm 必须限定在 [-50, 50] mm 内"}
-    设 _偏3 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["calib_dz_mm", 转文本(净偏Z)])
+  如果 净偏Z 不是 -9999 且 (净偏Z 低于 -50 或 净偏Z 超过 50) 则
+    返回 {"ok": 假, "code": "CALIB_OFFSET_OUT_OF_RANGE", "error": "手眼偏移 calib_dz_mm 必须限定在 [-50, 50] mm 内"}
+
+  // 全部字段通过预校验后，在单一事务内原子落盘
+  设 _开 为 开启事务()
+  尝试
+    如果 str.len(洁址) 超过 0 则
+      设 _存1 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["robot_addr", 洁址])
+    如果 str.len(洁厂) 超过 0 则
+      设 _存2 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["llm_provider", 洁厂])
+    如果 str.len(洁模) 超过 0 则
+      设 _存3 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["llm_model", 洁模])
+    如果 str.len(洁网) 超过 0 则
+      设 _存4 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["llm_url", 洁网])
+    如果 str.len(洁视模) 超过 0 则
+      设 _存5 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["vlm_model", 洁视模])
+    如果 str.len(洁视网) 超过 0 则
+      设 _存6 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["vlm_url", 洁视网])
+    如果 净偏X 不是 -9999 则
+      设 _偏1 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["calib_dx_mm", 转文本(净偏X)])
+    如果 净偏Y 不是 -9999 则
+      设 _偏2 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["calib_dy_mm", 转文本(净偏Y)])
+    如果 净偏Z 不是 -9999 则
+      设 _偏3 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["calib_dz_mm", 转文本(净偏Z)])
+    设 _提 为 提交事务()
+  捕获 写错
+    设 _滚 为 回滚事务()
+    返回 {"ok": 假, "code": "CONFIG_TX_FAILED", "error": "配置原子写入失败已回滚：" 拼上 转文本(写错)}
   设 偏图 为 获取手眼偏移内部()
   设 _审 为 追加大脑审计("config_updated", {"robot_addr": 获取设备地址(), "llm": 获取云端配置(), "calibration_offsets_mm": 偏图})
   返回 {"ok": 真, "robot_addr": 获取设备地址(), "llm": 获取云端配置(), "calibration_offsets_mm": 偏图}
@@ -1333,19 +1354,29 @@
   设 洁手源 为 str.trim(source_code)
   设 强新 为 净化(force_new) 等于 真
   设 洁技号 为 净化(str.trim(skill_id))
-  设 合成果 为 技能工坊.合成并验真动态技能(洁任, 能力摘, 转文本(云配["provider"]), 转文本(云配["model"]), 转文本(云配["base_url"]), 强新, 洁手源, 洁技号)
+  可变 合成果(字典<文本, 任意>) 为 {}
+  尝试
+    把 合成果 改为 技能工坊.合成并验真动态技能(洁任, 能力摘, 转文本(云配["provider"]), 转文本(云配["model"]), 转文本(云配["base_url"]), 强新, 洁手源, 洁技号)
+  捕获 合成错
+    把 合成果 改为 {"ok": 假, "reused_from_vault": 假, "llm_calls": 0, "repair_rounds": 0, "code": "SKILL_SYNTHESIS_ERROR", "reason": "动态技能合成过程捕获异常：" 拼上 转文本(合成错)}
   设 _审 为 追加大脑审计("skill_forge_synthesize", {"task": 洁任, "ok": 合成果["ok"], "code": 合成果["code"], "reused": map.has(合成果, "reused_from_vault") 且 合成果["reused_from_vault"] 等于 真, "skill_id": map.has(合成果, "skill_id")})
   如果 合成果["ok"] 等于 假 或 净化(execute_now) 等于 假 则
     返回 合成果
   设 执果 为 run_skill(转文本(合成果["skill_id"]), skill_args)
-  返回 {"ok": 执果["ok"], "blocked": 执果["blocked"], "code": 执果["code"], "skill_id": 合成果["skill_id"], "reused_from_vault": 合成果["reused_from_vault"], "llm_calls": 合成果["llm_calls"], "repair_rounds": 合成果["repair_rounds"], "src_sha256": 合成果["src_sha256"], "synthesis": 合成果, "execution": 执果}
+  // 若新合成技能在首次实跑中触发运行期违宪拦截（SKILL_RUNTIME_INTERCEPTED），立即从活跃库隔离，严禁留存坏技能被后续召回！
+  可变 已隔离(布尔) 为 假
+  如果 执果["ok"] 等于 假 且 (map.has(合成果, "reused_from_vault") 等于 假 或 合成果["reused_from_vault"] 等于 假) 且 转文本(执果["code"]) 等于 "SKILL_RUNTIME_INTERCEPTED" 则
+    设 _隔 为 技能工坊.隔离动态技能(转文本(合成果["skill_id"]))
+    设 _审隔 为 追加大脑审计("dynamic_skill_quarantined", {"skill_id": 合成果["skill_id"], "reason": 执果["reason"]})
+    把 已隔离 改为 真
+  返回 {"ok": 执果["ok"], "blocked": 执果["blocked"], "code": 执果["code"], "skill_id": 合成果["skill_id"], "reused_from_vault": 合成果["reused_from_vault"], "quarantined": 已隔离, "llm_calls": 合成果["llm_calls"], "repair_rounds": 合成果["repair_rounds"], "src_sha256": 合成果["src_sha256"], "synthesis": 合成果, "execution": 执果}
 
 // 13. 列出动态技能库中的全部/活跃已验真技能（GET /api/list_skills）
 定义方法 list_skills，公开，只读，接收（active_only 为 布尔 默认 假），返回 字典<文本, 任意>
   设 项们 为 技能工坊.列出全部技能(净化(active_only) 等于 真)
   返回 {"ok": 真, "count": list.len(项们), "skills": 项们}
 
-// 14. 执行已封签动态技能（执行前强制基线/急停门禁 + 磁盘 SHA-256 防篡改核验 + 执行后物理完整性复查 + SHA-256 审计）
+// 14. 执行已封签动态技能（执行前强制基线/急停门禁 + 磁盘 SHA-256 防篡改核验 + 运行期拦截故障锁止 + 执行后物理完整性复查 + SHA-256 审计）
 定义方法 run_skill，公开，接收（skill_id 为 文本，skill_args 为 列表<文本> 默认 []），返回 字典<文本, 任意>
   设 开始时 为 time.now_ms()
   设 设备地址 为 获取设备地址()
@@ -1362,7 +1393,11 @@
     把 序 改为 序 加上 1
   设 执果 为 技能工坊.执行已验真动态技能(净化(skill_id), 设备地址, 洁参们)
   如果 执果["ok"] 等于 假 则
-    设 _审败 为 追加大脑审计("dynamic_skill_blocked", {"skill_id": 净化(skill_id), "code": 执果["code"], "reason": 执果["reason"]})
+    // 若技能已进入运行期并被宪法/物理故障中止（SKILL_RUNTIME_INTERCEPTED），立即触发受保故障锁止，严禁留臂带电悬停！
+    可变 锁态(文本) 为 "NONE"
+    如果 转文本(执果["code"]) 等于 "SKILL_RUNTIME_INTERCEPTED" 则
+      把 锁态 改为 触发受保故障锁止(设备地址)
+    设 _审败 为 追加大脑审计("dynamic_skill_blocked", {"skill_id": 净化(skill_id), "code": 执果["code"], "failsafe_lock": 锁态, "reason": 执果["reason"]})
     设 _记败 为 记录大脑历史("run_skill:" 拼上 净化(skill_id), 假, 真, 转文本(执果["code"]), 执果)
     返回 执果
   设 后照 为 采集世界快照(设备地址)
@@ -1429,7 +1464,7 @@
     把 视网 改为 转文本(云配["base_url"])
   可变 洁图(文本) 为 ""
   尝试
-    把 洁图 改为 校验字符集(image_base64, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=:,;-_ \n\r")
+    把 洁图 改为 校验字符集(image_base64, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=:,;.-_ \n\r")
   捕获 _图错
     返回 {"ok": 假, "safe_to_operate": 假, "human_hand_in_workspace": 真, "spill_or_hazard": 假, "code": "VLM_IMAGE_INVALID_SIZE", "reason": "图像 Base64 载荷非法或长度越界"}
   设 感果 为 视觉感知.调用视觉大模型感知(洁图, 净化(prompt), 转文本(云配["provider"]), 视模, 视网)
@@ -1501,10 +1536,11 @@
   设 标文 为 读取配置项("vision_calib_model")
   向 检项们 追加 {"id": "vision_calibration_present", "ok": str.len(标文) 超过 0, "detail": "offsets=" 拼上 转JSON(偏图)}
 
-  // 可选真机非破坏性急停/人工复位回路自测（仅在设备在线且未处于卸力急停态时执行）
+  // 可选真机非破坏性急停/人工复位回路自测（统一经 判定悬停通电安全 核验，杜绝真机固件省略 estop/torqueLock 时在软锁存卸力态误发 HOLD_BRAKE 重新通电！）
   如果 净化(dry_run_estop) 等于 真 则
-    如果 照["online"] 等于 假 或 照["halted"] 等于 真 则
-      向 检项们 追加 {"id": "estop_dry_run", "ok": 假, "detail": "设备离线或已处于急停锁存态，跳过自动急停回路演练"}
+    设 悬判 为 判定悬停通电安全(照, 读取卸力锁存())
+    如果 照["online"] 等于 假 或 照["halted"] 等于 真 或 转文本(悬判["decision"]) 不是 "ALLOW_HOLD_BRAKE" 则
+      向 检项们 追加 {"id": "estop_dry_run", "ok": 假, "detail": "设备离线、已处于急停/卸力锁存态或遥测未满足通电正向判据，拒绝自动急停回路演练：" 拼上 转文本(悬判["reason"])}
       把 全部通过 改为 假
     否则
       可变 演稳(布尔) 为 假

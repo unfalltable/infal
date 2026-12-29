@@ -41,8 +41,12 @@
   如果 str.len(洁) 低于 16 或 str.len(洁) 超过 4000000 则
     返回 {"ok": 假, "code": "VLM_IMAGE_INVALID_SIZE", "reason": "图像 Base64 不能为空或超过 4MB"}
   如果 str.starts_with(洁, "data:image/") 等于 真 则
-    如果 str.contains(洁, ";base64,") 等于 假 则
+    设 标位 为 str.index_of(洁, ";base64,")
+    如果 标位 低于 0 则
       返回 {"ok": 假, "code": "VLM_IMAGE_NOT_BASE64", "reason": "仅支持 data:image/*;base64,... 格式图像"}
+    设 纯载 为 str.trim(str.slice(洁, 标位 加上 8, str.len(洁)))
+    如果 str.len(纯载) 低于 16 则
+      返回 {"ok": 假, "code": "VLM_IMAGE_INVALID_SIZE", "reason": "data:image/*;base64, 后的 Base64 图像载荷为空或过短（至少 16 字符）"}
     返回 {"ok": 真, "data_url": 洁}
   如果 str.starts_with(str.lower(洁), "http://") 等于 真 或 str.starts_with(str.lower(洁), "https://") 等于 真 或 str.starts_with(str.lower(洁), "file://") 等于 真 则
     返回 {"ok": 假, "code": "VLM_REMOTE_IMAGE_URL_FORBIDDEN", "reason": "安全策略禁止传入远程或本地文件 URL，请直接传入图像 Base64 载荷"}
@@ -205,6 +209,8 @@
     把 序 改为 序 加上 1
   如果 (uMax 减去 uMin) 低于 10.0 或 (vMax 减去 vMin) 低于 10.0 则
     返回 {"ok": 假, "code": "CALIB_DEGENERATE_PIXELS", "reason": "像素标定区域退化（宽或高低于 10px）"}
+  如果 (xMax 减去 xMin) 低于 10.0 或 (yMax 减去 yMin) 低于 10.0 则
+    返回 {"ok": 假, "code": "CALIB_DEGENERATE_ROBOT_AREA", "reason": "机械臂桌面标定区域退化（X 或 Y 跨度低于 10mm）"}
   返回 {
     "ok": 真,
     "code": "VISION_CALIBRATED",

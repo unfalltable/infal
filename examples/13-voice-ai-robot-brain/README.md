@@ -17,10 +17,8 @@ flowchart LR
     BRAIN --> VLM["vlm_perceiver.infal (Pure Infal)<br/>VLM Human-Hand & Hazard Interlock<br/>+ 4-Point Calibration & Spike Stabilizer"]
     BRAIN --> FORGE["skill_forge.infal (Pure Infal)<br/>Dynamic .infal Skill Synthesis + 4-Gate Verify<br/>+ 3-Round Compiler Self-Repair + SQLite Vault"]
     BRAIN --> LLM["llm_planner.infal (Pure Infal)<br/>Real OpenAI/DeepSeek/DashScope/Local LLM<br/>+ Zero-Trust Constitutional Plan Gate"]
-    BRAIN -. "offline fallback" .-> GATE["intent_gate.infal (Pure Infal)<br/>Offline Deterministic Fallback Gate"]
     FORGE --> CONST["roarm_constitution.infal (Pure Infal)<br/>3D Fence + µm Liang-Barsky Swept Path +<br/>µm Drop Clearance + T:105 Physical Read-Back"]
     LLM --> CONST
-    GATE --> CONST
     CONST -- "HTTP /js?json=..." --> HW["RoArm-M2-S Hardware (192.168.4.1)<br/>or External Mock Simulator (roarm_sim.py)"]
 ```
 
@@ -28,7 +26,7 @@ flowchart LR
 1. **Jarvis Separation of Powers (`llm_planner.infal` + `roarm_constitution.infal`)**:
    - **LLM = Free Planning & Understanding**: Supports real cloud LLMs (`DeepSeek`, `OpenAI`, `DashScope/Qwen`) and local OpenAI-compatible servers (`127.0.0.1`, e.g. Ollama/vLLM) over native `net.post`, reading API keys **only from allowlisted environment variables** (`INFAL_LLM_API_KEY` / `DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `DASHSCOPE_API_KEY`, never persisted in SQLite).
    - **Infal = Unbypassable Hardware Constitution**: Treats LLM output as 100% untrusted. AI is **hard-forbidden from emitting `RESET_ESTOP`** (`AI_ESTOP_RESET_FORBIDDEN`), every target/destination must match the live observed entity whitelist, self-stacking is blocked, and any dangerous coordinate or trajectory proposed by the LLM is physically intercepted by `roarm_constitution.infal`.
-   - **Offline Fallback (`intent_gate.infal`)**: When `provider=offline_infal` (no LLM configured), provides deterministic offline testing; explicit E-stop (`急停`) always short-circuits locally in-VM (< 15 ms) without waiting for cloud LLM latency.
+   - **No Offline Regex NLU (Fail-Closed)**: There is **no offline keyword/regex planner** (`offline_infal` has been removed to eliminate dual-path security divergence). If no cloud API key and no local `127.0.0.1` OpenAI-compatible server is configured, `/api/command` strictly Fail-Closes with `LLM_API_KEY_MISSING` (0 motion). Only explicit emergency stop (`急停` / `STOP` / `/api/estop` / `/api/hold_brake`) short-circuits locally in-VM (< 15 ms) so safety stops never depend on cloud latency.
 2. **Single Constitutional Front Door (`roarm_constitution.infal`)**: Every physical motion, gripper action, safe descent, home, Level-1 Hold-Brake E-stop, Level-2 Torque-Off E-stop, explicit human E-stop reset, and failsafe lock executes **100% inside `roarm_constitution.infal`** — zero raw `/js` actuator bypasses in host code.
 3. **Positive-Proof Telemetry & Fail-Closed Physical Verification**: `判定悬停通电安全` requires positive proof (`online=true`, zero telemetry field conflicts, `torque_lock=true`, allowlisted `estopMode`, not torque-off latched) before sending Level-1 `HOLD_BRAKE`, preventing re-energization after external `TORQUE_OFF` even under malformed telemetry.
 4. **Dynamic `.infal` Skill Synthesis & Self-Evolution (`skill_forge.infal`)**: `/api/synthesize_skill` first recalls matching active skills from SQLite `skill_forge_vault` (0 LLM calls + SHA-256 tamper verification); when missing, an OpenAI-compatible LLM writes a brand-new parameterized `.infal` skill importing `../roarm_constitution.infal` and passes **4 zero-trust gates** (static anti-bypass/anti-hardcoding audit + sandboxed write + real `infal check --no-ai` + real `infal test --no-ai`, with up to 3 compiler-in-the-loop self-repair rounds) before SHA-256 vault registration and live execution (`/api/run_skill`).
@@ -45,9 +43,8 @@ flowchart LR
 | [`llm_planner.infal`](llm_planner.infal) | Pure Infal | Real OpenAI-compatible LLM & VLM gateway (`DeepSeek` / `OpenAI` / `DashScope` / local `127.0.0.1`) + Zero-Trust Constitutional Plan Gate (`AI_ESTOP_RESET_FORBIDDEN`, entity whitelist, anti-SSRF) |
 | [`skill_forge.infal`](skill_forge.infal) | Pure Infal | Dynamic `.infal` skill synthesis, 4-gate zero-trust verification (anti-bypass audit + `infal check` + `infal test` + 3-round self-repair), SQLite `skill_forge_vault` SHA-256 tamper guard & CJK Top-K recall |
 | [`vlm_perceiver.infal`](vlm_perceiver.infal) | Pure Infal | Multimodal VLM perception gate (`human_hand_in_workspace` / `spill_or_hazard` Fail-Closed interlock) + pure-Infal 4-point USB camera calibration & glare-spike stabilizer |
-| [`intent_gate.infal`](intent_gate.infal) | Pure Infal | Offline fallback intent disambiguation, zero-motion refusal gate, negated-reset protection, and atomic multi-step planner |
 | [`brain.infal`](brain.infal) | Pure Infal | Native `infal serve` robot brain microservice (21 JPMS-locked APIs, SQLite WAL config/history/vault, SHA-256 hash-chained audit, Fail-Closed telemetry guard) |
-| [`tests/test_demo13.infal`](tests/test_demo13.infal) | Pure Infal | Declarative unit, property (3×64 cases), and formal contract test suite (`infal test tests/test_demo13.infal --no-ai`, **29/29 PASS**) |
+| [`tests/test_demo13.infal`](tests/test_demo13.infal) | Pure Infal | Declarative unit, property (3×64 cases), and formal contract test suite (`infal test tests/test_demo13.infal --no-ai`, **26/26 PASS**) |
 | [`robot_manifest.json`](robot_manifest.json) | JSON | Robot capability self-discovery manifest injected into LLM planner & dynamic skill synthesis |
 | [`HARDWARE_BRINGUP.md`](HARDWARE_BRINGUP.md) | Markdown | Physical RoArm-M2-S & USB camera bring-up and `/api/hardware_preflight` commissioning checklist |
 | [`web/index.html`](web/index.html) | HTML/JS | Real-time 2D top-down + Z-axis side-view console hosted natively by `infal serve brain.infal --web web` |

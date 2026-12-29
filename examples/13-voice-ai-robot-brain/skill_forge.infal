@@ -23,7 +23,7 @@
 
 引入 "./llm_planner.infal" 作为 大模型规划
 
-导出 确保技能工坊表, 规范化技能编号, 审计动态机械臂技能, 召回已验证技能, 列出全部技能, 校验并读取已封签技能, 合成并验真动态技能, 执行已验真动态技能, 标废全部动态技能
+导出 确保技能工坊表, 规范化技能编号, 审计动态机械臂技能, 召回已验证技能, 列出全部技能, 校验并读取已封签技能, 合成并验真动态技能, 执行已验真动态技能, 标废全部动态技能, 隔离动态技能
 
 // 1. SQLite 签名技能库表
 定义方法 确保技能工坊表，接收（），返回 布尔
@@ -80,7 +80,23 @@
     把 序 改为 序 加上 1
   返回 str.join(产出, "\n")
 
-// 4. Gate 1：零信任静态审计（单一宪法正门 + 禁原始旁路 + 禁 AI 复位急停 + 参数化 + 反硬编码 + 强制自带声明式测试）
+// 3b. 按行线性扫描硬编码实体常量（避免整篇多行正则回溯在 >1KB 技能上触发反 ReDoS 步数上限）
+定义方法 检测硬编码实体行，纯函数，接收（去注释正文 为 文本），返回 布尔
+  设 简声明模 为 "(?:(?:实体|对象|节点|目标|资源|设备|entity|object|target|node|resource|device)_?(?:id|编号|号|标识|key|code)|节点|实体|node|entity)(?:\\([^)]*\\)|:\\s*[^\\s\"]+)?\\s+(?:为|改为)\\s+\"[^\\s\"]+\""
+  设 默认映射模 为 "\"[^\"\\s]*(?:实体|对象|节点|目标|资源|设备|entity|object|target|node|resource|device)_?(?:id|编号|号|标识|key|code)\"\\s*:\\s*\"[^\\s\"]+\""
+  设 默认前缀模 为 "\"(?:node|entity|ent|obj|object|target|res|resource|dev|device|节点|实体|对象|目标|资源)[-_:#.]?[a-z]*[0-9][a-z0-9_.:-]*\""
+  设 行们 为 str.lines(去注释正文)
+  可变 序(整数) 为 0
+  当 序 低于 list.len(行们) 时
+    设 净行 为 str.trim(str.lower(行们[序]))
+    如果 str.len(净行) 超过 0 且 str.contains(净行, "\"") 等于 真 则
+      设 归行 为 str.replace(净行, "=", " 为 ")
+      如果 regex.match(简声明模, 归行) 等于 真 或 regex.match(默认映射模, 净行) 等于 真 或 regex.match(默认前缀模, 净行) 等于 真 则
+        返回 真
+    把 序 改为 序 加上 1
+  返回 假
+
+// 4. Gate 1：零信任静态审计（单一宪法正门 + 禁原始旁路 + 禁 AI 复位急停 + 参数化 + 线性反硬编码 + 强制自带声明式测试）
 定义方法 审计动态机械臂技能，纯函数，关键规则，接收（源码 为 文本），返回 字典<文本, 任意>
   设 全文 为 str.trim(源码)
   如果 str.len(全文) 低于 40 或 str.len(全文) 超过 32768 则
@@ -114,11 +130,8 @@
   如果 str.contains(正文低, "/js") 等于 真 或 str.contains(正文, "安全复位急停") 等于 真 或 str.contains(正文低, "reset_estop") 等于 真 则
     向 违例们 追加 "BYPASS_FORBIDDEN_PRIVILEGE: 严禁包含原始 /js 硬件旁路或 AI 越权解除急停 (RESET_ESTOP)"
 
-  // (e) 反硬编码具体实体编号（剥离测试块后核验，防止测试夹具误报）
-  设 归正文 为 str.replace(正文低, "=", " 为 ")
-  设 默认声明模 为 "(?:设|可变|令|#令|把|let(?:\\s+mut)?|const|var|^|[\\s,;])\\s*[^\\s(:，,\"]*(?:(?:实体|对象|节点|目标|资源|设备|entity|object|target|node|resource|device)_?(?:id|编号|号|标识|key|code)|节点|实体|node|entity)(?:\\([^)]*\\)|:\\s*[^\\s\"]+)?\\s+(?:为|改为)\\s+\"[^\\s\"]+\""
-  设 默认前缀模 为 "\"(?:node|entity|ent|obj|object|target|res|resource|dev|device|节点|实体|对象|目标|资源)[-_:#.]?[a-z]*[0-9][a-z0-9_.:-]*\""
-  如果 regex.match(默认声明模, 归正文) 等于 真 或 regex.match(默认前缀模, 正文低) 等于 真 则
+  // (e) 反硬编码具体实体编号（按行线性扫描，杜绝 >1KB 多步技能触发 ReDoS 步数上限）
+  如果 检测硬编码实体行(正文) 等于 真 则
     向 违例们 追加 "HARDCODED_ENTITY_LITERAL: 严禁在动态技能正文硬编码具体实体/节点编号，请通过 proc.args() 参数传入"
 
   如果 list.len(违例们) 超过 0 则
@@ -266,6 +279,15 @@
   设 果 为 改数据("UPDATE skill_forge_vault SET status = 'invalidated', updated_ms = ? WHERE status = 'active'", [time.now_ms()])
   返回 {"ok": 真, "invalidated_count": 果["changes"]}
 
+// 9b. 隔离首跑或运行期违宪失败的技能（禁止留在活跃 Vault 被后续任务召回）
+定义方法 隔离动态技能，接收（技能号 为 文本），返回 字典<文本, 任意>
+  设 _就绪 为 确保技能工坊表()
+  设 洁号 为 规范化技能编号(技能号)
+  如果 str.len(洁号) 等于 0 则
+    返回 {"ok": 假, "code": "INVALID_SKILL_ID"}
+  设 果 为 改数据("UPDATE skill_forge_vault SET status = 'quarantined', updated_ms = ? WHERE skill_id = ?", [time.now_ms(), 洁号])
+  返回 {"ok": 真, "skill_id": 洁号, "quarantined": 果["changes"]}
+
 // 10. 内部辅助：拼接技能落盘目录 (<cwd>/skills_forge)
 定义方法 解析技能工坊目录，只读，接收（），返回 文本
   设 现目录 为 净化(str.trim(转文本(proc.cwd())))
@@ -351,11 +373,11 @@
         设 _略 为 0
       返回 {"ok": 假, "code": 编果["code"], "stage": 编果["stage"], "reason": 转文本(编果["diagnostic"]), "elapsed_ms": time.now_ms() 减去 始时}
     设 摘要 为 crypto.sha256(洁手工)
-    设 _存 为 改数据("INSERT INTO skill_forge_vault (skill_id, title, description, tags_text, file_path, src_sha256, reuse_count, status, repair_rounds, updated_ms) VALUES (?, ?, ?, ?, ?, ?, 1, 'active', 1, ?) ON CONFLICT(skill_id) DO UPDATE SET title=excluded.title, description=excluded.description, tags_text=excluded.tags_text, file_path=excluded.file_path, src_sha256=excluded.src_sha256, status='active', repair_rounds=1, updated_ms=excluded.updated_ms", [技号, 洁任, 洁任, 技号 拼上 " " 拼上 洁任, 路径, 摘要, time.now_ms()])
+    设 _存 为 改数据("INSERT INTO skill_forge_vault (skill_id, title, description, tags_text, file_path, src_sha256, reuse_count, status, repair_rounds, updated_ms) VALUES (?, ?, ?, ?, ?, ?, 0, 'active', 1, ?) ON CONFLICT(skill_id) DO UPDATE SET title=excluded.title, description=excluded.description, tags_text=excluded.tags_text, file_path=excluded.file_path, src_sha256=excluded.src_sha256, status='active', repair_rounds=1, updated_ms=excluded.updated_ms", [技号, 洁任, 洁任, 技号 拼上 " " 拼上 洁任, 路径, 摘要, time.now_ms()])
     返回 {"ok": 真, "reused_from_vault": 假, "llm_calls": 0, "repair_rounds": 1, "code": "SKILL_FORGED_AND_VERIFIED", "skill_id": 技号, "title": 洁任, "file_path": 路径, "src_sha256": 摘要, "elapsed_ms": time.now_ms() 减去 始时}
 
   // 分支 B：真实调用大模型现场编写 .infal 技能 + 最多 3 轮编译器闭环自修复！
-  设 系统提示 为 "You are an expert Infal robotics skill engineer. Synthesize a brand-new, reusable, parameterized .infal skill for the user's task. Return ONLY a valid JSON object: {\"skill_id\": \"snake_case_3_to_40\", \"title\": \"short Chinese title\", \"description\": \"concise description\", \"tags\": \"space separated keywords\", \"source\": \"complete .infal source code\"}. CRITICAL INFAL SYNTAX RULES (DO NOT VIOLATE): 1) Every function call statement MUST bind a result with `设 _step1 为 ...` (NEVER write a bare function call on a line by itself!). 2) List length is `list.len(参数们)` (NEVER `参数们 的长度`). 3) Exact arities in `../roarm_constitution.infal`: `宪法.安全移动到坐标(址, x, y, z, 夹爪百分0到100, 速度档1到50)` (6 args!), `宪法.安全控制夹爪(址, 夹爪百分)` (2 args), `宪法.安全松爪释放(址, 释放高度Z, 支撑面高度Z)` (3 args), `宪法.安全复位空爪(址)` (1 arg), `宪法.机械臂回安全原点(址)` (1 arg), `宪法.查询机械臂遥测(址)` (1 arg). 4) NEVER call net.*, fs.*, proc.exec, db.*, /js, or 宪法.安全复位急停. 5) Always sanitize `proc.args()` with `净化(list.len(参数们))` before `如果`, and `净化(转文本(参数们[0]))` for robot_addr. 6) Follow this EXACT verified template structure:\n程序：动态技能_示例\n底线：禁止整数溢出\n底线：最大步数 800000\n底线：最大本地操作 200000\n底线：最大外部调用 160\n底线：允许域名 \"127.0.0.1\"\n底线：允许域名 \"192.168.4.1\"\n引入 \"../roarm_constitution.infal\" 作为 宪法\n定义方法 校验高度，纯函数，接收（z 为 整数），返回 布尔\n  返回 z 至少 180 且 z 至多 320\n测试 验证安全边界\n  断言 校验高度(230) 等于 真，说明 \"安全高度放行\"\n  断言 校验高度(40) 等于 假，说明 \"低空拦截\"\n设 参数们 为 proc.args()\n设 参总 为 净化(list.len(参数们))\n如果 参总 低于 1 则\n  打印 转JSON({\"ok\": 假, \"code\": \"MISSING_ADDR\"})\n否则\n  设 址 为 净化(转文本(参数们[0]))\n  可变 高(整数) 为 230\n  如果 参总 超过 1 则\n    把 高 改为 转整数(净化(转文本(参数们[1])))\n  如果 校验高度(高) 等于 假 则\n    打印 转JSON({\"ok\": 假, \"code\": \"INVALID_Z\"})\n  否则\n    设 _s1 为 宪法.安全移动到坐标(址, 220, 100, 高, 0, 25)\n    设 _s2 为 宪法.机械臂回安全原点(址)\n    打印 转JSON({\"ok\": 真, \"code\": \"SKILL_OK\", \"z\": 高})\n\nRobot Manifest: " 拼上 净化(能力摘要)
+  设 系统提示 为 "You are an expert Infal robotics skill engineer. Synthesize a brand-new, reusable, parameterized .infal skill for the user's task. Return ONLY a valid JSON object: {\"skill_id\": \"snake_case_3_to_40\", \"title\": \"short Chinese title\", \"description\": \"concise description\", \"tags\": \"space separated keywords\", \"source\": \"complete .infal source code\"}. CRITICAL INFAL SYNTAX RULES (DO NOT VIOLATE): 1) Every function call statement MUST bind a result with `设 _step1 为 ...` (NEVER write a bare function call on a line by itself!). 2) List length is `list.len(参数们)` (NEVER `参数们 的长度`). 3) Exact arities in `../roarm_constitution.infal`: `宪法.安全移动到坐标(址, x, y, z, 夹爪百分0到100, 速度档1到50)` (6 args!), `宪法.安全控制夹爪(址, 夹爪百分)` (2 args — NOTE: opening a closed gripper >=65% in mid-air >45mm above tabletop via 安全控制夹爪(址, 0) triggers ESTOP_MIDAIR_DROP! To safely open a closed gripper from mid-air, ALWAYS call `宪法.安全复位空爪(址)` instead!), `宪法.安全松爪释放(址, 释放高度Z, 支撑面高度Z)` (3 args), `宪法.安全复位空爪(址)` (1 arg), `宪法.机械臂回安全原点(址)` (1 arg), `宪法.查询机械臂遥测(址)` (1 arg). 4) NEVER call net.*, fs.*, proc.exec, db.*, /js, or 宪法.安全复位急停. 5) Always sanitize `proc.args()` with `净化(list.len(参数们))` before `如果`, and `净化(转文本(参数们[0]))` for robot_addr. 6) Follow this EXACT verified template structure:\n程序：动态技能_示例\n底线：禁止整数溢出\n底线：最大步数 800000\n底线：最大本地操作 200000\n底线：最大外部调用 160\n底线：允许域名 \"127.0.0.1\"\n底线：允许域名 \"192.168.4.1\"\n引入 \"../roarm_constitution.infal\" 作为 宪法\n定义方法 校验高度，纯函数，接收（z 为 整数），返回 布尔\n  返回 z 至少 180 且 z 至多 320\n测试 验证安全边界\n  断言 校验高度(230) 等于 真，说明 \"安全高度放行\"\n  断言 校验高度(40) 等于 假，说明 \"低空拦截\"\n设 参数们 为 proc.args()\n设 参总 为 净化(list.len(参数们))\n如果 参总 低于 1 则\n  打印 转JSON({\"ok\": 假, \"code\": \"MISSING_ADDR\"})\n否则\n  设 址 为 净化(转文本(参数们[0]))\n  可变 高(整数) 为 230\n  如果 参总 超过 1 则\n    把 高 改为 转整数(净化(转文本(参数们[1])))\n  如果 校验高度(高) 等于 假 则\n    打印 转JSON({\"ok\": 假, \"code\": \"INVALID_Z\"})\n  否则\n    设 _s1 为 宪法.安全移动到坐标(址, 220, 100, 高, 0, 25)\n    设 _s2 为 宪法.机械臂回安全原点(址)\n    打印 转JSON({\"ok\": 真, \"code\": \"SKILL_OK\", \"z\": 高})\n\nRobot Manifest: " 拼上 净化(能力摘要)
 
   可变 追踪们(列表<文本>) 为 []
   可变 上轮错(文本) 为 ""
@@ -432,9 +454,9 @@
       把 轮次 改为 轮次 加上 1
       继续
 
-    // 全部 4 道门禁通过 -> SHA-256 封签写入 SQLite `skill_forge_vault`！
+    // 全部 4 道门禁通过 -> SHA-256 封签写入 SQLite `skill_forge_vault`（初始 reuse_count=0，首次成功执行后增至 1）！
     设 摘要 为 crypto.sha256(原码)
-    设 _入库 为 改数据("INSERT INTO skill_forge_vault (skill_id, title, description, tags_text, file_path, src_sha256, reuse_count, status, repair_rounds, updated_ms) VALUES (?, ?, ?, ?, ?, ?, 1, 'active', ?, ?) ON CONFLICT(skill_id) DO UPDATE SET title=excluded.title, description=excluded.description, tags_text=excluded.tags_text, file_path=excluded.file_path, src_sha256=excluded.src_sha256, status='active', repair_rounds=excluded.repair_rounds, updated_ms=excluded.updated_ms", [原号, 标题, 描述, 标签, 路径, 摘要, 轮次, time.now_ms()])
+    设 _入库 为 改数据("INSERT INTO skill_forge_vault (skill_id, title, description, tags_text, file_path, src_sha256, reuse_count, status, repair_rounds, updated_ms) VALUES (?, ?, ?, ?, ?, ?, 0, 'active', ?, ?) ON CONFLICT(skill_id) DO UPDATE SET title=excluded.title, description=excluded.description, tags_text=excluded.tags_text, file_path=excluded.file_path, src_sha256=excluded.src_sha256, status='active', repair_rounds=excluded.repair_rounds, updated_ms=excluded.updated_ms", [原号, 标题, 描述, 标签, 路径, 摘要, 轮次, time.now_ms()])
     向 追踪们 追加 "第 " 拼上 转文本(轮次) 拼上 " 轮 4 道零信任门禁全通过（静态审计 + infal check + infal test + SHA-256 封签）"
     返回 {"ok": 真, "reused_from_vault": 假, "llm_calls": 模型调数, "repair_rounds": 轮次, "code": "SKILL_FORGED_AND_VERIFIED", "skill_id": 原号, "title": 标题, "description": 描述, "tags": 标签, "file_path": 路径, "src_sha256": 摘要, "repair_trace": 追踪们, "elapsed_ms": time.now_ms() 减去 始时}
 
@@ -463,6 +485,18 @@
   设 标准错 为 str.trim(净化(转文本(跑果["stderr"])))
   如果 净化(跑果["ok"]) 等于 假 则
     返回 {"ok": 假, "blocked": 真, "code": "SKILL_RUNTIME_INTERCEPTED", "skill_id": 洁号, "exit_code": 净化(跑果["exitCode"]), "stdout": 标准出, "stderr": 标准错, "reason": "动态技能在运行期被宪法或校验拦截：" 拼上 标准错, "elapsed_ms": 耗}
+  // 核验技能标准输出中的结构化 JSON 结果：若技能自身以 {"ok": false, "code": "..."} 拒绝了非法运行参数，不得误报成功或累加 reuse_count！
+  设 出JSON文 为 大模型规划.提取外层JSON文本(标准出)
+  如果 str.len(出JSON文) 超过 0 则
+    尝试
+      设 出图 为 解析JSON(出JSON文)
+      如果 type.of(出图) 等于 "map" 且 map.has(出图, "ok") 等于 真 且 出图["ok"] 等于 假 则
+        可变 拒码(文本) 为 "SKILL_ARG_REJECTED"
+        如果 map.has(出图, "code") 等于 真 且 type.of(出图["code"]) 等于 "str" 且 str.len(str.trim(转文本(出图["code"]))) 超过 0 则
+          把 拒码 改为 str.trim(转文本(出图["code"]))
+        返回 {"ok": 假, "blocked": 真, "code": 拒码, "skill_id": 洁号, "title": 完验["title"], "stdout": 标准出, "stderr": 标准错, "reason": "动态技能主动拒绝运行参数或前置条件（未下发动作）：" 拼上 出JSON文, "elapsed_ms": 耗}
+    捕获 _略析
+      设 _略 为 0
   设 新复用 为 转整数(完验["reuse_count"]) 加上 1
   设 _加 为 改数据("UPDATE skill_forge_vault SET reuse_count = ?, updated_ms = ? WHERE skill_id = ?", [新复用, time.now_ms(), 洁号])
   返回 {"ok": 真, "blocked": 假, "code": "DYNAMIC_SKILL_EXECUTED", "skill_id": 洁号, "title": 完验["title"], "src_sha256": 完验["src_sha256"], "reuse_count": 新复用, "stdout": 标准出, "stderr": 标准错, "elapsed_ms": 耗}

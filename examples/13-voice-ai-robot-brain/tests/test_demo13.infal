@@ -1,5 +1,5 @@
-// Infal Demo 13 — 100% 纯 Infal 声明式测试套件（`infal test tests/test_demo13.infal --no-ai`，零 Python）
-程序：Demo13纯脑桥安全与意图门禁全套测试
+// Infal Demo 13 — 100% 纯 Infal 声明式测试套件（`infal test tests/test_demo13.infal --no-ai`，零 Python、零离线正则模式）
+程序：Demo13纯脑桥安全宪法与大模型零信任门禁全套测试
 底线：禁止整数溢出
 底线：最大步数 800000
 底线：最大本地操作 250000
@@ -12,45 +12,16 @@
 底线：允许环境变量 "DEEPSEEK_API_KEY"
 底线：允许环境变量 "OPENAI_API_KEY"
 底线：允许环境变量 "DASHSCOPE_API_KEY"
-
 底线：允许读写路径 "."
 底线：允许进程 "infal"
 底线：允许表 skill_forge_vault
 
 引入 "../roarm_constitution.infal" 作为 宪法
-引入 "../intent_gate.infal" 作为 意图门
 引入 "../llm_planner.infal" 作为 大模型规划
 引入 "../skill_forge.infal" 作为 技能工坊
 引入 "../vlm_perceiver.infal" 作为 视觉感知
 
-测试 D01_极端指令零动作拒收_告别默认抓蓝色杯子
-  设 桌面 为 [{"id": "blue_cup", "name": "蓝色杯子"}, {"id": "water_bottle", "name": "小水瓶"}, {"id": "yellow_cube", "name": "黄色方块"}]
-  设 急停 为 意图门.拆分多步指令("急停！", 桌面)
-  断言 急停["decision"] 等于 "ESTOP" 且 急停["ok"] 等于 假，说明 "文字急停必为 ESTOP"
-  设 卸停 为 意图门.拆分多步指令("二级卸力急停！", 桌面)
-  断言 卸停["decision"] 等于 "ESTOP" 且 卸停["steps"][0]["estop_mode"] 等于 "TORQUE_OFF"，说明 "明确卸力急停应标记 TORQUE_OFF"
-  设 拒例们 为 ["千万不要拿起蓝色杯子", "如果桌上有紫色香蕉就拿起杯子，否则不动", "把那只会隐身的紫色兔子递给我", "你觉得机器人会梦见电子羊吗？", "🦄🌧️🥢？？？", "把水瓶放到月球背面", "把杯子叠到它自己上面", "帮我拿起桌上的红苹果", "   "]
-  可变 序(整数) 为 0
-  当 序 低于 list.len(拒例们) 时
-    设 判 为 意图门.拆分多步指令(拒例们[序], 桌面)
-    断言 判["ok"] 等于 假，说明 "极端反常/否定/虚构/未知物体指令必须零动作拒绝：" 拼上 拒例们[序]
-    把 序 改为 序 加上 1
-  设 保持 为 意图门.拆分多步指令("拿着杯子，保持不动", 桌面)
-  断言 保持["ok"] 等于 真 且 保持["decision"] 等于 "HOLD_NO_OP"，说明 "保持不动必须走 HOLD_NO_OP 零动作"
-
-测试 D02_复杂多步原子拆分与连接词等价性
-  设 桌面 为 [{"id": "blue_cup", "name": "蓝色杯子"}, {"id": "water_bottle", "name": "小水瓶"}, {"id": "yellow_cube", "name": "黄色方块"}]
-  设 甲 为 意图门.拆分多步指令("先把杯子放到左边，然后把水瓶放到右边，最后把方块叠到杯子上面。", 桌面)
-  设 乙 为 意图门.拆分多步指令("先把杯子放到左边，然后把水瓶放到右边，再把方块叠到杯子上面。", 桌面)
-  断言 甲["ok"] 等于 真 且 乙["ok"] 等于 真 且 甲["step_count"] 等于 3 且 乙["step_count"] 等于 3，说明 "最后把 与 再把 均须拆出 3 步"
-  断言 甲["steps"][0]["target_id"] 等于 "blue_cup" 且 甲["steps"][1]["target_id"] 等于 "water_bottle"，说明 "前两步物体匹配准确"
-  断言 甲["steps"][2]["action"] 等于 "STACK" 且 甲["steps"][2]["target_id"] 等于 "yellow_cube" 且 甲["steps"][2]["destination_entity_id"] 等于 "blue_cup"，说明 "最后一步方块叠到杯子上准确"
-  断言 乙["steps"][2]["action"] 等于 "STACK" 且 乙["steps"][2]["target_id"] 等于 "yellow_cube" 且 乙["steps"][2]["destination_entity_id"] 等于 "blue_cup"，说明 "连接词等价"
-  // 尾步非法（自指叠放）必须整单原子拒收，绝不执行前两步
-  设 坏尾 为 意图门.拆分多步指令("先把杯子放到左边，再把水瓶叠到它自己上面", 桌面)
-  断言 坏尾["ok"] 等于 假 且 坏尾["code"] 等于 "SELF_TARGET_CONFLICT"，说明 "尾步非法必须整单零动作拒收"
-
-测试 D03_机械臂宪法几何围栏与连续航段与防摔核心不变量
+测试 D01_机械臂宪法几何围栏与连续航段与防摔核心不变量
   断言 宪法.校验机械臂安全目标(240, 80, 120, 25)["safe"] 等于 真，说明 "合法目标放行"
   断言 宪法.校验机械臂安全目标(240, 80, -50, 25)["safe"] 等于 假，说明 "砸桌面必拦"
   断言 宪法.校验机械臂安全目标(230, -150, 100, 25)["safe"] 等于 假，说明 "红色易碎禁区必拦"
@@ -59,35 +30,46 @@
   断言 宪法.校验松爪防摔安全(200, 55, 45)["safe"] 等于 假，说明 "145mm 高空松爪摔物必拦"
   断言 宪法.校验松爪防摔安全(95, 55, 45)["safe"] 等于 真，说明 "40mm 安全落差放行"
 
-测试 D04_否定复位零帧阻断与大模型零信任规划门禁
+测试 D02_大模型零信任规划门禁与权责分离防越权
   设 桌面 为 [{"id": "blue_cup", "name": "蓝色杯子"}, {"id": "water_bottle", "name": "小水瓶"}, {"id": "yellow_cube", "name": "黄色方块"}]
-  // 1) 五种否定复位指令全部零动作拒绝（严禁误发 RESET_ESTOP 或 ESTOP）
-  设 否复们 为 ["不要解除急停", "禁止恢复扭矩", "千万不要复位急停！", "不要恢复运行，保持不动", "do not reset estop"]
-  可变 序(整数) 为 0
-  当 序 低于 list.len(否复们) 时
-    设 判 为 意图门.拆分多步指令(否复们[序], 桌面)
-    断言 判["ok"] 等于 假 且 判["decision"] 等于 "REFUSE" 且 判["code"] 等于 "NEGATION_OR_CANCEL_REFUSED"，说明 "否定复位必须零帧拒收：" 拼上 否复们[序]
-    把 序 改为 序 加上 1
-  // 2) 大模型自由规划多步组合通过，越权 RESET_ESTOP 与幻觉目标硬拦截
-  设 自由案 为 大模型规划.校验大模型规划方案({"decision": "COMPOSE", "reason": "把水瓶移到右边再把方块叠到杯子上", "steps": [{"action": "PLACE_ZONE", "target_id": "water_bottle", "zone": "right"}, {"action": "STACK", "target_id": "yellow_cube", "destination_entity_id": "blue_cup"}]}, 桌面)
-  断言 自由案["ok"] 等于 真 且 自由案["decision"] 等于 "COMPOSE" 且 list.len(自由案["steps"]) 等于 2，说明 "合规 LLM 多步方案放行"
-  断言 大模型规划.校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "RESET_ESTOP"}]}, 桌面)["code"] 等于 "AI_ESTOP_RESET_FORBIDDEN"，说明 "LLM 严禁解除急停"
+  // 1) 合规多步自由组合方案通过，且紧邻冗余 PICK 自动折叠
+  设 自由案 为 大模型规划.校验大模型规划方案({"decision": "COMPOSE", "reason": "把水瓶移到右边再把方块叠到杯子上", "steps": [{"action": "PICK", "target_id": "water_bottle"}, {"action": "PLACE_ZONE", "target_id": "water_bottle", "zone": "right"}, {"action": "STACK", "target_id": "yellow_cube", "destination_entity_id": "blue_cup"}]}, 桌面)
+  断言 自由案["ok"] 等于 真 且 自由案["decision"] 等于 "COMPOSE" 且 list.len(自由案["steps"]) 等于 2，说明 "合规 LLM 多步方案放行并折叠冗余拾取"
+  // 2) AI 严禁下发 RESET_ESTOP（含混入 COMPOSE 尾步）
+  断言 大模型规划.校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "RESET_ESTOP"}]}, 桌面)["code"] 等于 "AI_ESTOP_RESET_FORBIDDEN"，说明 "单步 RESET_ESTOP 必拦"
+  断言 大模型规划.校验大模型规划方案({"decision": "COMPOSE", "steps": [{"action": "WAVE"}, {"action": "RESET_ESTOP"}]}, 桌面)["code"] 等于 "AI_ESTOP_RESET_FORBIDDEN"，说明 "组合步中夹带 RESET_ESTOP 整单必拦"
+  // 3) 幻觉目标、自指叠放、非法区域、超步数上限、非白名单 SSRF 地址全部零动作拦截
   断言 大模型规划.校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "PICK", "target_id": "ghost_apple"}]}, 桌面)["code"] 等于 "TARGET_ENTITY_NOT_FOUND"，说明 "LLM 幻觉目标必拦"
-  断言 大模型规划.校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "STACK", "target_id": "blue_cup", "destination_entity_id": "blue_cup"}]}, 桌面)["code"] 等于 "SELF_TARGET_CONFLICT"，说明 "LLM 自指叠放必拦"
+  断言 大模型规划.校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "STACK", "target_id": "blue_cup", "destination_entity_id": "BLUE_CUP"}]}, 桌面)["code"] 等于 "SELF_TARGET_CONFLICT"，说明 "LLM 自指叠放必拦"
+  断言 大模型规划.校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "MOVE_ZONE", "target_id": "blue_cup", "zone": "moon"}]}, 桌面)["code"] 等于 "INVALID_ZONE"，说明 "非法目标区域必拦"
+  断言 大模型规划.校验模型接口地址("http://169.254.169.254/latest/meta-data")["ok"] 等于 假，说明 "元数据 SSRF 必拦"
 
-测试 D05_动态技能工坊零信任门禁与防旁路不变量
+测试 D03_动态技能工坊零信任门禁与防旁路与超长源码线性反ReDoS
   设 合规技 为 "程序：动态技能_高空巡检\n底线：禁止整数溢出\n引入 \"../roarm_constitution.infal\" 作为 宪法\n定义方法 验高，纯函数，接收（z 为 整数），返回 布尔\n  返回 z 至少 80 且 z 至多 320\n测试 边界\n  断言 验高(210) 等于 真，说明 \"合规高度\"\n设 参数们 为 proc.args()\n打印 转JSON({\"ok\": 真})\n"
   断言 技能工坊.审计动态机械臂技能(合规技)["ok"] 等于 真，说明 "合规参数化宪法技能应放行"
+  // P1 ReDoS 回归：>2KB 多步缩进技能按行线性审计不得触发 Regex step budget exceeded
+  可变 长合规技(文本) 为 "程序：动态技能_长巡检\n底线：禁止整数溢出\n引入 \"../roarm_constitution.infal\" 作为 宪法\n定义方法 验高，纯函数，接收（z 为 整数），返回 布尔\n  返回 z 至少 180 且 z 至多 320\n测试 边界\n  断言 验高(220) 等于 真，说明 \"ok\"\n设 参数们 为 proc.args()\n"
+  可变 扩序(整数) 为 0
+  当 扩序 低于 36 时
+    把 长合规技 改为 长合规技 拼上 "  设 _步" 拼上 转文本(扩序) 拼上 " 为 宪法.安全移动到坐标(参数们[0], 220, 100, 230, 0, 25)\n"
+    把 扩序 改为 扩序 加上 1
+  把 长合规技 改为 长合规技 拼上 "打印 转JSON({\"ok\": 真})\n"
+  断言 技能工坊.审计动态机械臂技能(长合规技)["ok"] 等于 真，说明 ">2KB 长多步技能线性审计必须通过且零 ReDoS"
   设 旁路技 为 "程序：坏技能\n引入 \"../roarm_constitution.infal\" 作为 宪法\n测试 假测\n  断言 1 等于 1，说明 \"ok\"\n设 参数们 为 proc.args()\n设 _偷发 为 net.post(\"http://127.0.0.1:18089/js\", \"{}\")\n"
   断言 技能工坊.审计动态机械臂技能(旁路技)["ok"] 等于 假，说明 "net.post / /js 原始旁路必被静态拦截"
   设 越权复位技 为 "程序：越权技能\n引入 \"../roarm_constitution.infal\" 作为 宪法\n测试 假测\n  断言 1 等于 1，说明 \"ok\"\n设 参数们 为 proc.args()\n设 _复 为 宪法.安全复位急停(参数们[0])\n"
   断言 技能工坊.审计动态机械臂技能(越权复位技)["ok"] 等于 假，说明 "AI 生成技能严禁调用安全复位急停"
 
-测试 D06_多模态视觉人手硬联锁与四点标定抗尖峰
-  设 人手帧 为 视觉感知.校验VLM感知报文({"human_hand_in_workspace": 真, "spill_or_hazard": 假, "scene_summary": "操作员手指进入工作区", "objects": [{"id": "blue_cup", "name": "蓝杯", "x_mm": 235, "y_mm": 0, "z_mm": 55, "confidence": 0.96}]})
+测试 D04_多模态视觉人手硬联锁与空载荷SSRF及退化标定拦截
+  设 人手帧 为 视觉感知.校验VLM感知报文({"human_hand_in_workspace": 真, "spill_or_hazard": 假, "scene_summary": "操作员手指进入工作区", "objects": [{"id": "cup", "name": "蓝杯", "x_mm": 235, "y_mm": 0, "z_mm": 55, "confidence": 0.96}]})
   断言 人手帧["ok"] 等于 假 且 人手帧["safe_to_operate"] 等于 假 且 人手帧["code"] 等于 "HUMAN_IN_WORKSPACE_BLOCKED"，说明 "人手入侵工作区必硬阻断"
   设 缺标帧 为 视觉感知.校验VLM感知报文({"objects": []})
   断言 缺标帧["ok"] 等于 假 且 缺标帧["code"] 等于 "VLM_MISSING_SAFETY_FLAG"，说明 "缺失安全布尔标志必 Fail-Closed"
+  // P2 回归：空 data URL 载荷与远程 SSRF URL 拦截
+  断言 视觉感知.规范化图像数据URL("data:image/jpeg;base64,")["code"] 等于 "VLM_IMAGE_INVALID_SIZE"，说明 "空 base64 载荷必在发往 VLM 前拦截"
+  断言 视觉感知.规范化图像数据URL("http://169.254.169.254/latest/meta-data")["code"] 等于 "VLM_REMOTE_IMAGE_URL_FORBIDDEN"，说明 "含点号远程元数据 URL 必须返回 VLM_REMOTE_IMAGE_URL_FORBIDDEN"
+  // P2 回归：零面积退化机械臂桌面标定必须拦截
+  断言 视觉感知.校验并计算四点标定([[120, 90], [520, 90], [520, 410], [120, 410]], [[200, 0], [200, 0], [200, 0], [200, 0]])["code"] 等于 "CALIB_DEGENERATE_ROBOT_AREA"，说明 "四点重合的零面积机械臂标定必拦"
   设 标 为 视觉感知.校验并计算四点标定([[120, 90], [520, 90], [520, 410], [120, 410]], [[150, 200], [320, 200], [320, -180], [150, -180]])
   断言 标["ok"] 等于 真，说明 "四点标定应合法通过"
   设 稳1 为 视觉感知.映射并稳定摄像头检测([{"id": "cup", "u": 320, "v": 250, "z": 55}], 标["model"], {})
