@@ -1,0 +1,92 @@
+{
+  "schema_version": "1.0",
+  "robot_id": "waveshare-roarm-m2-s",
+  "display_name": "Waveshare RoArm-M2-S 4-DOF Desktop Arm",
+  "firmware_protocol": "waveshare-http-json-v1",
+  "constitution_module": "./roarm_constitution.infal",
+  "workspace_bounds_mm": {
+    "max_radius_mm": 460,
+    "z_min_mm": 30,
+    "z_max_mm": 420,
+    "max_speed_level": 50,
+    "max_release_drop_mm": 45,
+    "sensor_error_margin_mm": 2,
+    "max_payload_g": 500
+  },
+  "forbidden_zones": [
+    {
+      "id": "red_fragile_zone",
+      "label": "右侧红色易碎禁区",
+      "x_mm": [180, 300],
+      "y_mm": [-220, -100],
+      "z_mm": [30, 180]
+    }
+  ],
+  "safe_zones": {
+    "left": { "x": 160, "y": 235, "z": 55 },
+    "right": { "x": 150, "y": -235, "z": 55 },
+    "center": { "x": 235, "y": 0, "z": 55 }
+  },
+  "capabilities": [
+    {
+      "action": "PICK",
+      "params": ["target_id"],
+      "description": "安全拾取观测白名单内的桌面物体（自动暂存手中旧物、防抽底、绕开红区）"
+    },
+    {
+      "action": "MOVE_ZONE",
+      "params": ["target_id", "dest_zone"],
+      "description": "将观测物体搬运至 left / right / center 安全区"
+    },
+    {
+      "action": "STACK",
+      "params": ["target_id", "destination_entity_id"],
+      "description": "将源物体稳妥叠放至底座物体顶部（禁自指、防悬空摔落）"
+    },
+    {
+      "action": "MOVE_COORDS",
+      "params": ["x", "y", "z"],
+      "description": "经 3D 工作空间围栏与连续航段防穿障核验移动到毫米坐标"
+    },
+    {
+      "action": "WAVE",
+      "params": [],
+      "description": "高空安全挥手示警/交互"
+    },
+    {
+      "action": "HOME",
+      "params": [],
+      "description": "安全回归待机原点 (235, 0, 234)"
+    },
+    {
+      "action": "OPEN_CLAW",
+      "params": [],
+      "description": "经防摔落差校验安全张开夹爪"
+    },
+    {
+      "action": "HOLD_NO_OP",
+      "params": [],
+      "description": "显式保持当前状态零动作"
+    },
+    {
+      "action": "DYNAMIC_SKILL",
+      "params": ["skill_id", "skill_args"],
+      "description": "由大模型现场合成、经 4 道零信任门禁（反硬编码+infal check+infal test+SHA-256 封签）验证并受 roarm_constitution.infal 约束的可复用 .infal 技能"
+    }
+  ],
+  "constitution_exports": [
+    "宪法.校验机械臂安全目标(x毫米, y毫米, z毫米, 速度档)",
+    "宪法.校验航段无穿障安全(起X, 起Y, 起Z, 终X, 终Y, 终Z, 速度档)",
+    "宪法.校验松爪防摔安全(释放高度Z, 支撑面预期高度Z, 最大允许落差)",
+    "宪法.安全移动到坐标(设备地址, x毫米, y毫米, z毫米, 夹爪开合百分, 速度档)",
+    "宪法.安全控制夹爪(设备地址, 夹爪开合百分)",
+    "宪法.安全松爪释放(设备地址, 释放高度Z, 支撑面预期高度Z)",
+    "宪法.安全复位空爪(设备地址)",
+    "宪法.机械臂回安全原点(设备地址)",
+    "宪法.查询机械臂遥测(设备地址)"
+  ],
+  "human_only_privileges": [
+    "RESET_ESTOP",
+    "MODIFY_CONSTITUTION"
+  ]
+}

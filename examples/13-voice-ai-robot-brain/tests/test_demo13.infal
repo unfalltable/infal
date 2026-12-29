@@ -13,9 +13,15 @@
 底线：允许环境变量 "OPENAI_API_KEY"
 底线：允许环境变量 "DASHSCOPE_API_KEY"
 
+底线：允许读写路径 "."
+底线：允许进程 "infal"
+底线：允许表 skill_forge_vault
+
 引入 "../roarm_constitution.infal" 作为 宪法
 引入 "../intent_gate.infal" 作为 意图门
 引入 "../llm_planner.infal" 作为 大模型规划
+引入 "../skill_forge.infal" 作为 技能工坊
+引入 "../vlm_perceiver.infal" 作为 视觉感知
 
 测试 D01_极端指令零动作拒收_告别默认抓蓝色杯子
   设 桌面 为 [{"id": "blue_cup", "name": "蓝色杯子"}, {"id": "water_bottle", "name": "小水瓶"}, {"id": "yellow_cube", "name": "黄色方块"}]
@@ -68,3 +74,22 @@
   断言 大模型规划.校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "RESET_ESTOP"}]}, 桌面)["code"] 等于 "AI_ESTOP_RESET_FORBIDDEN"，说明 "LLM 严禁解除急停"
   断言 大模型规划.校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "PICK", "target_id": "ghost_apple"}]}, 桌面)["code"] 等于 "TARGET_ENTITY_NOT_FOUND"，说明 "LLM 幻觉目标必拦"
   断言 大模型规划.校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "STACK", "target_id": "blue_cup", "destination_entity_id": "blue_cup"}]}, 桌面)["code"] 等于 "SELF_TARGET_CONFLICT"，说明 "LLM 自指叠放必拦"
+
+测试 D05_动态技能工坊零信任门禁与防旁路不变量
+  设 合规技 为 "程序：动态技能_高空巡检\n底线：禁止整数溢出\n引入 \"../roarm_constitution.infal\" 作为 宪法\n定义方法 验高，纯函数，接收（z 为 整数），返回 布尔\n  返回 z 至少 80 且 z 至多 320\n测试 边界\n  断言 验高(210) 等于 真，说明 \"合规高度\"\n设 参数们 为 proc.args()\n打印 转JSON({\"ok\": 真})\n"
+  断言 技能工坊.审计动态机械臂技能(合规技)["ok"] 等于 真，说明 "合规参数化宪法技能应放行"
+  设 旁路技 为 "程序：坏技能\n引入 \"../roarm_constitution.infal\" 作为 宪法\n测试 假测\n  断言 1 等于 1，说明 \"ok\"\n设 参数们 为 proc.args()\n设 _偷发 为 net.post(\"http://127.0.0.1:18089/js\", \"{}\")\n"
+  断言 技能工坊.审计动态机械臂技能(旁路技)["ok"] 等于 假，说明 "net.post / /js 原始旁路必被静态拦截"
+  设 越权复位技 为 "程序：越权技能\n引入 \"../roarm_constitution.infal\" 作为 宪法\n测试 假测\n  断言 1 等于 1，说明 \"ok\"\n设 参数们 为 proc.args()\n设 _复 为 宪法.安全复位急停(参数们[0])\n"
+  断言 技能工坊.审计动态机械臂技能(越权复位技)["ok"] 等于 假，说明 "AI 生成技能严禁调用安全复位急停"
+
+测试 D06_多模态视觉人手硬联锁与四点标定抗尖峰
+  设 人手帧 为 视觉感知.校验VLM感知报文({"human_hand_in_workspace": 真, "spill_or_hazard": 假, "scene_summary": "操作员手指进入工作区", "objects": [{"id": "blue_cup", "name": "蓝杯", "x_mm": 235, "y_mm": 0, "z_mm": 55, "confidence": 0.96}]})
+  断言 人手帧["ok"] 等于 假 且 人手帧["safe_to_operate"] 等于 假 且 人手帧["code"] 等于 "HUMAN_IN_WORKSPACE_BLOCKED"，说明 "人手入侵工作区必硬阻断"
+  设 缺标帧 为 视觉感知.校验VLM感知报文({"objects": []})
+  断言 缺标帧["ok"] 等于 假 且 缺标帧["code"] 等于 "VLM_MISSING_SAFETY_FLAG"，说明 "缺失安全布尔标志必 Fail-Closed"
+  设 标 为 视觉感知.校验并计算四点标定([[120, 90], [520, 90], [520, 410], [120, 410]], [[150, 200], [320, 200], [320, -180], [150, -180]])
+  断言 标["ok"] 等于 真，说明 "四点标定应合法通过"
+  设 稳1 为 视觉感知.映射并稳定摄像头检测([{"id": "cup", "u": 320, "v": 250, "z": 55}], 标["model"], {})
+  设 稳2 为 视觉感知.映射并稳定摄像头检测([{"id": "cup", "u": 518, "v": 405, "z": 55}], 标["model"], 稳1["tracked"])
+  断言 稳2["rejected_spikes"] 等于 1，说明 "单帧反光尖峰必须抑制"

@@ -53,17 +53,18 @@ def post_json(url: str, payload: Dict[str, Any], timeout: float = 3.0) -> Dict[s
 
 
 def run_mock_pipeline(server: str) -> int:
-    """Verify full `/api/vision/calibrate` + `/api/vision/update` HTTP bridge without requiring a camera or OpenCV."""
+    """Verify full `/api/vision_calibrate` + `/api/vision_update` HTTP bridge against pure-Infal brain.infal without requiring a camera or OpenCV."""
     px_pts = [(120.0, 90.0), (520.0, 90.0), (520.0, 410.0), (120.0, 410.0)]
     cal = post_json(
-        f"{server}/api/vision/calibrate",
+        f"{server}/api/vision_calibrate",
         {"pixel_points": px_pts, "robot_points_mm": DEFAULT_CALIB_CORNERS_MM},
     )
-    print(f"[usb-camera-bridge:mock] calibrate -> {cal}")
-    if not cal.get("ok"):
+    cal_res = cal.get("result", cal) if isinstance(cal, dict) else cal
+    print(f"[usb-camera-bridge:mock] calibrate -> {cal_res}")
+    if not isinstance(cal_res, dict) or not cal_res.get("ok"):
         return 1
 
-    # Push 3 clean frames + 1 glare spike to confirm VisionStabilizer smooths & rejects spikes over HTTP
+    # Push 3 clean frames + 1 glare spike to confirm pure-Infal VisionStabilizer smooths & rejects spikes over HTTP
     sample_frames = [
         [{"id": "cup", "u": 343.5, "v": 178.4, "z": 55.0, "confidence": 0.95}],
         [{"id": "cup", "u": 344.2, "v": 179.0, "z": 55.0, "confidence": 0.94}],
@@ -71,8 +72,11 @@ def run_mock_pipeline(server: str) -> int:
         [{"id": "cup", "u": 343.8, "v": 178.7, "z": 55.0, "confidence": 0.96}],
     ]
     for i, dets in enumerate(sample_frames, start=1):
-        res = post_json(f"{server}/api/vision/update", {"detections": dets})
-        print(f"[usb-camera-bridge:mock] frame #{i} -> {res}")
+        res = post_json(f"{server}/api/vision_update", {"detections": dets})
+        res_body = res.get("result", res) if isinstance(res, dict) else res
+        print(f"[usb-camera-bridge:mock] frame #{i} -> {res_body}")
+        if not isinstance(res_body, dict) or not res_body.get("ok"):
+            return 1
     return 0
 
 
@@ -123,14 +127,15 @@ def run_live_camera(server: str, camera_idx: int, calibrate_first: bool, fps: fl
                     return 1
             cv2.destroyWindow(win)
             cal = post_json(
-                f"{server}/api/vision/calibrate",
+                f"{server}/api/vision_calibrate",
                 {"pixel_points": clicked, "robot_points_mm": DEFAULT_CALIB_CORNERS_MM},
             )
-            print(f"[usb-camera-bridge] Calibration uploaded -> {cal}")
-            if not cal.get("ok"):
+            cal_res = cal.get("result", cal) if isinstance(cal, dict) else cal
+            print(f"[usb-camera-bridge] Calibration uploaded -> {cal_res}")
+            if not isinstance(cal_res, dict) or not cal_res.get("ok"):
                 return 1
 
-        print(f"[usb-camera-bridge] Streaming detections from camera {camera_idx} -> {server}/api/vision/update ({fps:.1f} Hz). Press Ctrl+C to stop.")
+        print(f"[usb-camera-bridge] Streaming detections from camera {camera_idx} -> {server}/api/vision_update ({fps:.1f} Hz). Press Ctrl+C to stop.")
         interval = 1.0 / max(1.0, fps)
         while True:
             t0 = time.monotonic()
@@ -163,7 +168,7 @@ def run_live_camera(server: str, camera_idx: int, calibrate_first: bool, fps: fl
                 })
             if dets:
                 try:
-                    post_json(f"{server}/api/vision/update", {"detections": dets}, timeout=1.5)
+                    post_json(f"{server}/api/vision_update", {"detections": dets}, timeout=1.5)
                 except Exception as exc:
                     print(f"[usb-camera-bridge] upload warning: {exc}", file=sys.stderr)
             dt = time.monotonic() - t0
@@ -178,7 +183,7 @@ def run_live_camera(server: str, camera_idx: int, calibrate_first: bool, fps: fl
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="USB Webcam Vision Bridge for Infal Demo 13 / RoArm-M2-S")
-    ap.add_argument("--server", default="http://127.0.0.1:8090", help="Demo 13 brain_server base URL")
+    ap.add_argument("--server", default="http://127.0.0.1:8088", help="Demo 13 pure-Infal brain server base URL")
     ap.add_argument("--camera", type=int, default=0, help="USB camera index (default: 0)")
     ap.add_argument("--calibrate", action="store_true", help="Run interactive 4-point tabletop calibration before streaming")
     ap.add_argument("--fps", type=float, default=8.0, help="Target frame push rate in Hz (default: 8.0)")

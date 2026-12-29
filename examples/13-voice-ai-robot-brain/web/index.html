@@ -67,6 +67,8 @@
     <input id="robotAddr" value="127.0.0.1:18089" style="width:145px">
     <button class="btn-ghost" onclick="saveConfig()">切换设备</button>
     <button class="btn-ghost" onclick="probeHardware()">🔌 硬件自检</button>
+    <button class="btn-ghost" onclick="runHardwarePreflight()">🛡️ 真机预检</button>
+    <button class="btn-ghost" onclick="showManifest()">📋 能力清单</button>
     <button class="btn-ghost" onclick="resetSim()">重置桌面</button>
     <button class="btn-ghost" onclick="openClaw()">✋ 安全松爪</button>
     <button class="btn-amber" onclick="triggerHoldBrake()">⏸️ 悬停锁止</button>
@@ -131,6 +133,15 @@
       <button class="btn-ghost" style="border-color:rgba(16,185,129,.5)" onclick="sendCmd('把杯子叠到它自己上面')"><b>⑥ 自指冲突拒收</b><br><span style="color:var(--muted)">物理自指叠放直接零动作拒绝</span></button>
     </div>
 
+    <div class="toolbar" style="background:#0B1220;border:1px solid var(--line);border-radius:8px;padding:7px 9px">
+      <label style="font-size:11.5px;color:var(--muted)">动态技能工坊:</label>
+      <input id="skillTaskInput" style="flex:1;min-width:170px" placeholder="描述新技能（如：高空左右两点巡检并返回原点），优先召回 Vault 零调用复用，缺失则现场编写 .infal 并 4 门禁自愈验真">
+      <button class="btn-blue" onclick="forgeSkill(false)">🔨 合成/复用技能</button>
+      <button class="btn-ghost" onclick="refreshSkills()">📚 技能库</button>
+      <input id="vlmImageInput" type="file" accept="image/*" style="display:none" onchange="onVisionFileSelected(event)">
+      <button class="btn-ghost" onclick="document.getElementById('vlmImageInput').click()">👁️ 视觉联锁指令</button>
+    </div>
+
     <div class="scroll" id="traceArea">
       <div style="color:var(--muted);padding:14px;text-align:center">由纯 Rust <code>infal serve brain.infal --web web</code> 原生托管，点击上方按钮开始实测。</div>
     </div>
@@ -177,6 +188,32 @@ async function triggerEstop() { renderCard('🛑 二级物理卸力急停', awai
 async function triggerEstopReset() { renderCard('🔓 人工显式复位急停', await apiCall('/api/estop_reset', { human_confirmed: true })); pollState(); }
 async function openClaw() { renderCard('✋ 合宪安全松爪', await apiCall('/api/open_claw', {})); pollState(); }
 async function probeHardware() { renderCard('🔌 硬件 T:105 自检', await apiCall('/api/hardware_probe', null, 'GET')); pollState(); }
+async function runHardwarePreflight() { renderCard('🛡️ 真机上电预检与急停回路验收', await apiCall('/api/hardware_preflight', { dry_run_estop: true })); pollState(); }
+async function showManifest() { renderCard('📋 机器人能力自发现清单 (robot_manifest.json)', await apiCall('/api/manifest', null, 'GET')); }
+async function forgeSkill(forceNew) {
+  const task = (document.getElementById('skillTaskInput')?.value || '').trim();
+  if (!task) return;
+  const res = await apiCall('/api/synthesize_skill', { task, force_new: !!forceNew, execute_now: true });
+  renderCard('🔨 动态技能工坊：' + task, res);
+  pollState();
+}
+async function refreshSkills() {
+  const res = await apiCall('/api/list_skills', null, 'GET');
+  renderCard(`📚 已验真动态技能库 (${res.count || 0} 项)`, res);
+}
+async function onVisionFileSelected(ev) {
+  const f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const cmd = (document.getElementById('cmdInput')?.value || '识别桌面并在确保无人手入侵后安全作业').trim();
+    const res = await apiCall('/api/vision_command', { text: cmd, image_base64: String(reader.result || '') });
+    renderCard('👁️ VLM 视觉安全联锁指令：' + cmd, res);
+    pollState();
+  };
+  reader.readAsDataURL(f);
+  ev.target.value = '';
+}
 async function resetSim() { renderCard('🔄 重置模拟器桌面', await apiCall('/api/reset_sim', {})); pollState(); }
 async function saveConfig() { renderCard('⚙️ 更新设备配置', await apiCall('/api/config', { robot_addr: document.getElementById('robotAddr').value })); pollState(); }
 function onProviderChange() {

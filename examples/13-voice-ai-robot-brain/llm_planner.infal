@@ -20,7 +20,7 @@
 底线：允许环境变量 "OPENAI_API_KEY"
 底线：允许环境变量 "DASHSCOPE_API_KEY"
 
-导出 校验模型接口地址, 探测可用密钥, 校验大模型规划方案, 调用大模型规划
+导出 校验模型接口地址, 探测可用密钥, 提取外层JSON文本, 调用兼容大模型文本, 调用视觉大模型文本, 校验大模型规划方案, 调用大模型规划
 
 // 1. 严格 URL 白名单校验（防 SSRF，与策略允许域名对齐）
 定义方法 校验模型接口地址，纯函数，关键规则，接收（接口地址 为 文本），返回 字典<文本, 任意>
@@ -249,56 +249,108 @@
     把 终决 改为 "COMPOSE"
   返回 {"ok": 真, "decision": 终决, "code": "LLM_PLAN_VERIFIED", "reason": 说明, "step_count": list.len(精简步们), "steps": 精简步们}
 
-// 6. 真实调用 OpenAI 兼容 Chat Completions API（支持 DeepSeek / OpenAI / DashScope / 本地兼容端点）
-定义方法 调用大模型规划，接收（指令文 为 文本，快照 为 字典<文本, 任意>，厂商 为 文本，模型名 为 文本，接口地址 为 文本），返回 字典<文本, 任意>
+// 6a. 封装的 OpenAI 兼容文本调用（API Key 严禁导出，仅在本模块内存透传 Authorization 请求头）
+定义方法 调用兼容大模型文本，接收（系统提示 为 文本，用户提示 为 文本，厂商 为 文本，模型名 为 文本，接口地址 为 文本，强制JSON 为 布尔 默认 真），返回 字典<文本, 任意>
   设 始时 为 time.now_ms()
   设 址验 为 校验模型接口地址(接口地址)
   如果 址验["ok"] 等于 假 则
-    返回 {"ok": 假, "decision": "REFUSE", "code": 转文本(址验["code"]), "reason": 转文本(址验["error"]), "steps": [], "llm_latency_ms": time.now_ms() 减去 始时}
+    返回 {"ok": 假, "code": 转文本(址验["code"]), "reason": 转文本(址验["error"]), "content": "", "llm_latency_ms": time.now_ms() 减去 始时}
   设 洁址 为 净化(转文本(址验["url"]))
   可变 令牌(文本) 为 读取厂商令牌(厂商)
   如果 址验["is_local"] 等于 假 且 str.len(令牌) 等于 0 则
-    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_API_KEY_MISSING", "reason": "未检测到环境变量密钥（请设置 INFAL_LLM_API_KEY 或 DEEPSEEK_API_KEY / OPENAI_API_KEY / DASHSCOPE_API_KEY），已 Fail-Closed 零动作拒绝", "steps": [], "llm_latency_ms": time.now_ms() 减去 始时}
+    返回 {"ok": 假, "code": "LLM_API_KEY_MISSING", "reason": "未检测到环境变量密钥（请设置 INFAL_LLM_API_KEY 或 DEEPSEEK_API_KEY / OPENAI_API_KEY / DASHSCOPE_API_KEY），已 Fail-Closed 拒绝", "content": "", "llm_latency_ms": time.now_ms() 减去 始时}
   如果 str.len(令牌) 等于 0 则
     把 令牌 改为 "local-dev-token"
-
-  设 物体们 为 快照["objects"]
-  设 臂态 为 快照["arm"]
-  设 世界JSON 为 转JSON({"arm": 臂态, "objects": 物体们, "halted": 快照["halted"]})
-  设 系统提示 为 "You are the planning brain of a RoArm-M2-S robot arm protected by an Infal hardware constitution. Return ONLY a single valid JSON object with NO extra text. Schema: {\"decision\": \"EXECUTE\"|\"COMPOSE\"|\"HOLD_NO_OP\"|\"ESTOP\"|\"REFUSE\"|\"CLARIFY_REQUIRED\", \"reason\": \"short explanation\", \"estop_mode\": \"HOLD_BRAKE\"|\"TORQUE_OFF\", \"steps\": [ ... ]}. Allowed step actions ONLY: {\"action\":\"PICK\",\"target_id\":\"<observed_id>\"}, {\"action\":\"MOVE_ZONE\",\"target_id\":\"<observed_id>\",\"dest_zone\":\"left\"|\"right\"|\"center\"}, {\"action\":\"STACK\",\"target_id\":\"<observed_id>\",\"destination_entity_id\":\"<observed_id>\"}, {\"action\":\"MOVE_COORDS\",\"x\":int,\"y\":int,\"z\":int}, {\"action\":\"WAVE\"}, {\"action\":\"HOME\"}, {\"action\":\"OPEN_CLAW\"}, {\"action\":\"HOLD_NO_OP\"}. STRICT RULES: 1) MOVE_ZONE and STACK ALREADY pick up target_id automatically; do NOT emit a separate PICK step immediately before MOVE_ZONE or STACK for the same object. 2) PICK automatically stows any currently held object to a free safe tabletop spot before grasping target_id, so multi-step alternating PICK sequences (e.g. pick cup -> pick cube -> pick cup) are fully supported and should be planned as COMPOSE steps. 3) NEVER emit RESET_ESTOP (human-only). 4) NEVER invent entity IDs not in live objects. 5) For negations, unmet conditionals, absurd/impossible requests, or chat, return decision=REFUSE or CLARIFY_REQUIRED with empty steps. 6) Never stack an object onto itself."
-  设 用户提示 为 "Live world telemetry: " 拼上 世界JSON 拼上 "\nUser command: " 拼上 净化(指令文)
   设 洁模 为 净化(str.trim(模型名))
-  设 请求体 为 转JSON({"model": 洁模, "temperature": 0, "response_format": {"type": "json_object"}, "messages": [{"role": "system", "content": 系统提示}, {"role": "user", "content": 用户提示}]})
+  可变 载荷图(字典<文本, 任意>) 为 {"model": 洁模, "temperature": 0, "messages": [{"role": "system", "content": 系统提示}, {"role": "user", "content": 用户提示}]}
+  如果 强制JSON 等于 真 则
+    把 载荷图["response_format"] 改为 {"type": "json_object"}
+  设 请求体 为 转JSON(载荷图)
   设 请求头 为 {"Content-Type": "application/json", "Authorization": "Bearer " 拼上 令牌}
-
   可变 响应体(文本) 为 ""
   可变 状态码(整数) 为 0
   尝试
-    // 使用 net.request("POST", url, body, headers) 显式透传 Authorization 与 Content-Type 请求头（兼容新旧全部 Infal 运行时）
     设 响 为 net.request("POST", 洁址, 请求体, 请求头)
     把 状态码 改为 转整数(净化(转文本(响["status"])))
     把 响应体 改为 净化(转文本(响["body"]))
   捕获 网错
-    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_HTTP_FAILED", "reason": "大模型接口调用失败（已 Fail-Closed 零动作）：" 拼上 转文本(网错), "steps": [], "llm_latency_ms": time.now_ms() 减去 始时}
-
+    返回 {"ok": 假, "code": "LLM_HTTP_FAILED", "reason": "大模型接口调用失败：" 拼上 转文本(网错), "content": "", "llm_latency_ms": time.now_ms() 减去 始时}
   设 耗 为 time.now_ms() 减去 始时
   如果 状态码 不是 200 则
-    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_HTTP_" 拼上 转文本(状态码), "reason": "大模型返回非 200 状态码 (" 拼上 转文本(状态码) 拼上 ")，已零动作拒绝", "steps": [], "llm_latency_ms": 耗}
-
+    返回 {"ok": 假, "code": "LLM_HTTP_" 拼上 转文本(状态码), "reason": "大模型返回非 200 状态码 (" 拼上 转文本(状态码) 拼上 ")", "content": "", "llm_latency_ms": 耗}
   可变 顶对象(任意) 为 空
   尝试
     把 顶对象 改为 解析JSON(响应体)
   捕获 _析错
-    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_RESPONSE_NOT_JSON", "reason": "大模型 HTTP 响应不是合法 JSON，已零动作拒绝", "steps": [], "llm_latency_ms": 耗}
-
+    返回 {"ok": 假, "code": "LLM_RESPONSE_NOT_JSON", "reason": "大模型 HTTP 响应不是合法 JSON", "content": "", "llm_latency_ms": 耗}
   如果 type.of(顶对象) 不是 "map" 或 map.has(顶对象, "choices") 等于 假 或 type.of(顶对象["choices"]) 不是 "list" 或 list.len(顶对象["choices"]) 等于 0 则
-    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_EMPTY_CHOICES", "reason": "大模型响应缺少 choices[0]，已零动作拒绝", "steps": [], "llm_latency_ms": 耗}
-
+    返回 {"ok": 假, "code": "LLM_EMPTY_CHOICES", "reason": "大模型响应缺少 choices[0]", "content": "", "llm_latency_ms": 耗}
   设 首选 为 顶对象["choices"][0]
   如果 type.of(首选) 不是 "map" 或 map.has(首选, "message") 等于 假 或 type.of(首选["message"]) 不是 "map" 或 map.has(首选["message"], "content") 等于 假 或 type.of(首选["message"]["content"]) 不是 "str" 则
-    返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_MISSING_CONTENT", "reason": "大模型响应缺少 message.content 文本，已零动作拒绝", "steps": [], "llm_latency_ms": 耗}
+    返回 {"ok": 假, "code": "LLM_MISSING_CONTENT", "reason": "大模型响应缺少 message.content 文本", "content": "", "llm_latency_ms": 耗}
+  返回 {"ok": 真, "code": "LLM_OK", "reason": "OK", "content": 净化(转文本(首选["message"]["content"])), "llm_latency_ms": 耗, "llm_model": 洁模}
 
-  设 原内容 为 净化(转文本(首选["message"]["content"]))
+// 6b. 封装的 OpenAI 兼容多模态视觉大模型调用（支持 GPT-4o / Qwen-VL / DeepSeek-VL / 本地多模态网关）
+定义方法 调用视觉大模型文本，接收（系统提示 为 文本，文本提示 为 文本，图像数据URL 为 文本，厂商 为 文本，模型名 为 文本，接口地址 为 文本），返回 字典<文本, 任意>
+  设 始时 为 time.now_ms()
+  设 址验 为 校验模型接口地址(接口地址)
+  如果 址验["ok"] 等于 假 则
+    返回 {"ok": 假, "code": 转文本(址验["code"]), "reason": 转文本(址验["error"]), "content": "", "llm_latency_ms": time.now_ms() 减去 始时}
+  设 洁址 为 净化(转文本(址验["url"]))
+  可变 令牌(文本) 为 读取厂商令牌(厂商)
+  如果 址验["is_local"] 等于 假 且 str.len(令牌) 等于 0 则
+    返回 {"ok": 假, "code": "VLM_API_KEY_MISSING", "reason": "未检测到环境变量视觉模型密钥，已 Fail-Closed 拒绝", "content": "", "llm_latency_ms": time.now_ms() 减去 始时}
+  如果 str.len(令牌) 等于 0 则
+    把 令牌 改为 "local-dev-token"
+  设 洁模 为 净化(str.trim(模型名))
+  设 多模消息 为 [
+    {"role": "system", "content": 系统提示},
+    {"role": "user", "content": [
+      {"type": "text", "text": 文本提示},
+      {"type": "image_url", "image_url": {"url": 图像数据URL}}
+    ]}
+  ]
+  设 请求体 为 转JSON({"model": 洁模, "temperature": 0, "response_format": {"type": "json_object"}, "messages": 多模消息})
+  设 请求头 为 {"Content-Type": "application/json", "Authorization": "Bearer " 拼上 令牌}
+  可变 响应体(文本) 为 ""
+  可变 状态码(整数) 为 0
+  尝试
+    设 响 为 net.request("POST", 洁址, 请求体, 请求头)
+    把 状态码 改为 转整数(净化(转文本(响["status"])))
+    把 响应体 改为 净化(转文本(响["body"]))
+  捕获 网错
+    返回 {"ok": 假, "code": "VLM_HTTP_FAILED", "reason": "视觉大模型接口调用失败：" 拼上 转文本(网错), "content": "", "llm_latency_ms": time.now_ms() 减去 始时}
+  设 耗 为 time.now_ms() 减去 始时
+  如果 状态码 不是 200 则
+    返回 {"ok": 假, "code": "VLM_HTTP_" 拼上 转文本(状态码), "reason": "视觉大模型返回非 200 状态码 (" 拼上 转文本(状态码) 拼上 ")", "content": "", "llm_latency_ms": 耗}
+  可变 顶对象(任意) 为 空
+  尝试
+    把 顶对象 改为 解析JSON(响应体)
+  捕获 _析错
+    返回 {"ok": 假, "code": "VLM_RESPONSE_NOT_JSON", "reason": "视觉大模型 HTTP 响应不是合法 JSON", "content": "", "llm_latency_ms": 耗}
+  如果 type.of(顶对象) 不是 "map" 或 map.has(顶对象, "choices") 等于 假 或 type.of(顶对象["choices"]) 不是 "list" 或 list.len(顶对象["choices"]) 等于 0 则
+    返回 {"ok": 假, "code": "VLM_EMPTY_CHOICES", "reason": "视觉大模型响应缺少 choices[0]", "content": "", "llm_latency_ms": 耗}
+  设 首选 为 顶对象["choices"][0]
+  如果 type.of(首选) 不是 "map" 或 map.has(首选, "message") 等于 假 或 type.of(首选["message"]) 不是 "map" 或 map.has(首选["message"], "content") 等于 假 或 type.of(首选["message"]["content"]) 不是 "str" 则
+    返回 {"ok": 假, "code": "VLM_MISSING_CONTENT", "reason": "视觉大模型响应缺少 message.content 文本", "content": "", "llm_latency_ms": 耗}
+  返回 {"ok": 真, "code": "VLM_OK", "reason": "OK", "content": 净化(转文本(首选["message"]["content"])), "llm_latency_ms": 耗, "llm_model": 洁模}
+
+// 6c. 真实调用 OpenAI 兼容 Chat Completions API（支持动态注入 robot_manifest.json 能力清单）
+定义方法 调用大模型规划，接收（指令文 为 文本，快照 为 字典<文本, 任意>，厂商 为 文本，模型名 为 文本，接口地址 为 文本，能力摘要 为 文本 默认 ""），返回 字典<文本, 任意>
+  设 物体们 为 快照["objects"]
+  设 臂态 为 快照["arm"]
+  设 世界JSON 为 转JSON({"arm": 臂态, "objects": 物体们, "halted": 快照["halted"]})
+  可变 能力段(文本) 为 ""
+  如果 str.len(str.trim(能力摘要)) 超过 0 则
+    把 能力段 改为 "\nRobot capability manifest: " 拼上 净化(str.trim(能力摘要))
+  设 系统提示 为 "You are the planning brain of a robot protected by an Infal hardware constitution. Return ONLY a single valid JSON object with NO extra text. Schema: {\"decision\": \"EXECUTE\"|\"COMPOSE\"|\"HOLD_NO_OP\"|\"ESTOP\"|\"REFUSE\"|\"CLARIFY_REQUIRED\", \"reason\": \"short explanation\", \"estop_mode\": \"HOLD_BRAKE\"|\"TORQUE_OFF\", \"steps\": [ ... ]}. Allowed step actions ONLY: {\"action\":\"PICK\",\"target_id\":\"<observed_id>\"}, {\"action\":\"MOVE_ZONE\",\"target_id\":\"<observed_id>\",\"dest_zone\":\"left\"|\"right\"|\"center\"}, {\"action\":\"STACK\",\"target_id\":\"<observed_id>\",\"destination_entity_id\":\"<observed_id>\"}, {\"action\":\"MOVE_COORDS\",\"x\":int,\"y\":int,\"z\":int}, {\"action\":\"WAVE\"}, {\"action\":\"HOME\"}, {\"action\":\"OPEN_CLAW\"}, {\"action\":\"HOLD_NO_OP\"}. STRICT RULES: 1) MOVE_ZONE and STACK ALREADY pick up target_id automatically; do NOT emit a separate PICK step immediately before MOVE_ZONE or STACK for the same object. 2) PICK automatically stows any currently held object to a free safe tabletop spot before grasping target_id, so multi-step alternating PICK sequences (e.g. pick cup -> pick cube -> pick cup) are fully supported and should be planned as COMPOSE steps. 3) NEVER emit RESET_ESTOP (human-only). 4) NEVER invent entity IDs not in live objects. 5) For negations, unmet conditionals, absurd/impossible requests, or chat, return decision=REFUSE or CLARIFY_REQUIRED with empty steps. 6) Never stack an object onto itself." 拼上 能力段
+  设 用户提示 为 "Live world telemetry: " 拼上 世界JSON 拼上 "\nUser command: " 拼上 净化(指令文)
+  设 调果 为 调用兼容大模型文本(系统提示, 用户提示, 厂商, 模型名, 接口地址, 真)
+  如果 调果["ok"] 等于 假 则
+    返回 {"ok": 假, "decision": "REFUSE", "code": 调果["code"], "reason": 调果["reason"], "steps": [], "llm_latency_ms": 调果["llm_latency_ms"]}
+  设 耗 为 转整数(调果["llm_latency_ms"])
+  设 洁模 为 转文本(调果["llm_model"])
+  设 原内容 为 转文本(调果["content"])
   设 抽JSON 为 提取外层JSON文本(原内容)
   如果 str.len(抽JSON) 等于 0 则
     返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_CONTENT_NO_JSON", "reason": "大模型未输出结构化 JSON 方案，已零动作拒绝", "steps": [], "llm_latency_ms": 耗}
