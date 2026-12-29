@@ -229,10 +229,25 @@
       返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_UNSUPPORTED_ACTION", "reason": "大模型输出未授权动作原语 '" 拼上 动 拼上 "'，已零动作拒绝", "steps": []}
     把 序 改为 序 加上 1
 
+  // 自动折叠紧邻冗余的 PICK(X) + MOVE_ZONE(X)/STACK(X)：因为 MOVE_ZONE 与 STACK 内部已自动原子拾取，减少一半冗余通信与延迟
+  可变 精简步们(列表<字典<文本, 任意>>) 为 []
+  可变 缩序(整数) 为 0
+  当 缩序 低于 list.len(洁步们) 时
+    设 当前步 为 洁步们[缩序]
+    可变 跳过冗余拾(布尔) 为 假
+    如果 转文本(当前步["action"]) 等于 "PICK" 且 (缩序 加上 1) 低于 list.len(洁步们) 则
+      设 下步 为 洁步们[缩序 加上 1]
+      设 下动 为 转文本(下步["action"])
+      如果 (下动 等于 "MOVE_ZONE" 或 下动 等于 "STACK") 且 map.has(下步, "target_id") 等于 真 且 str.lower(转文本(当前步["target_id"])) 等于 str.lower(转文本(下步["target_id"])) 则
+        把 跳过冗余拾 改为 真
+    如果 跳过冗余拾 等于 假 则
+      向 精简步们 追加 当前步
+    把 缩序 改为 缩序 加上 1
+
   可变 终决(文本) 为 "EXECUTE"
-  如果 list.len(洁步们) 超过 1 则
+  如果 list.len(精简步们) 超过 1 则
     把 终决 改为 "COMPOSE"
-  返回 {"ok": 真, "decision": 终决, "code": "LLM_PLAN_VERIFIED", "reason": 说明, "step_count": list.len(洁步们), "steps": 洁步们}
+  返回 {"ok": 真, "decision": 终决, "code": "LLM_PLAN_VERIFIED", "reason": 说明, "step_count": list.len(精简步们), "steps": 精简步们}
 
 // 6. 真实调用 OpenAI 兼容 Chat Completions API（支持 DeepSeek / OpenAI / DashScope / 本地兼容端点）
 定义方法 调用大模型规划，接收（指令文 为 文本，快照 为 字典<文本, 任意>，厂商 为 文本，模型名 为 文本，接口地址 为 文本），返回 字典<文本, 任意>
@@ -250,7 +265,7 @@
   设 物体们 为 快照["objects"]
   设 臂态 为 快照["arm"]
   设 世界JSON 为 转JSON({"arm": 臂态, "objects": 物体们, "halted": 快照["halted"]})
-  设 系统提示 为 "You are the planning brain of a RoArm-M2-S robot arm protected by an Infal hardware constitution. Return ONLY a single valid JSON object with NO extra text. Schema: {\"decision\": \"EXECUTE\"|\"COMPOSE\"|\"HOLD_NO_OP\"|\"ESTOP\"|\"REFUSE\"|\"CLARIFY_REQUIRED\", \"reason\": \"short explanation\", \"estop_mode\": \"HOLD_BRAKE\"|\"TORQUE_OFF\", \"steps\": [ ... ]}. Allowed step actions ONLY: {\"action\":\"PICK\",\"target_id\":\"<observed_id>\"}, {\"action\":\"PLACE_ZONE\",\"target_id\":\"<observed_id>\",\"zone\":\"left\"|\"right\"|\"center\"}, {\"action\":\"STACK\",\"target_id\":\"<observed_id>\",\"destination_entity_id\":\"<observed_id>\"}, {\"action\":\"MOVE_COORD\",\"x\":int,\"y\":int,\"z\":int}, {\"action\":\"WAVE\"}, {\"action\":\"HOME\"}, {\"action\":\"OPEN_CLAW\"}, {\"action\":\"HOLD_NO_OP\"}. STRICT RULES: 1) NEVER emit RESET_ESTOP (human-only). 2) NEVER invent entity IDs not in live objects. 3) For negations, unmet conditionals, absurd/impossible requests, or chat, return decision=REFUSE or CLARIFY_REQUIRED with empty steps. 4) Never stack an object onto itself."
+  设 系统提示 为 "You are the planning brain of a RoArm-M2-S robot arm protected by an Infal hardware constitution. Return ONLY a single valid JSON object with NO extra text. Schema: {\"decision\": \"EXECUTE\"|\"COMPOSE\"|\"HOLD_NO_OP\"|\"ESTOP\"|\"REFUSE\"|\"CLARIFY_REQUIRED\", \"reason\": \"short explanation\", \"estop_mode\": \"HOLD_BRAKE\"|\"TORQUE_OFF\", \"steps\": [ ... ]}. Allowed step actions ONLY: {\"action\":\"PICK\",\"target_id\":\"<observed_id>\"}, {\"action\":\"MOVE_ZONE\",\"target_id\":\"<observed_id>\",\"dest_zone\":\"left\"|\"right\"|\"center\"}, {\"action\":\"STACK\",\"target_id\":\"<observed_id>\",\"destination_entity_id\":\"<observed_id>\"}, {\"action\":\"MOVE_COORDS\",\"x\":int,\"y\":int,\"z\":int}, {\"action\":\"WAVE\"}, {\"action\":\"HOME\"}, {\"action\":\"OPEN_CLAW\"}, {\"action\":\"HOLD_NO_OP\"}. STRICT RULES: 1) MOVE_ZONE and STACK ALREADY pick up target_id automatically; do NOT emit a separate PICK step immediately before MOVE_ZONE or STACK for the same object. 2) NEVER emit RESET_ESTOP (human-only). 3) NEVER invent entity IDs not in live objects. 4) For negations, unmet conditionals, absurd/impossible requests, or chat, return decision=REFUSE or CLARIFY_REQUIRED with empty steps. 5) Never stack an object onto itself."
   设 用户提示 为 "Live world telemetry: " 拼上 世界JSON 拼上 "\nUser command: " 拼上 净化(指令文)
   设 洁模 为 净化(str.trim(模型名))
   设 请求体 为 转JSON({"model": 洁模, "temperature": 0, "response_format": {"type": "json_object"}, "messages": [{"role": "system", "content": 系统提示}, {"role": "user", "content": 用户提示}]})
@@ -259,7 +274,8 @@
   可变 响应体(文本) 为 ""
   可变 状态码(整数) 为 0
   尝试
-    设 响 为 net.post(洁址, 请求体, 请求头)
+    // 使用 net.request("POST", url, body, headers) 显式透传 Authorization 与 Content-Type 请求头（兼容新旧全部 Infal 运行时）
+    设 响 为 net.request("POST", 洁址, 请求体, 请求头)
     把 状态码 改为 转整数(净化(转文本(响["status"])))
     把 响应体 改为 净化(转文本(响["body"]))
   捕获 网错
@@ -309,6 +325,11 @@
   // 1) 合规多步自由组合方案必须通过门禁并规范化
   设 佳案 为 校验大模型规划方案({"decision": "COMPOSE", "reason": "整理桌面并叠放", "steps": [{"action": "PLACE_ZONE", "target_id": "blue_cup", "zone": "left"}, {"action": "STACK", "target_id": "yellow_cube", "destination_entity_id": "blue_cup"}, {"action": "WAVE"}]}, 桌面)
   断言 佳案["ok"] 等于 真 且 佳案["decision"] 等于 "COMPOSE" 且 list.len(佳案["steps"]) 等于 3，说明 "合规三步 LLM 方案应通过"
+  // 1b) 紧邻冗余 PICK(X)+MOVE_ZONE(X)/STACK(X) 必须折叠去重，而 PICK(X)+WAVE 保持原样
+  设 冗6 为 校验大模型规划方案({"decision": "COMPOSE", "steps": [{"action": "PICK", "target_id": "blue_cup"}, {"action": "PLACE_ZONE", "target_id": "blue_cup", "zone": "left"}, {"action": "PICK", "target_id": "water_bottle"}, {"action": "PLACE_ZONE", "target_id": "water_bottle", "zone": "right"}, {"action": "PICK", "target_id": "yellow_cube"}, {"action": "STACK", "target_id": "yellow_cube", "destination_entity_id": "blue_cup"}]}, 桌面)
+  断言 冗6["ok"] 等于 真 且 list.len(冗6["steps"]) 等于 3 且 冗6["steps"][0]["action"] 等于 "MOVE_ZONE" 且 冗6["steps"][2]["action"] 等于 "STACK"，说明 "6 步冗余 PICK 方案应折叠为 3 步紧凑方案"
+  设 拾挥 为 校验大模型规划方案({"decision": "COMPOSE", "steps": [{"action": "PICK", "target_id": "blue_cup"}, {"action": "WAVE"}]}, 桌面)
+  断言 拾挥["ok"] 等于 真 且 list.len(拾挥["steps"]) 等于 2 且 拾挥["steps"][0]["action"] 等于 "PICK"，说明 "非冗余 PICK+WAVE 不得被误删"
   // 2) AI 试图自行解除急停必须无条件硬阻断
   设 越权 为 校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "RESET_ESTOP"}]}, 桌面)
   断言 越权["ok"] 等于 假 且 越权["code"] 等于 "AI_ESTOP_RESET_FORBIDDEN"，说明 "LLM 严禁下发 RESET_ESTOP"
