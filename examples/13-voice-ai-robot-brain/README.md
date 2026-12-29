@@ -38,8 +38,8 @@ flowchart LR
 | [`roarm_constitution.infal`](roarm_constitution.infal) | Pure Infal | Unbypassable 3D workspace fence, µm Liang-Barsky continuous path check, µm drop clearance, `T:105` physical read-back, latched E-stop & `TORQUE_OFF` preservation |
 | [`llm_planner.infal`](llm_planner.infal) | Pure Infal | Real OpenAI-compatible LLM planner (`DeepSeek` / `OpenAI` / `DashScope` / local `127.0.0.1`) + Zero-Trust Constitutional Plan Gate (`AI_ESTOP_RESET_FORBIDDEN`, entity whitelist, anti-SSRF) |
 | [`intent_gate.infal`](intent_gate.infal) | Pure Infal | Offline fallback intent disambiguation, zero-motion refusal gate, negated-reset protection, and atomic multi-step planner |
-| [`brain.infal`](brain.infal) | Pure Infal | Native `infal serve` robot brain microservice (10 JPMS-locked APIs, SQLite WAL config/history, SHA-256 hash-chained audit, Fail-Closed telemetry guard) |
-| [`tests/test_demo13.infal`](tests/test_demo13.infal) | Pure Infal | Declarative unit, property (3×64 cases), and formal contract test suite (`infal test tests/test_demo13.infal --no-ai`, **23/23 PASS**) |
+| [`brain.infal`](brain.infal) | Pure Infal | Native `infal serve` robot brain microservice (11 JPMS-locked APIs, SQLite WAL config/history, SHA-256 hash-chained audit, Fail-Closed telemetry guard) |
+| [`tests/test_demo13.infal`](tests/test_demo13.infal) | Pure Infal | Declarative unit, property (3×64 cases), and formal contract test suite (`infal test tests/test_demo13.infal --no-ai`, **25/25 PASS**) |
 | [`web/index.html`](web/index.html) | HTML/JS | Real-time 2D top-down + Z-axis side-view console hosted natively by `infal serve brain.infal --web web` |
 | [`roarm_constitution_pack.json`](roarm_constitution_pack.json) | JSON | Studio-importable external constitution pack for `infal studio` |
 | [`constitution_profile.json`](constitution_profile.json) | JSON | L1/L2/L3 hardware calibration profile |
