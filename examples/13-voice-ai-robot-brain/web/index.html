@@ -73,7 +73,7 @@
     <button class="btn-ghost" onclick="openClaw()">✋ 安全松爪</button>
     <button class="btn-amber" onclick="triggerHoldBrake()">⏸️ 悬停锁止</button>
     <button class="btn-red" onclick="triggerEstop()">🛑 物理卸力</button>
-    <button class="btn-green" onclick="triggerEstopReset()">🔓 人工复位急停</button>
+    <button id="estopResetBtn" class="btn-green" onclick="triggerEstopReset()" disabled title="等待设备遥测同步有效急停代次 (estopEpoch) 后启用">🔓 人工复位急停</button>
   </div>
 </header>
 
@@ -183,13 +183,23 @@ async function sendCmd(overrideText) {
 }
 
 let LAST_OBSERVED_ESTOP_EPOCH = -1;
+function updateResetButtonState() {
+  const btn = document.getElementById('estopResetBtn');
+  if (!btn) return;
+  const ready = (typeof LAST_OBSERVED_ESTOP_EPOCH === 'number' && Number.isInteger(LAST_OBSERVED_ESTOP_EPOCH) && LAST_OBSERVED_ESTOP_EPOCH >= 0);
+  btn.disabled = !ready;
+  btn.title = ready
+    ? `当前设备急停代次 estopEpoch=${LAST_OBSERVED_ESTOP_EPOCH}（复位将绑定此代次防并发覆盖）`
+    : '等待设备遥测同步有效急停代次 (estopEpoch) 后启用';
+}
 async function triggerHoldBrake() { renderCard('⏸️ 一级悬停锁止急停', await apiCall('/api/hold_brake', {})); pollState(); }
 async function triggerEstop() { renderCard('🛑 二级物理卸力急停', await apiCall('/api/estop', {})); pollState(); }
 async function triggerEstopReset() {
-  const payload = { human_confirmed: true };
-  if (typeof LAST_OBSERVED_ESTOP_EPOCH === 'number' && LAST_OBSERVED_ESTOP_EPOCH >= 0) {
-    payload.expected_estop_epoch = LAST_OBSERVED_ESTOP_EPOCH;
+  if (!(typeof LAST_OBSERVED_ESTOP_EPOCH === 'number' && Number.isInteger(LAST_OBSERVED_ESTOP_EPOCH) && LAST_OBSERVED_ESTOP_EPOCH >= 0)) {
+    renderCard('🔓 人工显式复位急停', { ok: false, blocked: true, code: 'ESTOP_EPOCH_REQUIRED', error: '尚未从设备遥测取得有效急停代次 (estopEpoch)，已禁止无代次盲目复位' });
+    return;
   }
+  const payload = { human_confirmed: true, expected_estop_epoch: LAST_OBSERVED_ESTOP_EPOCH };
   renderCard('🔓 人工显式复位急停', await apiCall('/api/estop_reset', payload));
   pollState();
 }
@@ -281,9 +291,12 @@ async function pollState() {
     const st = await apiCall('/api/state', null, 'GET');
     const snap = st.snapshot || {};
     const arm = snap.arm || { x: 235, y: 0, z: 234, grip_pct: 0, estop: false, estop_mode: 'NONE', estop_epoch: -1 };
-    if (typeof arm.estop_epoch === 'number' && arm.estop_epoch >= 0) {
+    if (snap.online && !snap.conflict && typeof arm.estop_epoch === 'number' && Number.isInteger(arm.estop_epoch) && arm.estop_epoch >= 0) {
       LAST_OBSERVED_ESTOP_EPOCH = arm.estop_epoch;
+    } else {
+      LAST_OBSERVED_ESTOP_EPOCH = -1;
     }
+    updateResetButtonState();
     document.getElementById('tx').textContent = arm.x;
     document.getElementById('ty').textContent = arm.y;
     document.getElementById('tz').textContent = arm.z;
@@ -308,7 +321,10 @@ async function pollState() {
     if (crashes.length > 0) { ca.style.display = 'block'; ca.textContent = '🚨 物理事件：' + crashes[crashes.length-1].reason; }
     else { ca.style.display = 'none'; }
     renderCanvas(st.sim, arm);
-  } catch (e) {}
+  } catch (e) {
+    LAST_OBSERVED_ESTOP_EPOCH = -1;
+    updateResetButtonState();
+  }
 }
 
 let recognition = null, micOn = false;

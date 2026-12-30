@@ -35,7 +35,7 @@ Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8088/api/hardware_prefligh
 - `device_online`：`T:105` 遥测在线，RTT 稳定（局域网建议 `< 50ms`）。
 - `pose_in_safe_envelope`：当前机械臂末端位于 `Z ∈ [30, 420]mm`、`R <= 460mm` 且不在红色禁区。
 - `torque_and_telemetry_consistent`：四轴扭矩状态一致且无硬件报错。
-- `estop_dry_run`：一级悬停锁止（`HOLD_BRAKE`）已确认生效；为杜绝自动复电竞争风险，预检**不会自动解除急停**（返回 `requires_human_reset: true`），请在确认现场安全后显式调用 `POST /api/estop_reset {"human_confirmed": true}` 完成人工复位闭环。
+- `estop_dry_run`：一级悬停锁止（`HOLD_BRAKE`）已确认生效；为杜绝自动复电竞争风险，预检**不会自动解除急停**（返回 `requires_human_reset: true`），请在确认现场安全后从 `/api/state` 读取当前 `estop_epoch` 并显式调用 `POST /api/estop_reset {"human_confirmed": true, "expected_estop_epoch": <当前代次>}` 完成人工复位闭环。
 
 ## 4. 俯视 USB 摄像头标定与手眼微调
 
