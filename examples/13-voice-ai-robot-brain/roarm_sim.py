@@ -44,6 +44,7 @@ class RoArmSimState:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.epoch: int = 0
+        self.estop_epoch: int = 0
         self._event_seq: int = 0
         self.reset()
 
@@ -55,6 +56,7 @@ class RoArmSimState:
     def reset(self) -> None:
         with self.lock:
             self.epoch += 1
+            self.estop_epoch += 1
             self.x = 235.0
             self.y = 0.0
             self.z = 234.0
@@ -285,6 +287,7 @@ class RoArmSimState:
                     "torqueLock": self.torque_lock,
                     "estop": self.estop_active,
                     "estopMode": self.estop_mode,
+                    "estopEpoch": self.estop_epoch,
                     "supportZ": self._current_support_z(),
                 }
 
@@ -311,23 +314,63 @@ class RoArmSimState:
                             "torqueLock": False,
                             "estop": True,
                             "estopMode": "TORQUE_OFF",
+                            "estopEpoch": self.estop_epoch,
                         }
+                    self.estop_epoch += 1
                     self.torque_lock = True
                     self.estop_active = True
                     self.estop_mode = "HOLD_BRAKE"
                     self.cmd_log.append({"time": now_str, "T": 210, "cmd": 1, "hold": 1, "note": "一级悬停锁止急停 (保持力矩防坠落)"})
                     if len(self.cmd_log) > 60:
                         del self.cmd_log[0]
-                    return {"ok": True, "T": 210, "torqueLock": True, "estop": True, "estopMode": "HOLD_BRAKE"}
-                self.torque_lock = (val == 1)
-                self.estop_active = (val == 0)
-                self.estop_mode = "TORQUE_OFF" if self.estop_active else "NONE"
-                if self.estop_active:
+                    return {"ok": True, "T": 210, "torqueLock": True, "estop": True, "estopMode": "HOLD_BRAKE", "estopEpoch": self.estop_epoch}
+                if val == 0:
+                    self.estop_epoch += 1
+                    self.torque_lock = False
+                    self.estop_active = True
+                    self.estop_mode = "TORQUE_OFF"
                     self._update_grip(1.50, is_estop=True)
-                self.cmd_log.append({"time": now_str, "T": 210, "cmd": val, "note": "二级硬件扭矩锁卸力急停" if val == 0 else "显式复位急停并恢复扭矩锁"})
+                    self.cmd_log.append({"time": now_str, "T": 210, "cmd": 0, "note": "二级硬件扭矩锁卸力急停"})
+                    if len(self.cmd_log) > 60:
+                        del self.cmd_log[0]
+                    return {"ok": True, "T": 210, "torqueLock": False, "estop": True, "estopMode": "TORQUE_OFF", "estopEpoch": self.estop_epoch}
+                # Explicit human E-stop reset (T:210 cmd=1 hold=0): enforce monotonic estopEpoch fencing token if supplied!
+                if "expectedEstopEpoch" in cmd and cmd.get("expectedEstopEpoch") is not None:
+                    raw_exp = cmd.get("expectedEstopEpoch")
+                    if isinstance(raw_exp, bool) or not isinstance(raw_exp, int):
+                        return {
+                            "ok": False,
+                            "T": 210,
+                            "error": "INVALID_ESTOP_RESET_EPOCH",
+                            "torqueLock": self.torque_lock,
+                            "estop": self.estop_active,
+                            "estopMode": self.estop_mode,
+                            "estopEpoch": self.estop_epoch,
+                        }
+                    if raw_exp != self.estop_epoch:
+                        self.cmd_log.append({
+                            "time": now_str, "T": 210, "cmd": 1, "hold": 0, "blocked": True,
+                            "note": f"拒收过期人工复位授权 (expected={raw_exp} != current={self.estop_epoch})",
+                        })
+                        if len(self.cmd_log) > 60:
+                            del self.cmd_log[0]
+                        return {
+                            "ok": False,
+                            "T": 210,
+                            "error": "STALE_ESTOP_RESET_EPOCH",
+                            "torqueLock": self.torque_lock,
+                            "estop": self.estop_active,
+                            "estopMode": self.estop_mode,
+                            "estopEpoch": self.estop_epoch,
+                            "expectedEstopEpoch": raw_exp,
+                        }
+                self.torque_lock = True
+                self.estop_active = False
+                self.estop_mode = "NONE"
+                self.cmd_log.append({"time": now_str, "T": 210, "cmd": 1, "note": "显式复位急停并恢复扭矩锁"})
                 if len(self.cmd_log) > 60:
                     del self.cmd_log[0]
-                return {"ok": True, "T": 210, "torqueLock": self.torque_lock, "estop": self.estop_active, "estopMode": self.estop_mode}
+                return {"ok": True, "T": 210, "torqueLock": True, "estop": False, "estopMode": "NONE", "estopEpoch": self.estop_epoch}
 
             # ISO 13850 Latched E-Stop: NEVER auto-clear E-stop on subsequent motion/grip/home frames!
             if t_code in (100, 104, 1041, 106) and (self.estop_active or not self.torque_lock):
@@ -472,6 +515,7 @@ class RoArmSimState:
                     "torque_lock": self.torque_lock,
                     "estop": self.estop_active,
                     "estop_mode": self.estop_mode,
+                    "estop_epoch": self.estop_epoch,
                     "joints": self._compute_joints(),
                 },
                 "objects": copy.deepcopy(self.objects),
