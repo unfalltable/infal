@@ -9,7 +9,7 @@
 底线：禁止整数溢出
 底线：最大步数 2000000
 底线：最大本地操作 500000
-底线：最大外部调用 800
+底线：最大外部调用 1200
 底线：允许域名 "127.0.0.1"
 底线：允许域名 "192.168.4.1"
 底线：允许域名 "api.deepseek.com"
@@ -1483,9 +1483,23 @@
   尝试
     把 果 改为 宪法.安全复位空爪(设备地址)
   捕获 错
+    设 错文 为 转文本(错)
+    如果 str.contains(错文, "MOTION_BLOCKED_TORQUE_OFF_UNCONFIRMED") 等于 真 则
+      设 阻包1 为 {"ok": 假, "blocked": 真, "code": "MOTION_BLOCKED_TORQUE_OFF_UNCONFIRMED", "error": "张爪途中检测到未确认二级卸力请求，已立即零续发阻断：" 拼上 错文, "elapsed_ms": time.now_ms() 减去 开始时}
+      设 _审阻1 为 追加大脑审计("open_claw_blocked_estop_latch", 阻包1)
+      返回 阻包1
+    如果 str.contains(错文, "MOTION_BLOCKED_TORQUE_OFF_LATCHED") 等于 真 则
+      设 阻包2 为 {"ok": 假, "blocked": 真, "code": "MOTION_BLOCKED_TORQUE_OFF_LATCHED", "error": "张爪途中检测到二级卸力锁存，已立即零续发阻断：" 拼上 错文, "elapsed_ms": time.now_ms() 减去 开始时}
+      设 _审阻2 为 追加大脑审计("open_claw_blocked_estop_latch", 阻包2)
+      返回 阻包2
     设 _兜 为 触发受保故障锁止(设备地址)
-    返回 {"ok": 假, "blocked": 真, "code": "OPEN_CLAW_BLOCKED", "error": 转文本(错), "elapsed_ms": time.now_ms() 减去 开始时}
+    返回 {"ok": 假, "blocked": 真, "code": "OPEN_CLAW_BLOCKED", "error": 错文, "elapsed_ms": time.now_ms() 减去 开始时}
   设 后照 为 采集世界快照(设备地址)
+  设 后门禁 为 校验允许普通运动门禁(后照)
+  如果 后门禁["ok"] 等于 假 则
+    设 末阻包 为 {"ok": 假, "blocked": 真, "code": 转文本(后门禁["code"]), "error": "张爪结束核验检测到急停/软卸力锁存，拒绝报告成功：" 拼上 转文本(后门禁["reason"]), "elapsed_ms": time.now_ms() 减去 开始时}
+    设 _审末阻 为 追加大脑审计("open_claw_blocked_post_latch", 末阻包)
+    返回 末阻包
   设 完验 为 核验执行后物理完整性(前照, 后照)
   如果 完验["ok"] 等于 假 则
     设 _兜2 为 触发受保故障锁止(设备地址)
@@ -1691,6 +1705,17 @@
     把 序 改为 序 加上 1
   设 执果 为 技能工坊.执行已验真动态技能(净化(skill_id), 设备地址, 洁参们)
   如果 执果["ok"] 等于 假 则
+    设 错因文 为 转文本(执果["reason"])
+    如果 str.contains(错因文, "MOTION_BLOCKED_TORQUE_OFF_UNCONFIRMED") 等于 真 则
+      设 停包1 为 {"ok": 假, "blocked": 真, "code": "MOTION_BLOCKED_TORQUE_OFF_UNCONFIRMED", "skill_id": 净化(skill_id), "reason": "动态技能执行途中检测到未确认二级卸力请求，已于宪法单点正门立即阻断后续动作：" 拼上 错因文, "elapsed_ms": time.now_ms() 减去 开始时}
+      设 _审停1 为 追加大脑审计("dynamic_skill_stopped_estop_latch", 停包1)
+      设 _记停1 为 记录大脑历史("run_skill:" 拼上 净化(skill_id), 假, 真, "MOTION_BLOCKED_TORQUE_OFF_UNCONFIRMED", 停包1)
+      返回 停包1
+    如果 str.contains(错因文, "MOTION_BLOCKED_TORQUE_OFF_LATCHED") 等于 真 则
+      设 停包2 为 {"ok": 假, "blocked": 真, "code": "MOTION_BLOCKED_TORQUE_OFF_LATCHED", "skill_id": 净化(skill_id), "reason": "动态技能执行途中检测到二级卸力锁存，已于宪法单点正门立即阻断后续动作：" 拼上 错因文, "elapsed_ms": time.now_ms() 减去 开始时}
+      设 _审停2 为 追加大脑审计("dynamic_skill_stopped_estop_latch", 停包2)
+      设 _记停2 为 记录大脑历史("run_skill:" 拼上 净化(skill_id), 假, 真, "MOTION_BLOCKED_TORQUE_OFF_LATCHED", 停包2)
+      返回 停包2
     // 若技能已进入运行期并被宪法/物理故障中止（SKILL_RUNTIME_INTERCEPTED），立即触发受保故障锁止，严禁留臂带电悬停！
     可变 锁态(文本) 为 "NONE"
     如果 转文本(执果["code"]) 等于 "SKILL_RUNTIME_INTERCEPTED" 则
@@ -1699,6 +1724,12 @@
     设 _记败 为 记录大脑历史("run_skill:" 拼上 净化(skill_id), 假, 真, 转文本(执果["code"]), 执果)
     返回 执果
   设 后照 为 采集世界快照(设备地址)
+  设 后门禁 为 校验允许普通运动门禁(后照)
+  如果 后门禁["ok"] 等于 假 则
+    设 尾停包 为 {"ok": 假, "blocked": 真, "code": 转文本(后门禁["code"]), "skill_id": 执果["skill_id"], "reason": "动态技能执行期间触发了急停或卸力锁存，拒绝报告成功：" 拼上 转文本(后门禁["reason"]), "elapsed_ms": time.now_ms() 减去 开始时}
+    设 _审尾停 为 追加大脑审计("dynamic_skill_stopped_post_latch", 尾停包)
+    设 _记尾停 为 记录大脑历史("run_skill:" 拼上 净化(skill_id), 假, 真, 转文本(后门禁["code"]), 尾停包)
+    返回 尾停包
   设 完验 为 核验执行后物理完整性(前照, 后照)
   如果 完验["ok"] 等于 假 则
     设 _兜 为 触发受保故障锁止(设备地址)

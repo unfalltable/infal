@@ -125,7 +125,7 @@
     向 违例们 追加 "BYPASS_FORBIDDEN_FS: 动态技能严禁直接读写文件系统"
   如果 regex.match("proc\\.(?:exec|spawn|env)\\s*\\(", 去串正文) 等于 真 则
     向 违例们 追加 "BYPASS_FORBIDDEN_PROC: 动态技能严禁派生子进程或读取宿主机环境变量"
-  如果 regex.match("(?:改数据|建表|删数据|查数据|db\\.)", 去串正文) 等于 真 则
+  如果 regex.match("(?:改数据|建表|删数据|查数据|开启事务|提交事务|回滚事务|db\\.)", 去串正文) 等于 真 则
     向 违例们 追加 "BYPASS_FORBIDDEN_DB: 动态技能严禁直接操作大脑审计数据库"
   如果 str.contains(正文低, "/js") 等于 真 或 str.contains(正文, "安全复位急停") 等于 真 或 str.contains(正文低, "reset_estop") 等于 真 则
     向 违例们 追加 "BYPASS_FORBIDDEN_PRIVILEGE: 严禁包含原始 /js 硬件旁路或 AI 越权解除急停 (RESET_ESTOP)"
