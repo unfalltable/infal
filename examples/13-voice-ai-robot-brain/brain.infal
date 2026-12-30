@@ -1536,7 +1536,11 @@
   设 标文 为 读取配置项("vision_calib_model")
   向 检项们 追加 {"id": "vision_calibration_present", "ok": str.len(标文) 超过 0, "detail": "offsets=" 拼上 转JSON(偏图)}
 
-  // 可选真机非破坏性急停/人工复位回路自测（统一经 判定悬停通电安全 核验，杜绝真机固件省略 estop/torqueLock 时在软锁存卸力态误发 HOLD_BRAKE 重新通电！）
+  // 可选真机非破坏性急停锁止自测：
+  //   1) 执行前经 判定悬停通电安全 核验正向通电条件；
+  //   2) 下发 HOLD_BRAKE 后回读锁照，严格区分自身悬停 (estop_mode=="HOLD_BRAKE" & torque_lock==true & 零新增事故/代次/软锁存) 与外部卸力 (TORQUE_OFF)；
+  //   3) 严禁自动调用 宪法.安全复位急停 复电（从机制上彻底消灭读遥测后并发卸力的 TOCTOU 复电风险），保持锁止态交由人类显式调用 /api/estop_reset(human_confirmed=true) 复位！
+  可变 需人工复位(布尔) 为 假
   如果 净化(dry_run_estop) 等于 真 则
     设 悬判 为 判定悬停通电安全(照, 读取卸力锁存())
     如果 照["online"] 等于 假 或 照["halted"] 等于 真 或 转文本(悬判["decision"]) 不是 "ALLOW_HOLD_BRAKE" 则
@@ -1548,26 +1552,31 @@
       尝试
         设 _锁 为 宪法.机械臂悬停锁止(设备地址)
         设 锁照 为 采集世界快照(设备地址)
-        如果 锁照["halted"] 等于 真 则
-          设 _复 为 宪法.安全复位急停(设备地址)
-          设 _清 为 写入卸力锁存(假)
-          设 复照 为 采集世界快照(设备地址)
-          如果 复照["halted"] 等于 假 则
-            把 演稳 改为 真
-            把 演述 改为 "HOLD_BRAKE 锁止与人工显式复位回路全部确认闭环"
-          否则
-            把 演述 改为 "复位后设备仍处于急停态"
+        设 软卸 为 读取卸力锁存()
+        设 锁臂 为 锁照["arm"]
+        设 锁模 为 转文本(锁臂["estop_mode"])
+        如果 锁照["online"] 等于 假 或 锁照["conflict"] 等于 真 则
+          把 演述 改为 "悬停演练后设备离线或遥测冲突，严禁自动复电：" 拼上 转文本(锁照["error"])
+        否则 如果 软卸 等于 真 或 锁模 等于 "TORQUE_OFF" 或 锁臂["torque_lock"] 等于 假 则
+          把 演述 改为 "悬停演练期间检测到外部二级卸力急停 (TORQUE_OFF / torque_lock=false)，已严守卸力锁存绝不自动复电"
+        否则 如果 转整数(锁照["epoch"]) 不是 转整数(照["epoch"]) 或 转整数(锁照["crash_total"]) 不是 转整数(照["crash_total"]) 或 转整数(锁照["drop_total"]) 不是 转整数(照["drop_total"]) 则
+          把 演述 改为 "悬停演练期间检测到设备复位或物理事故，已中止预检且绝不自动复电"
+        否则 如果 锁照["halted"] 等于 真 且 锁模 等于 "HOLD_BRAKE" 且 锁臂["torque_lock"] 等于 真 则
+          把 演稳 改为 真
+          把 需人工复位 改为 真
+          把 演述 改为 "HOLD_BRAKE 一级悬停锁止已确认生效；为杜绝自动复电竞争风险，预检严禁自动解除急停，请人工确认安全后显式调用 /api/estop_reset(human_confirmed=true) 复位"
         否则
-          把 演述 改为 "发送 HOLD_BRAKE 后未观测到急停锁存状态"
+          把 演述 改为 "发送 HOLD_BRAKE 后未观测到预期的 HOLD_BRAKE 锁止状态 (estop_mode=" 拼上 锁模 拼上 ")"
       捕获 演错
         把 演述 改为 转文本(演错)
-      向 检项们 追加 {"id": "estop_dry_run", "ok": 演稳, "detail": 演述}
+      向 检项们 追加 {"id": "estop_dry_run", "ok": 演稳, "requires_human_reset": 需人工复位, "detail": 演述}
       如果 演稳 等于 假 则
         把 全部通过 改为 假
 
   设 报包 为 {
     "ok": 全部通过,
     "ready_for_hardware": 全部通过,
+    "requires_human_reset": 需人工复位,
     "robot_addr": 设备地址,
     "hardware_mode": 照["hardware_mode"],
     "manifest_id": 清果["manifest"]["robot_id"],
@@ -1576,5 +1585,5 @@
     "checks": 检项们,
     "elapsed_ms": time.now_ms() 减去 始时
   }
-  设 _审 为 追加大脑审计("hardware_preflight", {"ok": 全部通过, "robot_addr": 设备地址, "dry_run_estop": 净化(dry_run_estop) 等于 真})
+  设 _审 为 追加大脑审计("hardware_preflight", {"ok": 全部通过, "requires_human_reset": 需人工复位, "robot_addr": 设备地址, "dry_run_estop": 净化(dry_run_estop) 等于 真})
   返回 报包
