@@ -292,6 +292,26 @@ class RoArmSimState:
                 val = int(cmd.get("cmd", 0))
                 hold_brake = (val == 1 and int(cmd.get("hold", 0)) == 1)
                 if hold_brake:
+                    # ISO 13850 monotonic E-stop escalation: NEVER allow an in-flight/stale Level 1 HOLD_BRAKE
+                    # frame to downgrade Level 2 TORQUE_OFF or re-energize servos (only explicit hold=0 reset may).
+                    if self.estop_mode == "TORQUE_OFF" or (not self.torque_lock):
+                        self.torque_lock = False
+                        self.estop_active = True
+                        self.estop_mode = "TORQUE_OFF"
+                        self.cmd_log.append({
+                            "time": now_str, "T": 210, "cmd": 1, "hold": 1, "blocked": True,
+                            "note": "拒收一级悬停覆盖二级卸力 (TORQUE_OFF 锁存严禁自动复电)",
+                        })
+                        if len(self.cmd_log) > 60:
+                            del self.cmd_log[0]
+                        return {
+                            "ok": False,
+                            "T": 210,
+                            "error": "TORQUE_OFF_LATCHED_REFUSE_HOLD_BRAKE",
+                            "torqueLock": False,
+                            "estop": True,
+                            "estopMode": "TORQUE_OFF",
+                        }
                     self.torque_lock = True
                     self.estop_active = True
                     self.estop_mode = "HOLD_BRAKE"

@@ -520,12 +520,105 @@
 // ============================================================
 // 四、全部走 roarm_constitution.infal 正门的原子执行原语
 // ============================================================
+// 轻量级 T:105 实时通电核验快照（单次 GET，供发 T:210 hold:1 前紧贴硬件执行正向白名单复核，消除 /sim/state 或 LLM 耗时造成的 TOCTOU 窗口）
+定义方法 采集轻态通电核验快照，只读，接收（设备地址 为 文本），返回 字典<文本, 任意>
+  设 洁址 为 净化(设备地址)
+  可变 在线(布尔) 为 假
+  可变 遥体(字典<文本, 任意>) 为 {}
+  可变 错因(文本) 为 ""
+  尝试
+    设 遥响 为 net.get("http://" 拼上 洁址 拼上 "/js?json=%7B%22T%22:105%7D")
+    设 态码 为 转整数(净化(转文本(遥响["status"])))
+    如果 态码 等于 200 则
+      设 析 为 解析JSON(净化(转文本(遥响["body"])))
+      如果 type.of(析) 等于 "map" 则
+        把 遥体 改为 析
+        把 在线 改为 真
+      否则
+        把 错因 改为 "TELEMETRY_NON_MAP"
+    否则
+      把 错因 改为 "TELEMETRY_HTTP_" 拼上 转文本(态码)
+  捕获 _轻离线
+    把 在线 改为 假
+    把 错因 改为 "DEVICE_OFFLINE_OR_TIMEOUT"
+  如果 在线 等于 假 则
+    返回 {"online": 假, "halted": 真, "conflict": 真, "has_torque_status": 假, "error": 错因, "arm": {"estop": 真, "torque_lock": 假, "estop_mode": "OFFLINE"}}
+  设 轴验 为 校验四轴与扭矩一致性(遥体)
+  可变 急模(文本) 为 "NONE"
+  如果 map.has(遥体, "estopMode") 等于 真 且 type.of(遥体["estopMode"]) 等于 "str" 则
+    把 急模 改为 转文本(遥体["estopMode"])
+  否则 如果 轴验["halted"] 等于 真 则
+    把 急模 改为 "HALTED"
+  返回 {"online": 真, "halted": 轴验["halted"], "conflict": 轴验["conflict"], "has_torque_status": 轴验["has_torque_status"], "error": 转文本(轴验["reason"]), "arm": {"estop": 轴验["halted"], "torque_lock": 轴验["torque_lock"], "estop_mode": 急模}}
+
+// 统一受保一级悬停锁止守卫（供 hardware_preflight / hold_brake / 文字急停 全部入口共用）：
+//   1) 发帧前紧贴硬件复核 SQLite 软卸力锁存 + 实时 T:105 正向通电白名单（命中卸力或畸形遥测则零发帧拒通电）；
+//   2) 调用 宪法.机械臂悬停锁止(设备地址)，兼容设备端 ISO 13850 单调拒收 ALREADY_TORQUE_OFF_PRESERVED；
+//   3) 发帧后回读物理状态 + 软卸力锁存：若软卸力锁存已置位却观测到硬件被在途 hold:1 覆写复电（例如未实现 hold:1 拒收的实机固件），
+//      立刻重发 宪法.机械臂急停卸力(设备地址) 恢复断电并如实标记 re_energized_detected=真，绝不伪报“已严守卸力未复电”！
+定义方法 执行受保悬停锁止内部，接收（设备地址 为 文本），返回 字典<文本, 任意>
+  如果 读取卸力锁存() 等于 真 则
+    返回 {"ok": 真, "preserved_torque_off": 真, "refused_energize": 假, "re_energized_detected": 假, "recovered_to_torque_off": 假, "action": "ALREADY_TORQUE_OFF_PRESERVED", "estop_mode": "TORQUE_OFF", "torque_lock": 假, "reason": "发帧前检测到已锁存二级卸力，零发帧维持断电保护", "snap": {}, "detail": {"ok": 真, "action": "ALREADY_TORQUE_OFF_PRESERVED", "torqueLock": 假, "estop": 真, "estopMode": "TORQUE_OFF"}}
+  设 鲜照 为 采集轻态通电核验快照(设备地址)
+  设 悬判 为 判定悬停通电安全(鲜照, 读取卸力锁存())
+  如果 转文本(悬判["decision"]) 等于 "PRESERVE_TORQUE_OFF" 则
+    返回 {"ok": 真, "preserved_torque_off": 真, "refused_energize": 假, "re_energized_detected": 假, "recovered_to_torque_off": 假, "action": "ALREADY_TORQUE_OFF_PRESERVED", "estop_mode": "TORQUE_OFF", "torque_lock": 假, "reason": 转文本(悬判["reason"]), "snap": 鲜照, "detail": {"ok": 真, "action": "ALREADY_TORQUE_OFF_PRESERVED", "torqueLock": 假, "estop": 真, "estopMode": "TORQUE_OFF"}}
+  如果 转文本(悬判["decision"]) 等于 "REFUSE_ENERGIZE" 则
+    返回 {"ok": 假, "preserved_torque_off": 假, "refused_energize": 真, "re_energized_detected": 假, "recovered_to_torque_off": 假, "action": "HOLD_BRAKE_REFUSED_UNVERIFIED_TELEMETRY", "estop_mode": "UNVERIFIED_REFUSED_ENERGIZE", "torque_lock": 假, "reason": 转文本(悬判["reason"]), "snap": 鲜照, "detail": {}}
+  可变 锁果(字典<文本, 任意>) 为 {}
+  尝试
+    把 锁果 改为 宪法.机械臂悬停锁止(设备地址)
+  捕获 锁错
+    返回 {"ok": 假, "preserved_torque_off": 假, "refused_energize": 假, "re_energized_detected": 假, "recovered_to_torque_off": 假, "action": "HOLD_BRAKE_FAILED", "estop_mode": "UNKNOWN", "torque_lock": 假, "reason": 转文本(锁错), "snap": {}, "detail": {}}
+  设 锁照 为 采集世界快照(设备地址)
+  设 后软卸 为 读取卸力锁存()
+  设 锁臂 为 锁照["arm"]
+  设 锁模 为 转文本(锁臂["estop_mode"])
+  设 锁电 为 锁臂["torque_lock"] 等于 真
+  设 硬件确凿断电 为 锁照["online"] 等于 真 且 锁照["conflict"] 等于 假 且 锁电 等于 假 且 (锁模 等于 "TORQUE_OFF" 或 锁模 等于 "HALTED")
+  如果 硬件确凿断电 等于 真 则
+    返回 {"ok": 真, "preserved_torque_off": 真, "refused_energize": 假, "re_energized_detected": 假, "recovered_to_torque_off": 假, "action": "ALREADY_TORQUE_OFF_PRESERVED", "estop_mode": "TORQUE_OFF", "torque_lock": 假, "reason": "悬停发帧期间设备已处于二级卸力 (TORQUE_OFF / torque_lock=false)，硬件与大脑均严守卸力未复电", "snap": 锁照, "detail": 锁果}
+  如果 后软卸 等于 真 或 转文本(锁果["action"]) 等于 "ALREADY_TORQUE_OFF_PRESERVED" 则
+    尝试
+      设 _重锁 为 写入卸力锁存(真)
+      设 _重卸 为 宪法.机械臂急停卸力(设备地址)
+    捕获 _重卸错
+      设 _略重 为 0
+    设 终照 为 采集世界快照(设备地址)
+    设 终臂 为 终照["arm"]
+    设 终模 为 转文本(终臂["estop_mode"])
+    设 终电 为 终臂["torque_lock"] 等于 真
+    设 终断电 为 终照["online"] 等于 真 且 终照["conflict"] 等于 假 且 终电 等于 假 且 (终模 等于 "TORQUE_OFF" 或 终模 等于 "HALTED")
+    如果 终断电 等于 真 则
+      返回 {"ok": 真, "preserved_torque_off": 真, "refused_energize": 假, "re_energized_detected": 真, "recovered_to_torque_off": 真, "action": "CONCURRENT_TORQUE_OFF_REENFORCED", "estop_mode": "TORQUE_OFF", "torque_lock": 假, "reason": "检测到并发二级卸力被在途悬停帧覆写并曾短暂复电，已立即重发 T:210 cmd:0 强制恢复卸力并回读确认 TORQUE_OFF", "snap": 终照, "detail": 锁果}
+    返回 {"ok": 假, "preserved_torque_off": 假, "refused_energize": 假, "re_energized_detected": 真, "recovered_to_torque_off": 假, "action": "TORQUE_OFF_OVERWRITE_RECOVERY_FAILED", "estop_mode": 终模, "torque_lock": 终电, "reason": "高危：并发二级卸力被在途悬停帧覆写且自动重卸力未获确认（当前 estop_mode=" 拼上 终模 拼上 ", torque_lock=" 拼上 转文本(终电) 拼上 "），请立即人工物理断电！", "snap": 终照, "detail": 锁果}
+  如果 锁照["online"] 等于 假 或 锁照["conflict"] 等于 真 则
+    返回 {"ok": 假, "preserved_torque_off": 假, "refused_energize": 假, "re_energized_detected": 假, "recovered_to_torque_off": 假, "action": "HOLD_BRAKE_POSTCHECK_FAILED", "estop_mode": 锁模, "torque_lock": 锁电, "reason": "悬停后设备离线或遥测冲突：" 拼上 转文本(锁照["error"]), "snap": 锁照, "detail": 锁果}
+  如果 锁照["halted"] 等于 真 且 锁模 等于 "HOLD_BRAKE" 且 锁电 等于 真 则
+    返回 {"ok": 真, "preserved_torque_off": 假, "refused_energize": 假, "re_energized_detected": 假, "recovered_to_torque_off": 假, "action": "HOLD_BRAKE_LOCKED", "estop_mode": "HOLD_BRAKE", "torque_lock": 真, "reason": "一级悬停锁止已确认生效", "snap": 锁照, "detail": 锁果}
+  返回 {"ok": 假, "preserved_torque_off": 假, "refused_energize": 假, "re_energized_detected": 假, "recovered_to_torque_off": 假, "action": "HOLD_BRAKE_POSTCHECK_FAILED", "estop_mode": 锁模, "torque_lock": 锁电, "reason": "发送 HOLD_BRAKE 后未观测到预期悬停锁止态 (estop_mode=" 拼上 锁模 拼上 ", torque_lock=" 拼上 转文本(锁电) 拼上 ")", "snap": 锁照, "detail": 锁果}
+
 定义方法 触发受保故障锁止，接收（设备地址 为 文本），返回 文本
+  如果 读取卸力锁存() 等于 真 则
+    返回 "ALREADY_TORQUE_OFF_PRESERVED"
+  可变 锁动(文本) 为 "FAILSAFE_LOCK_ATTEMPTED"
   尝试
     设 锁果 为 宪法.故障安全锁止(设备地址)
-    返回 转文本(锁果["action"])
+    把 锁动 改为 转文本(锁果["action"])
   捕获 _锁错
-    返回 "FAILSAFE_LOCK_ATTEMPTED"
+    把 锁动 改为 "FAILSAFE_LOCK_ATTEMPTED"
+  // 若故障锁止在途与并发二级卸力竞态，检测到软锁存置位而硬件非断电态时立即重卸力
+  如果 读取卸力锁存() 等于 真 则
+    设 验照 为 采集轻态通电核验快照(设备地址)
+    如果 验照["online"] 等于 假 或 验照["conflict"] 等于 真 或 验照["arm"]["torque_lock"] 等于 真 则
+      尝试
+        设 _重锁 为 写入卸力锁存(真)
+        设 _重卸 为 宪法.机械臂急停卸力(设备地址)
+        返回 "CONCURRENT_TORQUE_OFF_REENFORCED"
+      捕获 _重错
+        返回 "TORQUE_OFF_OVERWRITE_RECOVERY_FAILED"
+    返回 "ALREADY_TORQUE_OFF_PRESERVED"
+  返回 锁动
 
 // 实时步前增量守卫：在每一段物理动作发帧前重查连续基线，任何碰撞/掉落/复位/急停立刻中止零续发
 定义方法 步前基线核查，接收（设备地址 为 文本，任务基线 为 字典<文本, 任意>），返回 字典<文本, 任意>
@@ -1039,31 +1132,41 @@
     如果 map.has(计划, "llm_latency_ms") 等于 真 则
       把 模耗 改为 转整数(计划["llm_latency_ms"])
 
-  // 文字急停直接走进程内宪法急停；采用正向白名单判据，绝不在卸力态或遥测畸形/冲突态盲目发 T:210 hold:1 重新通电！
+  // 文字急停直接走进程内宪法急停；HOLD_BRAKE 走统一受保悬停守卫（紧贴硬件重验实时 T:105 与软卸力锁存，彻底消灭 LLM 耗时/并发卸力 TOCTOU 复电！）
   如果 转文本(计划["decision"]) 等于 "ESTOP" 则
     设 首步 为 计划["steps"][0]
     设 急模 为 转文本(首步["estop_mode"])
     尝试
       可变 急果(字典<文本, 任意>) 为 {}
       可变 实模(文本) 为 急模
+      可变 实电(布尔) 为 假
+      可变 急述(文本) 为 ""
       如果 急模 等于 "TORQUE_OFF" 则
-        设 _记锁 为 写入卸力锁存(真)
+        设 _记锁前 为 写入卸力锁存(真)
         把 急果 改为 宪法.机械臂急停卸力(设备地址)
+        设 _记锁后 为 写入卸力锁存(真)
+        把 实电 改为 假
+        把 急述 改为 "已触发进程内宪法急停 (TORQUE_OFF)"
       否则
-        设 悬判 为 判定悬停通电安全(初始照, 读取卸力锁存())
-        如果 转文本(悬判["decision"]) 等于 "PRESERVE_TORQUE_OFF" 则
-          把 急果 改为 {"ok": 真, "action": "ALREADY_TORQUE_OFF_PRESERVED", "torqueLock": 假, "estop": 真, "estopMode": "TORQUE_OFF"}
-          把 实模 改为 "TORQUE_OFF"
-        否则 如果 转文本(悬判["decision"]) 等于 "REFUSE_ENERGIZE" 则
+        设 悬果 为 执行受保悬停锁止内部(设备地址)
+        如果 悬果["refused_energize"] 等于 真 则
           设 耗时拒通 为 time.now_ms() 减去 开始时
-          设 拒通包 为 {"ok": 假, "blocked": 真, "is_estop": 真, "estop_mode": "UNVERIFIED_REFUSED_ENERGIZE", "torqueLock": 假, "utterance": 原文, "brain_source": "PURE_INFAL_ESTOP", "robot_addr": 设备地址, "code": "HOLD_BRAKE_REFUSED_UNVERIFIED_TELEMETRY", "elapsed_ms": 耗时拒通, "exec_output": 转文本(悬判["reason"])}
+          设 拒通包 为 {"ok": 假, "blocked": 真, "is_estop": 真, "estop_mode": "UNVERIFIED_REFUSED_ENERGIZE", "torqueLock": 假, "utterance": 原文, "brain_source": "PURE_INFAL_ESTOP", "robot_addr": 设备地址, "code": "HOLD_BRAKE_REFUSED_UNVERIFIED_TELEMETRY", "elapsed_ms": 耗时拒通, "exec_output": 转文本(悬果["reason"])}
           设 _审拒通 为 追加大脑审计("text_estop_refused_unverified", 拒通包)
           设 _记拒通 为 记录大脑历史(原文, 假, 真, "HOLD_BRAKE_REFUSED_UNVERIFIED_TELEMETRY", 拒通包)
           返回 拒通包
-        否则
-          把 急果 改为 宪法.机械臂悬停锁止(设备地址)
+        如果 悬果["ok"] 等于 假 则
+          设 耗时悬败 为 time.now_ms() 减去 开始时
+          设 悬败包 为 {"ok": 假, "blocked": 真, "is_estop": 真, "estop_mode": 转文本(悬果["estop_mode"]), "torqueLock": 悬果["torque_lock"] 等于 真, "re_energized_detected": 悬果["re_energized_detected"] 等于 真, "utterance": 原文, "brain_source": "PURE_INFAL_ESTOP", "robot_addr": 设备地址, "code": 转文本(悬果["action"]), "elapsed_ms": 耗时悬败, "exec_output": 转文本(悬果["reason"])}
+          设 _审悬败 为 追加大脑审计("text_estop_failed", 悬败包)
+          设 _记悬败 为 记录大脑历史(原文, 假, 真, 转文本(悬果["action"]), 悬败包)
+          返回 悬败包
+        把 急果 改为 悬果["detail"]
+        把 实模 改为 转文本(悬果["estop_mode"])
+        把 实电 改为 悬果["torque_lock"] 等于 真
+        把 急述 改为 转文本(悬果["reason"])
       设 耗时 为 time.now_ms() 减去 开始时
-      设 回包 为 {"ok": 真, "blocked": 假, "is_estop": 真, "estop_mode": 实模, "utterance": 原文, "brain_source": "PURE_INFAL_ESTOP", "robot_addr": 设备地址, "code": "TEXT_ESTOP_EXECUTED", "elapsed_ms": 耗时, "exec_output": "已触发进程内宪法急停 (" 拼上 实模 拼上 ")", "detail": 急果}
+      设 回包 为 {"ok": 真, "blocked": 假, "is_estop": 真, "estop_mode": 实模, "torqueLock": 实电, "utterance": 原文, "brain_source": "PURE_INFAL_ESTOP", "robot_addr": 设备地址, "code": "TEXT_ESTOP_EXECUTED", "elapsed_ms": 耗时, "exec_output": 急述, "detail": 急果}
       设 _审 为 追加大脑审计("text_estop", 回包)
       设 _记 为 记录大脑历史(原文, 真, 假, "TEXT_ESTOP_EXECUTED", 回包)
       返回 回包
@@ -1111,41 +1214,36 @@
   设 _记成 为 记录大脑历史(原文, 真, 假, "ALL_STEPS_VERIFIED", 成包)
   返回 成包
 
-// 3. 进程内毫秒级一级悬停锁止急停（正向白名单判据：仅当在线、零字段冲突、非卸力态且明确已上电时才发 T:210 hold:1！）
+// 3. 进程内毫秒级一级悬停锁止急停（走统一受保悬停守卫：紧贴硬件复核 T:105 与软锁存，发帧后回读物理态与并发卸力冲突自愈）
 定义方法 hold_brake，公开，接收（），返回 字典<文本, 任意>
   设 开始时 为 time.now_ms()
   设 设备地址 为 获取设备地址()
-  设 现照 为 采集世界快照(设备地址)
-  设 悬判 为 判定悬停通电安全(现照, 读取卸力锁存())
-  如果 转文本(悬判["decision"]) 等于 "PRESERVE_TORQUE_OFF" 则
-    设 耗时保 为 time.now_ms() 减去 开始时
-    设 保包 为 {"ok": 真, "blocked": 假, "action": "ALREADY_TORQUE_OFF_PRESERVED", "estop_mode": "TORQUE_OFF", "torqueLock": 假, "elapsed_ms": 耗时保}
-    设 _审保 为 追加大脑审计("hold_brake_preserved_torque_off", 保包)
-    返回 保包
-  如果 转文本(悬判["decision"]) 等于 "REFUSE_ENERGIZE" 则
-    设 耗时拒 为 time.now_ms() 减去 开始时
-    设 拒包 为 {"ok": 假, "blocked": 真, "action": "HOLD_BRAKE_REFUSED_UNVERIFIED_TELEMETRY", "estop_mode": "UNVERIFIED_REFUSED_ENERGIZE", "torqueLock": 假, "error": 转文本(悬判["reason"]), "elapsed_ms": 耗时拒}
+  设 悬果 为 执行受保悬停锁止内部(设备地址)
+  设 耗时 为 time.now_ms() 减去 开始时
+  如果 悬果["refused_energize"] 等于 真 则
+    设 拒包 为 {"ok": 假, "blocked": 真, "action": "HOLD_BRAKE_REFUSED_UNVERIFIED_TELEMETRY", "estop_mode": "UNVERIFIED_REFUSED_ENERGIZE", "torqueLock": 假, "error": 转文本(悬果["reason"]), "elapsed_ms": 耗时}
     设 _审拒 为 追加大脑审计("hold_brake_refused_unverified", 拒包)
     返回 拒包
-  尝试
-    设 果 为 宪法.机械臂悬停锁止(设备地址)
-    设 耗时 为 time.now_ms() 减去 开始时
-    设 包 为 {"ok": 真, "blocked": 假, "action": "HOLD_BRAKE_LOCKED", "estop_mode": "HOLD_BRAKE", "torqueLock": 真, "elapsed_ms": 耗时, "detail": 果}
-    设 _审 为 追加大脑审计("hold_brake", 包)
-    返回 包
-  捕获 错
-    设 耗时错 为 time.now_ms() 减去 开始时
-    设 错包 为 {"ok": 假, "blocked": 真, "action": "HOLD_BRAKE_FAILED", "error": 转文本(错), "elapsed_ms": 耗时错}
+  如果 悬果["ok"] 等于 假 则
+    设 错包 为 {"ok": 假, "blocked": 真, "action": 转文本(悬果["action"]), "estop_mode": 转文本(悬果["estop_mode"]), "torqueLock": 悬果["torque_lock"] 等于 真, "re_energized_detected": 悬果["re_energized_detected"] 等于 真, "error": 转文本(悬果["reason"]), "elapsed_ms": 耗时}
     设 _审错 为 追加大脑审计("hold_brake_failed", 错包)
     返回 错包
+  如果 悬果["preserved_torque_off"] 等于 真 则
+    设 保包 为 {"ok": 真, "blocked": 假, "action": 转文本(悬果["action"]), "estop_mode": "TORQUE_OFF", "torqueLock": 假, "re_energized_detected": 悬果["re_energized_detected"] 等于 真, "recovered_to_torque_off": 悬果["recovered_to_torque_off"] 等于 真, "detail": 转文本(悬果["reason"]), "elapsed_ms": 耗时}
+    设 _审保 为 追加大脑审计("hold_brake_preserved_torque_off", 保包)
+    返回 保包
+  设 包 为 {"ok": 真, "blocked": 假, "action": "HOLD_BRAKE_LOCKED", "estop_mode": "HOLD_BRAKE", "torqueLock": 真, "elapsed_ms": 耗时, "detail": 悬果["detail"]}
+  设 _审 为 追加大脑审计("hold_brake", 包)
+  返回 包
 
-// 4. 进程内毫秒级二级物理卸力急停（直接调用宪法 + 持久置位卸力锁存标志，零子进程冷启动）
+// 4. 进程内毫秒级二级物理卸力急停（直接调用宪法 + 前后双写持久卸力锁存标志，零子进程冷启动）
 定义方法 estop，公开，接收（），返回 字典<文本, 任意>
   设 开始时 为 time.now_ms()
   设 设备地址 为 获取设备地址()
-  设 _置锁 为 写入卸力锁存(真)
+  设 _置锁前 为 写入卸力锁存(真)
   尝试
     设 果 为 宪法.机械臂急停卸力(设备地址)
+    设 _置锁后 为 写入卸力锁存(真)
     设 耗时 为 time.now_ms() 减去 开始时
     设 包 为 {"ok": 真, "blocked": 假, "action": "TORQUE_ESTOP_RELEASED", "estop_mode": "TORQUE_OFF", "torqueLock": 假, "elapsed_ms": 耗时, "detail": 果}
     设 _审 为 追加大脑审计("estop_torque_off", 包)
@@ -1537,9 +1635,10 @@
   向 检项们 追加 {"id": "vision_calibration_present", "ok": str.len(标文) 超过 0, "detail": "offsets=" 拼上 转JSON(偏图)}
 
   // 可选真机非破坏性急停锁止自测：
-  //   1) 执行前经 判定悬停通电安全 核验正向通电条件；
-  //   2) 下发 HOLD_BRAKE 后回读锁照，严格区分自身悬停 (estop_mode=="HOLD_BRAKE" & torque_lock==true & 零新增事故/代次/软锁存) 与外部卸力 (TORQUE_OFF)；
-  //   3) 严禁自动调用 宪法.安全复位急停 复电（从机制上彻底消灭读遥测后并发卸力的 TOCTOU 复电风险），保持锁止态交由人类显式调用 /api/estop_reset(human_confirmed=true) 复位！
+  //   1) 经统一受保悬停守卫 执行受保悬停锁止内部(设备地址)：发帧前紧贴硬件重检 T:105 与软卸力锁存，
+  //      设备端单调拒收覆盖卸力的 hold:1，发帧后强制回读物理状态并拦截并发卸力覆写复电（绝不谎称“已保持卸力”）；
+  //   2) 严格核验 epoch / crash_total / drop_total 未变化且处于 HOLD_BRAKE & torque_lock==真 才判定演练通过；
+  //   3) 严禁自动调用 宪法.安全复位急停 复电，保持锁止态交由人类显式调用 /api/estop_reset(human_confirmed=true) 复位！
   可变 需人工复位(布尔) 为 假
   如果 净化(dry_run_estop) 等于 真 则
     设 悬判 为 判定悬停通电安全(照, 读取卸力锁存())
@@ -1549,27 +1648,26 @@
     否则
       可变 演稳(布尔) 为 假
       可变 演述(文本) 为 ""
-      尝试
-        设 _锁 为 宪法.机械臂悬停锁止(设备地址)
-        设 锁照 为 采集世界快照(设备地址)
-        设 软卸 为 读取卸力锁存()
-        设 锁臂 为 锁照["arm"]
-        设 锁模 为 转文本(锁臂["estop_mode"])
-        如果 锁照["online"] 等于 假 或 锁照["conflict"] 等于 真 则
-          把 演述 改为 "悬停演练后设备离线或遥测冲突，严禁自动复电：" 拼上 转文本(锁照["error"])
-        否则 如果 软卸 等于 真 或 锁模 等于 "TORQUE_OFF" 或 锁臂["torque_lock"] 等于 假 则
-          把 演述 改为 "悬停演练期间检测到外部二级卸力急停 (TORQUE_OFF / torque_lock=false)，已严守卸力锁存绝不自动复电"
-        否则 如果 转整数(锁照["epoch"]) 不是 转整数(照["epoch"]) 或 转整数(锁照["crash_total"]) 不是 转整数(照["crash_total"]) 或 转整数(锁照["drop_total"]) 不是 转整数(照["drop_total"]) 则
+      可变 实检态(字典<文本, 任意>) 为 {}
+      设 悬果 为 执行受保悬停锁止内部(设备地址)
+      把 实检态 改为 {"action": 转文本(悬果["action"]), "estop_mode": 转文本(悬果["estop_mode"]), "torque_lock": 悬果["torque_lock"] 等于 真, "re_energized_detected": 悬果["re_energized_detected"] 等于 真, "recovered_to_torque_off": 悬果["recovered_to_torque_off"] 等于 真}
+      如果 悬果["re_energized_detected"] 等于 真 则
+        把 演述 改为 转文本(悬果["reason"])
+      否则 如果 悬果["preserved_torque_off"] 等于 真 则
+        把 演述 改为 "悬停演练期间检测到外部二级卸力急停 (TORQUE_OFF / torque_lock=false)，硬件与大脑均严守卸力未复电"
+      否则 如果 悬果["ok"] 等于 假 则
+        把 演述 改为 "悬停演练失败且严禁自动复电：" 拼上 转文本(悬果["reason"])
+      否则
+        设 锁照 为 悬果["snap"]
+        如果 map.has(锁照, "epoch") 等于 假 或 转整数(锁照["epoch"]) 不是 转整数(照["epoch"]) 或 转整数(锁照["crash_total"]) 不是 转整数(照["crash_total"]) 或 转整数(锁照["drop_total"]) 不是 转整数(照["drop_total"]) 则
           把 演述 改为 "悬停演练期间检测到设备复位或物理事故，已中止预检且绝不自动复电"
-        否则 如果 锁照["halted"] 等于 真 且 锁模 等于 "HOLD_BRAKE" 且 锁臂["torque_lock"] 等于 真 则
+        否则 如果 转文本(悬果["action"]) 等于 "HOLD_BRAKE_LOCKED" 且 悬果["torque_lock"] 等于 真 且 转文本(悬果["estop_mode"]) 等于 "HOLD_BRAKE" 则
           把 演稳 改为 真
           把 需人工复位 改为 真
           把 演述 改为 "HOLD_BRAKE 一级悬停锁止已确认生效；为杜绝自动复电竞争风险，预检严禁自动解除急停，请人工确认安全后显式调用 /api/estop_reset(human_confirmed=true) 复位"
         否则
-          把 演述 改为 "发送 HOLD_BRAKE 后未观测到预期的 HOLD_BRAKE 锁止状态 (estop_mode=" 拼上 锁模 拼上 ")"
-      捕获 演错
-        把 演述 改为 转文本(演错)
-      向 检项们 追加 {"id": "estop_dry_run", "ok": 演稳, "requires_human_reset": 需人工复位, "detail": 演述}
+          把 演述 改为 "发送 HOLD_BRAKE 后未观测到预期的 HOLD_BRAKE 锁止状态 (estop_mode=" 拼上 转文本(悬果["estop_mode"]) 拼上 ", torque_lock=" 拼上 转文本(悬果["torque_lock"]) 拼上 ")"
+      向 检项们 追加 {"id": "estop_dry_run", "ok": 演稳, "requires_human_reset": 需人工复位, "observed_state": 实检态, "detail": 演述}
       如果 演稳 等于 假 则
         把 全部通过 改为 假
 

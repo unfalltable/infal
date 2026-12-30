@@ -728,12 +728,49 @@
     抛出 "HARDWARE_BUS_ERROR:ESTOP_RESET_STATE_NOT_CONFIRMED"
   返回 1
 
-// 7a. 一级悬停锁止急停（RoArm-M2-S 标准 T:210 cmd:1 保持舵机力矩锁止当前位姿，强制校验设备显式确认；回执缺字段时必须经 T:105 回读确认物理生效）
+// 7a. 一级悬停锁止急停（RoArm-M2-S 标准 T:210 cmd:1 保持舵机力矩锁止当前位姿，强制校验设备显式确认；
+//     遵循 ISO 13850 单调急停升级：若设备因已处二级卸力 TORQUE_OFF 而回执 TORQUE_OFF_LATCHED_REFUSE_HOLD_BRAKE，
+//     必须严格核验断电态后返回 ALREADY_TORQUE_OFF_PRESERVED，绝不视为复电；回执缺字段时必须经 T:105 回读确认物理生效）
 定义方法 机械臂悬停锁止，关键规则，接收（设备地址 为 文本），返回 字典<文本, 任意>
   设 洁地址 为 净化(设备地址)
   设 响应 为 net.get("http://" 拼上 洁地址 拼上 "/js?json=%7B%22T%22:210,%22cmd%22:1,%22hold%22:1%7D")
   设 洁状态 为 转整数(净化(转文本(响应["status"])))
-  设 报体 为 校验指令显式确认(洁状态, 转文本(响应["body"]), 210)
+  设 原文体 为 转文本(响应["body"])
+  可变 拒覆卸力(布尔) 为 假
+  可变 拒覆体(字典<文本, 任意>) 为 {}
+  如果 洁状态 等于 200 则
+    尝试
+      设 预析 为 解析JSON(净化(原文体))
+      如果 type.of(预析) 等于 "map" 且 转JSON(预析["error"]) 等于 "\"TORQUE_OFF_LATCHED_REFUSE_HOLD_BRAKE\"" 则
+        把 拒覆卸力 改为 真
+        把 拒覆体 改为 预析
+    捕获 _非拒覆
+      把 拒覆卸力 改为 假
+  如果 拒覆卸力 等于 真 则
+    设 _帧号TO 为 校验可选帧号一致(拒覆体, 210)
+    可变 卸矛盾(布尔) 为 假
+    可变 卸缺字(布尔) 为 假
+    尝试
+      如果 转JSON(拒覆体["estop"]) 不是 "true" 则
+        把 卸矛盾 改为 真
+    捕获 _略TO1
+      把 卸缺字 改为 真
+    尝试
+      如果 转JSON(拒覆体["torqueLock"]) 不是 "false" 则
+        把 卸矛盾 改为 真
+    捕获 _略TO2
+      把 卸缺字 改为 真
+    尝试
+      如果 转JSON(拒覆体["estopMode"]) 不是 "\"TORQUE_OFF\"" 则
+        把 卸矛盾 改为 真
+    捕获 _略TO3
+      把 卸缺字 改为 真
+    如果 卸矛盾 等于 真 则
+      抛出 "HARDWARE_BUS_ERROR:ESTOP_ACK_CONTRADICTION"
+    如果 卸缺字 等于 真 则
+      设 _回读TO 为 回读确认急停物理态(洁地址, "TORQUE_OFF")
+    返回 {"ok": 真, "action": "ALREADY_TORQUE_OFF_PRESERVED", "torqueLock": 假, "estop": 真, "estopMode": "TORQUE_OFF", "status": 洁状态}
+  设 报体 为 校验指令显式确认(洁状态, 原文体, 210)
   可变 状态矛盾(布尔) 为 假
   可变 缺字段(布尔) 为 假
   尝试
@@ -758,7 +795,7 @@
     抛出 "HARDWARE_BUS_ERROR:ESTOP_ACK_CONTRADICTION"
   如果 缺字段 等于 真 则
     设 _回读H 为 回读确认急停物理态(洁地址, "HOLD_BRAKE")
-  返回 {"ok": 真, "action": "HOLD_BRAKE_LOCKED", "torqueLock": 真, "status": 洁状态}
+  返回 {"ok": 真, "action": "HOLD_BRAKE_LOCKED", "torqueLock": 真, "estop": 真, "estopMode": "HOLD_BRAKE", "status": 洁状态}
 
 // 7b. 二级硬件扭矩锁一键卸力急停（RoArm-M2-S 标准 T:210 cmd:0 指令，强制校验设备显式确认；回执缺字段时必须经 T:105 回读确认物理卸力生效）
 定义方法 机械臂急停卸力，关键规则，接收（设备地址 为 文本），返回 字典<文本, 任意>
