@@ -363,11 +363,12 @@
     把 扭矩开 改为 假
     把 急停中 改为 真
   // 正向 Fail-Closed 不变量：
-  //   1) 只要检测到任意遥测字段畸形或冲突，一律视作扭矩未确认开启；
-  //   2) 若遥测完全缺失 torqueLock 与四轴 torswitch* 字段，严禁默认报 torque_lock=true（必须标为假且 has_torque_status=假）！
+  //   1) 只要检测到任意遥测字段畸形或冲突，一律视作扭矩未确认开启且置停机态；
+  //   2) 若遥测完全缺失 torqueLock 与四轴 torswitch* 字段，严禁默认报 torque_lock=true 且严禁保持 halted=false（必须置为未确认停机态 MISSING_TORQUE_TELEMETRY）！
   设 有扭矩字段 为 有统一锁 或 有四轴
   如果 有扭矩字段 等于 假 则
     把 扭矩开 改为 假
+    把 急停中 改为 真
     如果 str.len(原因) 等于 0 则
       把 原因 改为 "MISSING_TORQUE_TELEMETRY"
   如果 冲突 等于 真 则
@@ -464,13 +465,15 @@
     设 _略代 为 0
   返回 -1
 
-// 全局普通运动总闸（统一收口 command / 步前基线核查 / open_claw / run_skill）：
+// 全局普通运动总闸（正向白名单唯一放行，统一收口 command / 步前基线核查 / open_claw / run_skill）：
 //   1) 若实时遥测显式确认外部已进入 TORQUE_OFF，立即同步持久化软锁存为 CONFIRMED；
 //   2) 只要软件锁存处于 REQUESTED_UNCONFIRMED 或 CONFIRMED，一律零动作禁止一切普通运动；
-//   3) 离线、急停态或遥测冲突一律零动作拦截。
+//   3) 正向白名单要求同时满足：online==真、conflict==假、has_torque_status==真、torque_lock==真、halted==假、estop_mode=="NONE" 且无残留遥测异常码；
+//      任何缺失扭矩状态 (MISSING_TORQUE_TELEMETRY)、扭矩未确认开启、未知急停模式或异常遥测一律零动作拒绝！
 定义方法 校验允许普通运动门禁，接收（快照 为 字典<文本, 任意>），返回 字典<文本, 任意>
   设 臂 为 快照["arm"]
   设 模 为 转文本(臂["estop_mode"])
+  设 错码 为 转文本(快照["error"])
   设 确凿外卸 为 快照["online"] 等于 真 且 快照["conflict"] 等于 假 且 快照["has_torque_status"] 等于 真 且 臂["torque_lock"] 等于 假 且 (模 等于 "TORQUE_OFF" 或 模 等于 "HALTED")
   如果 确凿外卸 等于 真 且 读取卸力锁存状态() 不是 "CONFIRMED" 则
     设 _同步外卸 为 写入卸力锁存状态("CONFIRMED")
@@ -479,8 +482,12 @@
     返回 {"ok": 假, "code": "MOTION_BLOCKED_TORQUE_OFF_UNCONFIRMED", "reason": "存在未获硬件确认的二级卸力请求 (REQUESTED_UNCONFIRMED)，全局运动总闸已禁止一切普通运动；请重新执行 /api/estop 确认断电并由人类携带急停代次显式复位"}
   如果 软态 等于 "CONFIRMED" 则
     返回 {"ok": 假, "code": "MOTION_BLOCKED_TORQUE_OFF_LATCHED", "reason": "设备处于二级卸力锁存态 (CONFIRMED)，全局运动总闸已禁止一切普通运动；须由人类携带当前急停代次显式复位"}
-  如果 快照["online"] 等于 假 或 快照["halted"] 等于 真 或 快照["conflict"] 等于 真 则
-    返回 {"ok": 假, "code": "PRECHECK_HALTED", "reason": "设备离线、处于急停态或遥测冲突，已零动作拦截：" 拼上 转文本(快照["error"])}
+  如果 快照["online"] 等于 假 或 快照["conflict"] 等于 真 则
+    返回 {"ok": 假, "code": "PRECHECK_HALTED", "reason": "设备离线或遥测字段冲突，已零动作拦截：" 拼上 错码}
+  如果 快照["has_torque_status"] 不是 真 或 臂["torque_lock"] 不是 真 则
+    返回 {"ok": 假, "code": "MOTION_BLOCKED_TORQUE_UNKNOWN", "reason": "扭矩遥测完全缺失或未确认上电（" 拼上 错码 拼上 "），正向白名单运动总闸已零动作拦截"}
+  如果 快照["halted"] 等于 真 或 模 不是 "NONE" 或 str.len(错码) 超过 0 则
+    返回 {"ok": 假, "code": "PRECHECK_HALTED", "reason": "设备处于急停或非正常模式（mode=" 拼上 模 拼上 ", error=" 拼上 错码 拼上 "），已零动作拦截"}
   返回 {"ok": 真, "code": "MOTION_ALLOWED", "reason": ""}
 
 // 统一采集实时遥测与世界状态（同时支撑本地模拟器与实机 RoArm-M2-S；任何离线、缺字段或字段矛盾一律安全返回结构化 Fail-Closed，绝不抛 HTTP 403）
