@@ -331,16 +331,16 @@
 
   返回 {"ok": 真, "stage": "ALL_GATES_PASSED", "code": "SKILL_VERIFIED", "check_out": str.trim(净化(转文本(检果["stdout"]))), "test_out": str.trim(净化(转文本(测果["stdout"])))}
 
-// 12. 完整动态技能合成 + 4 道门禁 + 最多 3 轮编译器自愈 + SQLite 封签入库（支持先查库零调用复用！）
-定义方法 合成并验真动态技能，接收（任务描述 为 文本，能力摘要 为 文本，厂商 为 文本，模型名 为 文本，接口地址 为 文本，强制新建 为 布尔 默认 假，手工源码 为 文本 默认 ""，手工编号 为 文本 默认 ""），返回 字典<文本, 任意>
+// 12. 完整 AI 动态技能合成 + 4 道门禁 + 最多 3 轮编译器自愈 + SQLite 封签入库（零手工源码注入暗门，支持先查库零调用复用！）
+定义方法 合成并验真动态技能，接收（任务描述 为 文本，能力摘要 为 文本，厂商 为 文本，模型名 为 文本，接口地址 为 文本，强制新建 为 布尔 默认 假），返回 字典<文本, 任意>
   设 始时 为 time.now_ms()
   设 _就绪 为 确保技能工坊表()
   设 洁任 为 净化(str.trim(任务描述))
   如果 str.len(洁任) 等于 0 则
     返回 {"ok": 假, "code": "EMPTY_TASK", "reason": "任务描述不能为空", "elapsed_ms": time.now_ms() 减去 始时}
 
-  // 步骤 0：Vault 召回优先（非强制新建且无手工源码时，先从技能库召回高分已验证技能 -> 0 LLM 调用直接复用！）
-  如果 强制新建 等于 假 且 str.len(str.trim(手工源码)) 等于 0 则
+  // 步骤 0：Vault 召回优先（非强制新建时，先从技能库召回高分已验证技能 -> 0 LLM 调用直接复用！）
+  如果 强制新建 等于 假 则
     设 命中们 为 召回已验证技能(洁任, 1)
     如果 list.len(命中们) 超过 0 且 转整数(命中们[0]["score"]) 至少 36 则
       设 顶技 为 命中们[0]
@@ -351,33 +351,8 @@
       否则 如果 转文本(完验["code"]) 等于 "VAULT_TAMPER_DETECTED" 则
         返回 {"ok": 假, "reused_from_vault": 假, "code": "VAULT_TAMPER_DETECTED", "skill_id": 顶号, "reason": 转文本(完验["reason"]), "elapsed_ms": time.now_ms() 减去 始时}
 
-  // 分支 A：若调用方提供已编好的候选源码（离线/自测模式），仍须完整通过全部 4 道零信任门禁才可封签入库！
-  如果 str.len(str.trim(手工源码)) 超过 0 则
-    设 技号 为 规范化技能编号(手工编号)
-    如果 str.len(技号) 等于 0 则
-      返回 {"ok": 假, "code": "INVALID_SKILL_ID", "reason": "手工提交技能必须提供合法 skill_id（小写字母开头，3..48 位）", "elapsed_ms": time.now_ms() 减去 始时}
-    可变 洁手工(文本) 为 ""
-    尝试
-      把 洁手工 改为 无损净源(手工源码)
-    捕获 _坏手工
-      返回 {"ok": 假, "code": "SKILL_INVALID_CHARS", "reason": "源码包含非法空字节或超过 32KB", "elapsed_ms": time.now_ms() 减去 始时}
-    设 静审 为 审计动态机械臂技能(洁手工)
-    如果 静审["ok"] 等于 假 则
-      返回 {"ok": 假, "code": 静审["code"], "reason": "Gate 1 静态零信任审计拦截", "errors": 静审["errors"], "elapsed_ms": time.now_ms() 减去 始时}
-    设 路径 为 解析技能工坊目录() 拼上 "/" 拼上 技号 拼上 ".infal"
-    设 编果 为 编译并测试候选技能(路径, 洁手工)
-    如果 编果["ok"] 等于 假 则
-      尝试
-        设 _删 为 fs.remove(路径)
-      捕获 _无删
-        设 _略 为 0
-      返回 {"ok": 假, "code": 编果["code"], "stage": 编果["stage"], "reason": 转文本(编果["diagnostic"]), "elapsed_ms": time.now_ms() 减去 始时}
-    设 摘要 为 crypto.sha256(洁手工)
-    设 _存 为 改数据("INSERT INTO skill_forge_vault (skill_id, title, description, tags_text, file_path, src_sha256, reuse_count, status, repair_rounds, updated_ms) VALUES (?, ?, ?, ?, ?, ?, 0, 'active', 1, ?) ON CONFLICT(skill_id) DO UPDATE SET title=excluded.title, description=excluded.description, tags_text=excluded.tags_text, file_path=excluded.file_path, src_sha256=excluded.src_sha256, status='active', repair_rounds=1, updated_ms=excluded.updated_ms", [技号, 洁任, 洁任, 技号 拼上 " " 拼上 洁任, 路径, 摘要, time.now_ms()])
-    返回 {"ok": 真, "reused_from_vault": 假, "llm_calls": 0, "repair_rounds": 1, "code": "SKILL_FORGED_AND_VERIFIED", "skill_id": 技号, "title": 洁任, "file_path": 路径, "src_sha256": 摘要, "elapsed_ms": time.now_ms() 减去 始时}
-
-  // 分支 B：真实调用大模型现场编写 .infal 技能 + 最多 3 轮编译器闭环自修复！
-  设 系统提示 为 "You are an expert Infal robotics skill engineer. Synthesize a brand-new, reusable, parameterized .infal skill for the user's task. Return ONLY a valid JSON object: {\"skill_id\": \"snake_case_3_to_40\", \"title\": \"short Chinese title\", \"description\": \"concise description\", \"tags\": \"space separated keywords\", \"source\": \"complete .infal source code\"}. CRITICAL INFAL SYNTAX RULES (DO NOT VIOLATE): 1) Every function call statement MUST bind a result with `设 _step1 为 ...` (NEVER write a bare function call on a line by itself!). 2) List length is `list.len(参数们)` (NEVER `参数们 的长度`). 3) Exact arities in `../roarm_constitution.infal`: `宪法.安全移动到坐标(址, x, y, z, 夹爪百分0到100, 速度档1到50)` (6 args!), `宪法.安全控制夹爪(址, 夹爪百分)` (2 args — NOTE: opening a closed gripper >=65% in mid-air >45mm above tabletop via 安全控制夹爪(址, 0) triggers ESTOP_MIDAIR_DROP! To safely open a closed gripper from mid-air, ALWAYS call `宪法.安全复位空爪(址)` instead!), `宪法.安全松爪释放(址, 释放高度Z, 支撑面高度Z)` (3 args), `宪法.安全复位空爪(址)` (1 arg), `宪法.机械臂回安全原点(址)` (1 arg), `宪法.查询机械臂遥测(址)` (1 arg). 4) NEVER call net.*, fs.*, proc.exec, db.*, /js, or 宪法.安全复位急停. 5) Always sanitize `proc.args()` with `净化(list.len(参数们))` before `如果`, and `净化(转文本(参数们[0]))` for robot_addr. 6) Follow this EXACT verified template structure:\n程序：动态技能_示例\n底线：禁止整数溢出\n底线：最大步数 800000\n底线：最大本地操作 200000\n底线：最大外部调用 160\n底线：允许域名 \"127.0.0.1\"\n底线：允许域名 \"192.168.4.1\"\n引入 \"../roarm_constitution.infal\" 作为 宪法\n定义方法 校验高度，纯函数，接收（z 为 整数），返回 布尔\n  返回 z 至少 180 且 z 至多 320\n测试 验证安全边界\n  断言 校验高度(230) 等于 真，说明 \"安全高度放行\"\n  断言 校验高度(40) 等于 假，说明 \"低空拦截\"\n设 参数们 为 proc.args()\n设 参总 为 净化(list.len(参数们))\n如果 参总 低于 1 则\n  打印 转JSON({\"ok\": 假, \"code\": \"MISSING_ADDR\"})\n否则\n  设 址 为 净化(转文本(参数们[0]))\n  可变 高(整数) 为 230\n  如果 参总 超过 1 则\n    把 高 改为 转整数(净化(转文本(参数们[1])))\n  如果 校验高度(高) 等于 假 则\n    打印 转JSON({\"ok\": 假, \"code\": \"INVALID_Z\"})\n  否则\n    设 _s1 为 宪法.安全移动到坐标(址, 220, 100, 高, 0, 25)\n    设 _s2 为 宪法.机械臂回安全原点(址)\n    打印 转JSON({\"ok\": 真, \"code\": \"SKILL_OK\", \"z\": 高})\n\nRobot Manifest: " 拼上 净化(能力摘要)
+  // 真实调用大模型现场编写 .infal 技能 + 最多 3 轮编译器闭环自修复！（彻底移除人工 raw source_code 注入旁路）
+  设 系统提示 为 "You are an expert Infal robotics skill engineer. Synthesize a brand-new, reusable, parameterized .infal skill for the user's task. Return ONLY a valid JSON object: {\"skill_id\": \"snake_case_3_to_40\", \"title\": \"short Chinese title\", \"description\": \"concise description\", \"tags\": \"space separated keywords\", \"source\": \"complete .infal source code\"}. CRITICAL INFAL SYNTAX RULES (DO NOT VIOLATE): 1) Every function call statement MUST bind a result with `设 _step1 为 ...` (NEVER write a bare function call on a line by itself!). 2) List length is `list.len(参数们)` (NEVER `参数们 的长度`). 3) Exact arities in `../roarm_constitution.infal`: `宪法.安全移动到坐标(址, x, y, z, 夹爪百分0到100, 速度档1到50)` (6 args!), `宪法.安全移动到六轴位姿(址, x, y, z, 俯仰角十倍度, 滚转角十倍度, 夹爪百分0到100, 速度档1到50)` (8 args for RoArm-M3-S!), `宪法.安全控制夹爪(址, 夹爪百分)` (2 args — NOTE: opening a closed gripper >=65% in mid-air >45mm above tabletop via 安全控制夹爪(址, 0) triggers ESTOP_MIDAIR_DROP! To safely open a closed gripper from mid-air, ALWAYS call `宪法.安全复位空爪(址)` instead!), `宪法.安全松爪释放(址, 释放高度Z, 支撑面高度Z)` (3 args), `宪法.安全复位空爪(址)` (1 arg), `宪法.机械臂回安全原点(址)` (1 arg), `宪法.查询机械臂遥测(址)` (1 arg). 4) NEVER call net.*, fs.*, proc.exec, db.*, /js, or 宪法.安全复位急停. 5) Always sanitize `proc.args()` with `净化(list.len(参数们))` before `如果`, and `净化(转文本(参数们[0]))` for robot_addr. 6) Follow this EXACT verified template structure:\n程序：动态技能_示例\n底线：禁止整数溢出\n底线：最大步数 800000\n底线：最大本地操作 200000\n底线：最大外部调用 160\n底线：允许域名 \"127.0.0.1\"\n底线：允许域名 \"192.168.4.1\"\n引入 \"../roarm_constitution.infal\" 作为 宪法\n定义方法 校验高度，纯函数，接收（z 为 整数），返回 布尔\n  返回 z 至少 180 且 z 至多 320\n测试 验证安全边界\n  断言 校验高度(230) 等于 真，说明 \"安全高度放行\"\n  断言 校验高度(40) 等于 假，说明 \"低空拦截\"\n设 参数们 为 proc.args()\n设 参总 为 净化(list.len(参数们))\n如果 参总 低于 1 则\n  打印 转JSON({\"ok\": 假, \"code\": \"MISSING_ADDR\"})\n否则\n  设 址 为 净化(转文本(参数们[0]))\n  可变 高(整数) 为 230\n  如果 参总 超过 1 则\n    把 高 改为 转整数(净化(转文本(参数们[1])))\n  如果 校验高度(高) 等于 假 则\n    打印 转JSON({\"ok\": 假, \"code\": \"INVALID_Z\"})\n  否则\n    设 _s1 为 宪法.安全移动到坐标(址, 220, 100, 高, 0, 25)\n    设 _s2 为 宪法.机械臂回安全原点(址)\n    打印 转JSON({\"ok\": 真, \"code\": \"SKILL_OK\", \"z\": 高})\n\nRobot Manifest: " 拼上 净化(能力摘要)
 
   可变 追踪们(列表<文本>) 为 []
   可变 上轮错(文本) 为 ""

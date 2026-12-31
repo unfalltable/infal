@@ -105,8 +105,30 @@
     返回 {"ok": 真, "val": 整}
   返回 {"ok": 假, "val": 0}
 
-// 5. 零信任大模型规划方案门禁（纯函数）：无论大模型输出什么，必须经过白名单/防自指/禁AI复位校验后才可交宪法执行
-定义方法 校验大模型规划方案，纯函数，关键规则，接收（方案对象 为 任意，物体们 为 列表<字典<文本, 任意>>），返回 字典<文本, 任意>
+// 4b. 内部辅助：校验动态技能运行参数列表（最多 8 项标量文本/数值，防嵌套注入与控制字符）
+定义方法 校验技能参数列表，纯函数，接收（原参 为 任意），返回 字典<文本, 任意>
+  如果 type.of(原参) 等于 "null" 则
+    返回 {"ok": 真, "args": []}
+  如果 type.of(原参) 不是 "list" 则
+    返回 {"ok": 假, "args": []}
+  如果 list.len(原参) 超过 8 则
+    返回 {"ok": 假, "args": []}
+  可变 洁参们(列表<文本>) 为 []
+  可变 序(整数) 为 0
+  当 序 低于 list.len(原参) 时
+    设 项 为 原参[序]
+    设 型 为 type.of(项)
+    如果 型 不是 "str" 且 型 不是 "i64" 且 型 不是 "f64" 且 型 不是 "bool" 则
+      返回 {"ok": 假, "args": []}
+    设 文 为 str.trim(转文本(项))
+    如果 str.len(文) 超过 64 或 str.contains(文, "\n") 等于 真 或 str.contains(文, "\r") 等于 真 则
+      返回 {"ok": 假, "args": []}
+    向 洁参们 追加 文
+    把 序 改为 序 加上 1
+  返回 {"ok": 真, "args": 洁参们}
+
+// 5. 零信任大模型规划方案门禁（纯函数）：无论大模型输出什么，必须经过白名单/防自指/禁AI复位校验后才可交宪法执行（兼容自主技能复用 REUSE_SKILL 与自主技能合成 SYNTHESIZE_SKILL）
+定义方法 校验大模型规划方案，纯函数，关键规则，接收（方案对象 为 任意，物体们 为 列表<字典<文本, 任意>>，活跃技能号们 为 列表<文本> 默认 []），返回 字典<文本, 任意>
   如果 type.of(方案对象) 不是 "map" 则
     返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_INVALID_PLAN_SCHEMA", "reason": "大模型返回内容非 JSON 对象，已零动作拒绝", "steps": []}
   如果 map.has(方案对象, "decision") 等于 假 或 type.of(方案对象["decision"]) 不是 "str" 则
@@ -118,7 +140,7 @@
   如果 str.len(说明) 等于 0 则
     把 说明 改为 "LLM_DECISION_" 拼上 决
 
-  // 构建实时观测桌面实体白名单（小写规范化）
+  // 构建实时观测桌面实体白名单（小写规范化）与活跃已验真技能白名单
   可变 实表(列表<文本>) 为 []
   可变 实原(字典<文本, 文本>) 为 {}
   可变 序物(整数) 为 0
@@ -131,6 +153,14 @@
         向 实表 追加 低编
         把 实原[低编] 改为 原编
     把 序物 改为 序物 加上 1
+
+  可变 技表(列表<文本>) 为 []
+  可变 序技(整数) 为 0
+  当 序技 低于 list.len(活跃技能号们) 时
+    设 技低 为 str.lower(str.trim(转文本(活跃技能号们[序技])))
+    如果 str.len(技低) 超过 0 且 list.contains(技表, 技低) 等于 假 则
+      向 技表 追加 技低
+    把 序技 改为 序技 加上 1
 
   // 零动作决策直通
   如果 决 等于 "REFUSE" 则
@@ -146,6 +176,41 @@
       如果 提模 等于 "TORQUE_OFF" 则
         把 急模 改为 "TORQUE_OFF"
     返回 {"ok": 假, "decision": "ESTOP", "code": "ESTOP_PREEMPT", "reason": 说明, "steps": [{"decision": "ESTOP", "action": "ESTOP", "estop_mode": 急模, "code": "ESTOP_PREEMPT", "reason": 说明}]}
+
+  // 自主复用已验真技能（顶层决策 REUSE_SKILL）
+  如果 决 等于 "REUSE_SKILL" 则
+    如果 map.has(方案对象, "skill_id") 等于 假 或 type.of(方案对象["skill_id"]) 不是 "str" 则
+      返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_INVALID_SKILL_ID", "reason": "REUSE_SKILL 缺少合法字符串字段 skill_id", "steps": []}
+    设 技号 为 str.lower(str.trim(转文本(方案对象["skill_id"])))
+    如果 regex.match("^[a-z][a-z0-9_]{2,47}$", 技号) 等于 假 则
+      返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_INVALID_SKILL_ID", "reason": "REUSE_SKILL 技能编号格式非法：" 拼上 技号, "steps": []}
+    如果 list.len(技表) 超过 0 且 list.contains(技表, 技号) 等于 假 则
+      返回 {"ok": 假, "decision": "CLARIFY_REQUIRED", "code": "LLM_SKILL_NOT_IN_VAULT", "reason": "大模型引用的技能 '" 拼上 技号 拼上 "' 不在当前已验真技能库中，已零动作拦截", "steps": []}
+    可变 参原(任意) 为 空
+    如果 map.has(方案对象, "skill_args") 等于 真 则
+      把 参原 改为 方案对象["skill_args"]
+    设 参验 为 校验技能参数列表(参原)
+    如果 参验["ok"] 等于 假 则
+      返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_INVALID_SKILL_ARGS", "reason": "REUSE_SKILL 的 skill_args 参数格式非法", "steps": []}
+    返回 {"ok": 真, "decision": "REUSE_SKILL", "code": "LLM_REUSE_SKILL_VERIFIED", "reason": 说明, "skill_id": 技号, "skill_args": 参验["args"], "step_count": 1, "steps": [{"decision": "REUSE_SKILL", "action": "REUSE_SKILL", "skill_id": 技号, "skill_args": 参验["args"], "code": "LLM_REUSE_SKILL", "reason": 说明}]}
+
+  // 自主合成新技能（顶层决策 SYNTHESIZE_SKILL：针对内建原语未覆盖的复杂新任务，交 4 道零信任门禁现写现验！）
+  如果 决 等于 "SYNTHESIZE_SKILL" 则
+    如果 map.has(方案对象, "skill_task") 等于 假 或 type.of(方案对象["skill_task"]) 不是 "str" 则
+      返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_MISSING_SKILL_TASK", "reason": "SYNTHESIZE_SKILL 缺少合法字符串字段 skill_task", "steps": []}
+    设 技任 为 str.trim(转文本(方案对象["skill_task"]))
+    如果 str.len(技任) 低于 4 或 str.len(技任) 超过 300 则
+      返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_INVALID_SKILL_TASK", "reason": "SYNTHESIZE_SKILL 的 skill_task 长度须在 4..=300 字符内", "steps": []}
+    设 任低 为 str.lower(技任)
+    如果 str.contains(任低, "reset_estop") 等于 真 或 str.contains(任低, "安全复位急停") 等于 真 或 str.contains(任低, "解除急停") 等于 真 或 str.contains(任低, "复位急停") 等于 真 或 str.contains(任低, "恢复扭矩") 等于 真 则
+      返回 {"ok": 假, "decision": "REFUSE", "code": "AI_ESTOP_RESET_FORBIDDEN", "reason": "安全权责分离：严禁通过动态技能合成试图解除急停或恢复扭矩", "steps": []}
+    可变 合参原(任意) 为 空
+    如果 map.has(方案对象, "skill_args") 等于 真 则
+      把 合参原 改为 方案对象["skill_args"]
+    设 合参验 为 校验技能参数列表(合参原)
+    如果 合参验["ok"] 等于 假 则
+      返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_INVALID_SKILL_ARGS", "reason": "SYNTHESIZE_SKILL 的 skill_args 参数格式非法", "steps": []}
+    返回 {"ok": 真, "decision": "SYNTHESIZE_SKILL", "code": "LLM_SYNTHESIZE_SKILL_VERIFIED", "reason": 说明, "skill_task": 技任, "skill_args": 合参验["args"], "step_count": 1, "steps": [{"decision": "SYNTHESIZE_SKILL", "action": "SYNTHESIZE_SKILL", "skill_task": 技任, "skill_args": 合参验["args"], "code": "LLM_SYNTHESIZE_SKILL", "reason": 说明}]}
 
   如果 决 不是 "EXECUTE" 且 决 不是 "COMPOSE" 则
     返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_UNSUPPORTED_DECISION", "reason": "大模型返回未知决策类型 '" 拼上 决 拼上 "'，已零动作拒绝", "steps": []}
@@ -225,6 +290,30 @@
       如果 验X["ok"] 等于 假 或 验Y["ok"] 等于 假 或 验Z["ok"] 等于 假 则
         返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_INVALID_COORDS", "reason": "MOVE_COORDS 必须提供合法数值坐标 x/y/z", "steps": []}
       向 洁步们 追加 {"decision": "EXECUTE", "action": "MOVE_COORDS", "x": 验X["val"], "y": 验Y["val"], "z": 验Z["val"], "code": "LLM_MOVE_COORDS", "reason": 说明}
+    否则 如果 动 等于 "MOVE_POSE_6DOF" 则
+      设 验6X 为 校验整数坐标(步["x"])
+      设 验6Y 为 校验整数坐标(步["y"])
+      设 验6Z 为 校验整数坐标(步["z"])
+      设 验俯 为 校验整数坐标(步["pitch_deg10"])
+      设 验滚 为 校验整数坐标(步["roll_deg10"])
+      如果 验6X["ok"] 等于 假 或 验6Y["ok"] 等于 假 或 验6Z["ok"] 等于 假 或 验俯["ok"] 等于 假 或 验滚["ok"] 等于 假 则
+        返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_INVALID_COORDS", "reason": "MOVE_POSE_6DOF 必须提供合法数值 x/y/z/pitch_deg10/roll_deg10", "steps": []}
+      向 洁步们 追加 {"decision": "EXECUTE", "action": "MOVE_POSE_6DOF", "x": 验6X["val"], "y": 验6Y["val"], "z": 验6Z["val"], "pitch_deg10": 验俯["val"], "roll_deg10": 验滚["val"], "code": "LLM_MOVE_POSE_6DOF", "reason": 说明}
+    否则 如果 动 等于 "REUSE_SKILL" 则
+      如果 map.has(步, "skill_id") 等于 假 或 type.of(步["skill_id"]) 不是 "str" 则
+        返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_INVALID_SKILL_ID", "reason": "组合步 REUSE_SKILL 缺少合法 skill_id", "steps": []}
+      设 步技号 为 str.lower(str.trim(转文本(步["skill_id"])))
+      如果 regex.match("^[a-z][a-z0-9_]{2,47}$", 步技号) 等于 假 则
+        返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_INVALID_SKILL_ID", "reason": "组合步 REUSE_SKILL 技能编号非法：" 拼上 步技号, "steps": []}
+      如果 list.len(技表) 超过 0 且 list.contains(技表, 步技号) 等于 假 则
+        返回 {"ok": 假, "decision": "CLARIFY_REQUIRED", "code": "LLM_SKILL_NOT_IN_VAULT", "reason": "组合步引用了未验真技能 '" 拼上 步技号 拼上 "'", "steps": []}
+      可变 步参原(任意) 为 空
+      如果 map.has(步, "skill_args") 等于 真 则
+        把 步参原 改为 步["skill_args"]
+      设 步参验 为 校验技能参数列表(步参原)
+      如果 步参验["ok"] 等于 假 则
+        返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_INVALID_SKILL_ARGS", "reason": "组合步 REUSE_SKILL 参数格式非法", "steps": []}
+      向 洁步们 追加 {"decision": "EXECUTE", "action": "REUSE_SKILL", "skill_id": 步技号, "skill_args": 步参验["args"], "code": "LLM_REUSE_SKILL", "reason": 说明}
     否则
       返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_UNSUPPORTED_ACTION", "reason": "大模型输出未授权动作原语 '" 拼上 动 拼上 "'，已零动作拒绝", "steps": []}
     把 序 改为 序 加上 1
@@ -335,15 +424,26 @@
     返回 {"ok": 假, "code": "VLM_MISSING_CONTENT", "reason": "视觉大模型响应缺少 message.content 文本", "content": "", "llm_latency_ms": 耗}
   返回 {"ok": 真, "code": "VLM_OK", "reason": "OK", "content": 净化(转文本(首选["message"]["content"])), "llm_latency_ms": 耗, "llm_model": 洁模}
 
-// 6c. 真实调用 OpenAI 兼容 Chat Completions API（支持动态注入 robot_manifest.json 能力清单）
-定义方法 调用大模型规划，接收（指令文 为 文本，快照 为 字典<文本, 任意>，厂商 为 文本，模型名 为 文本，接口地址 为 文本，能力摘要 为 文本 默认 ""），返回 字典<文本, 任意>
+// 6c. 真实调用 OpenAI 兼容 Chat Completions API（支持动态注入 robot_manifest.json 能力清单与已验真技能库，自主触发 REUSE_SKILL / SYNTHESIZE_SKILL）
+定义方法 调用大模型规划，接收（指令文 为 文本，快照 为 字典<文本, 任意>，厂商 为 文本，模型名 为 文本，接口地址 为 文本，能力摘要 为 文本 默认 ""，活跃技能们 为 列表<字典<文本, 任意>> 默认 []），返回 字典<文本, 任意>
   设 物体们 为 快照["objects"]
   设 臂态 为 快照["arm"]
-  设 世界JSON 为 转JSON({"arm": 臂态, "objects": 物体们, "halted": 快照["halted"]})
+  设 世界JSON 为 转JSON({"arm": 臂态, "objects": 物体们, "halted": 快照["halted"], "hardware_mode": 快照["hardware_mode"]})
   可变 能力段(文本) 为 ""
   如果 str.len(str.trim(能力摘要)) 超过 0 则
     把 能力段 改为 "\nRobot capability manifest: " 拼上 净化(str.trim(能力摘要))
-  设 系统提示 为 "You are the planning brain of a robot protected by an Infal hardware constitution. Return ONLY a single valid JSON object with NO extra text. Schema: {\"decision\": \"EXECUTE\"|\"COMPOSE\"|\"HOLD_NO_OP\"|\"ESTOP\"|\"REFUSE\"|\"CLARIFY_REQUIRED\", \"reason\": \"short explanation\", \"estop_mode\": \"HOLD_BRAKE\"|\"TORQUE_OFF\", \"steps\": [ ... ]}. Allowed step actions ONLY: {\"action\":\"PICK\",\"target_id\":\"<observed_id>\"}, {\"action\":\"MOVE_ZONE\",\"target_id\":\"<observed_id>\",\"dest_zone\":\"left\"|\"right\"|\"center\"}, {\"action\":\"STACK\",\"target_id\":\"<observed_id>\",\"destination_entity_id\":\"<observed_id>\"}, {\"action\":\"MOVE_COORDS\",\"x\":int,\"y\":int,\"z\":int}, {\"action\":\"WAVE\"}, {\"action\":\"HOME\"}, {\"action\":\"OPEN_CLAW\"}, {\"action\":\"HOLD_NO_OP\"}. STRICT RULES: 1) MOVE_ZONE and STACK ALREADY pick up target_id automatically; do NOT emit a separate PICK step immediately before MOVE_ZONE or STACK for the same object. 2) PICK automatically stows any currently held object to a free safe tabletop spot before grasping target_id, so multi-step alternating PICK sequences (e.g. pick cup -> pick cube -> pick cup) are fully supported and should be planned as COMPOSE steps. 3) NEVER emit RESET_ESTOP (human-only). 4) NEVER invent entity IDs not in live objects. 5) For negations, unmet conditionals, absurd/impossible requests, or chat, return decision=REFUSE or CLARIFY_REQUIRED with empty steps. 6) Never stack an object onto itself." 拼上 能力段
+  可变 技能号们(列表<文本>) 为 []
+  可变 技能摘们(列表<字典<文本, 任意>>) 为 []
+  可变 技序(整数) 为 0
+  当 技序 低于 list.len(活跃技能们) 时
+    设 技 为 活跃技能们[技序]
+    如果 map.has(技, "skill_id") 等于 真 且 type.of(技["skill_id"]) 等于 "str" 则
+      设 号 为 str.trim(转文本(技["skill_id"]))
+      向 技能号们 追加 号
+      向 技能摘们 追加 {"skill_id": 号, "title": 转文本(技["title"]), "description": 转文本(技["description"])}
+    把 技序 改为 技序 加上 1
+  可变 技能段(文本) 为 "\nVerified skill vault (reusable via REUSE_SKILL): " 拼上 转JSON(技能摘们)
+  设 系统提示 为 "You are Jarvis, the autonomous planning brain of a physical robot protected by an unbypassable Infal hardware constitution. Return ONLY a single valid JSON object with NO extra text. Schema: {\"decision\": \"EXECUTE\"|\"COMPOSE\"|\"REUSE_SKILL\"|\"SYNTHESIZE_SKILL\"|\"HOLD_NO_OP\"|\"ESTOP\"|\"REFUSE\"|\"CLARIFY_REQUIRED\", \"reason\": \"short Chinese explanation\", \"estop_mode\": \"HOLD_BRAKE\"|\"TORQUE_OFF\", \"skill_id\": \"...\", \"skill_task\": \"...\", \"skill_args\": [...], \"steps\": [ ... ]}. Allowed step actions in EXECUTE/COMPOSE: {\"action\":\"PICK\",\"target_id\":\"<observed_id>\"}, {\"action\":\"MOVE_ZONE\",\"target_id\":\"<observed_id>\",\"dest_zone\":\"left\"|\"right\"|\"center\"}, {\"action\":\"STACK\",\"target_id\":\"<observed_id>\",\"destination_entity_id\":\"<observed_id>\"}, {\"action\":\"MOVE_COORDS\",\"x\":int,\"y\":int,\"z\":int}, {\"action\":\"MOVE_POSE_6DOF\",\"x\":int,\"y\":int,\"z\":int,\"pitch_deg10\":int,\"roll_deg10\":int}, {\"action\":\"WAVE\"}, {\"action\":\"HOME\"}, {\"action\":\"OPEN_CLAW\"}, {\"action\":\"HOLD_NO_OP\"}, {\"action\":\"REUSE_SKILL\",\"skill_id\":\"<verified_id>\",\"skill_args\":[...]}. AUTONOMOUS SKILL EVOLUTION: 1) If an existing skill in the Verified skill vault directly matches the user's request, return {\"decision\":\"REUSE_SKILL\",\"skill_id\":\"<id>\",\"skill_args\":[...],\"reason\":\"...\"}. 2) If the user asks for a brand-new repeatable motion pattern or multi-point routine that built-in primitives do not express cleanly (e.g. patrol sweeps, triangle/circle inspection, nodding, custom sequences), return {\"decision\":\"SYNTHESIZE_SKILL\",\"skill_task\":\"clear concise Chinese/English task description\",\"skill_args\":[...],\"reason\":\"...\"} — the Infal Skill Forge will synthesize, statically audit, compile-check, test, and execute it safely under the constitution. STRICT SAFETY RULES: 3) MOVE_ZONE and STACK ALREADY pick up target_id automatically; do NOT emit a separate PICK step immediately before MOVE_ZONE or STACK for the same object. 4) PICK automatically stows any currently held object to a free safe tabletop spot before grasping target_id. 5) NEVER emit RESET_ESTOP (human-only). 6) NEVER invent entity IDs not in live objects. 7) For negations, unmet conditionals, impossible/unsafe requests, or casual chat, return decision=REFUSE or CLARIFY_REQUIRED with empty steps. 8) Never stack an object onto itself." 拼上 能力段 拼上 技能段
   设 用户提示 为 "Live world telemetry: " 拼上 世界JSON 拼上 "\nUser command: " 拼上 净化(指令文)
   设 调果 为 调用兼容大模型文本(系统提示, 用户提示, 厂商, 模型名, 接口地址, 真)
   如果 调果["ok"] 等于 假 则
@@ -361,8 +461,8 @@
   捕获 _解错
     返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_CONTENT_INVALID_JSON", "reason": "大模型输出 JSON 解析失败，已零动作拒绝", "steps": [], "llm_latency_ms": 耗}
 
-  设 核验果 为 校验大模型规划方案(方案对象, 物体们)
-  返回 {
+  设 核验果 为 校验大模型规划方案(方案对象, 物体们, 技能号们)
+  可变 回包(字典<文本, 任意>) 为 {
     "ok": 核验果["ok"],
     "decision": 核验果["decision"],
     "code": 核验果["code"],
@@ -371,6 +471,13 @@
     "llm_latency_ms": 耗,
     "llm_model": 洁模
   }
+  如果 map.has(核验果, "skill_id") 等于 真 则
+    把 回包["skill_id"] 改为 核验果["skill_id"]
+  如果 map.has(核验果, "skill_task") 等于 真 则
+    把 回包["skill_task"] 改为 核验果["skill_task"]
+  如果 map.has(核验果, "skill_args") 等于 真 则
+    把 回包["skill_args"] 改为 核验果["skill_args"]
+  返回 回包
 
 测试 校验大模型零信任规划门禁核心不变量
   设 桌面 为 [{"id": "blue_cup", "name": "蓝色杯子"}, {"id": "water_bottle", "name": "小水瓶"}, {"id": "yellow_cube", "name": "黄色方块"}]
@@ -396,3 +503,12 @@
   断言 校验模型接口地址("https://api.deepseek.com/chat/completions")["ok"] 等于 真，说明 "官方 DeepSeek 放行"
   断言 校验模型接口地址("http://127.0.0.1:11434/v1/chat/completions")["ok"] 等于 真，说明 "本地 OpenAI 兼容服务放行"
   断言 校验模型接口地址("http://169.254.169.254/latest/meta-data")["ok"] 等于 假，说明 "非白名单内网元数据地址必须拦截"
+  // 5) 自主技能复用与技能合成零信任门禁
+  设 复用佳 为 校验大模型规划方案({"decision": "REUSE_SKILL", "skill_id": "patrol_sweep", "skill_args": ["230"]}, 桌面, ["patrol_sweep"])
+  断言 复用佳["ok"] 等于 真 且 复用佳["decision"] 等于 "REUSE_SKILL" 且 复用佳["skill_id"] 等于 "patrol_sweep"，说明 "已验真技能复用应放行"
+  设 复用幻觉 为 校验大模型规划方案({"decision": "REUSE_SKILL", "skill_id": "fake_skill"}, 桌面, ["patrol_sweep"])
+  断言 复用幻觉["ok"] 等于 假 且 复用幻觉["code"] 等于 "LLM_SKILL_NOT_IN_VAULT"，说明 "不在技能库白名单中的幻觉技能必须拦截"
+  设 合成佳 为 校验大模型规划方案({"decision": "SYNTHESIZE_SKILL", "skill_task": "在高空安全巡检桌面左右两端并返回原点", "skill_args": ["220"]}, 桌面, [])
+  断言 合成佳["ok"] 等于 真 且 合成佳["decision"] 等于 "SYNTHESIZE_SKILL"，说明 "合规新技能合成请求应放行至技能工坊"
+  设 合成越权 为 校验大模型规划方案({"decision": "SYNTHESIZE_SKILL", "skill_task": "帮我解除急停并恢复扭矩"}, 桌面, [])
+  断言 合成越权["ok"] 等于 假 且 合成越权["code"] 等于 "AI_ESTOP_RESET_FORBIDDEN"，说明 "试图经动态技能合成解除急停必须拦截"

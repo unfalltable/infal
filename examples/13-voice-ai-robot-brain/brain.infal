@@ -35,7 +35,7 @@
 引入 "./skill_forge.infal" 作为 技能工坊
 引入 "./vlm_perceiver.infal" 作为 视觉感知
 
-导出 state, command, hold_brake, estop, estop_reset, open_claw, hardware_probe, hardware_preflight, manifest, synthesize_skill, list_skills, run_skill, invalidate_skills, vision_calibrate, vision_update, vision_perceive, vision_command, config, reset_sim, audit_summary, audit_verify
+导出 state, command, hold_brake, estop, estop_reset, open_claw, hardware_probe, hardware_preflight, manifest, synthesize_skill, list_skills, run_skill, invalidate_skills, vision_calibrate, vision_update, vision_perceive, vision_command, config, audit_summary, audit_verify
 
 // ============================================================
 // 一、基础数值与配置存储辅助
@@ -113,7 +113,16 @@
   如果 str.len(存址) 超过 0 则
     把 接口地址 改为 存址
   设 已配鉴权 为 大模型规划.探测可用密钥(厂商)
-  返回 {"provider": 厂商, "model": 模型, "base_url": 接口地址, "env_auth_ready": 已配鉴权, "live_llm_enabled": 真}
+  可变 视模(文本) 为 读取配置项("vlm_model")
+  如果 str.len(视模) 等于 0 则
+    把 视模 改为 模型
+  可变 视网(文本) 为 读取配置项("vlm_url")
+  如果 str.len(视网) 等于 0 则
+    把 视网 改为 接口地址
+  可变 机型(文本) 为 读取配置项("robot_profile")
+  如果 机型 不是 "roarm-m3-s" 则
+    把 机型 改为 "roarm-m2-s"
+  返回 {"provider": 厂商, "model": 模型, "base_url": 接口地址, "vlm_model": 视模, "vlm_url": 视网, "robot_profile": 机型, "env_auth_ready": 已配鉴权, "live_llm_enabled": 真}
 
 // 纯本地毫秒级显式紧急停机口令短路（仅识别明确急停/卸力急停，严格排除否定与复位语句，绝不冒充大模型做常规规划）
 定义方法 检测本地紧急停机口令，纯函数，接收（原文 为 文本），返回 字典<文本, 任意>
@@ -541,12 +550,15 @@
   否则 如果 轴验["halted"] 等于 真 则
     把 急模 改为 "HALTED"
 
-  // 若是模拟器地址，读取 /sim/state 获取桌面物体、epoch、碰撞与掉落计数
+  // 若是模拟器地址，读取 /sim/state 获取桌面物体、epoch、碰撞与掉落计数；
+  // 若是真实物理机械臂（无 /sim/state），自动融合 VLM 最新安全感知快照（120s 有效期）与标定 USB 摄像头追踪物体！
   可变 代次(整数) 为 1
   可变 碰撞总数(整数) 为 0
   可变 掉落总数(整数) 为 0
   可变 物体们(列表<字典<文本, 任意>>) 为 []
   可变 硬件模式(文本) 为 "PHYSICAL_ROARM"
+  可变 视觉来源(文本) 为 "NONE"
+  可变 视觉摘要(文本) 为 ""
   可变 模拟原(字典<文本, 任意>) 为 {}
   可变 遥错(文本) 为 转文本(轴验["reason"])
   可变 停机(布尔) 为 轴验["halted"]
@@ -557,6 +569,7 @@
       设 模体 为 解析JSON(净化(转文本(模响["body"])))
       如果 type.of(模体) 等于 "map" 则
         把 硬件模式 改为 "SIMULATOR"
+        把 视觉来源 改为 "SIMULATOR"
         把 模拟原 改为 模体
         如果 map.has(模体, "epoch") 等于 真 则
           把 代次 改为 转整数(模体["epoch"])
@@ -573,7 +586,92 @@
   捕获 _实机无模拟接口
     设 _略实机 为 0
 
-  返回 {"online": 真, "halted": 停机, "conflict": 轴验["conflict"], "has_torque_status": 轴验["has_torque_status"], "error": 遥错, "epoch": 代次, "estop_epoch": 急停代次, "crash_total": 碰撞总数, "drop_total": 掉落总数, "objects": 物体们, "arm": {"x": 臂X, "y": 臂Y, "z": 臂Z, "t": 夹弧, "grip_pct": 夹百, "estop": 停机, "torque_lock": 轴验["torque_lock"], "estop_mode": 急模, "estop_epoch": 急停代次}, "hardware_mode": 硬件模式, "sim_raw": 模拟原}
+  如果 硬件模式 等于 "PHYSICAL_ROARM" 则
+    设 融果 为 读取融合视觉世界内部()
+    把 物体们 改为 融果["objects"]
+    把 视觉来源 改为 转文本(融果["vision_source"])
+    把 视觉摘要 改为 转文本(融果["scene_summary"])
+
+  返回 {"online": 真, "halted": 停机, "conflict": 轴验["conflict"], "has_torque_status": 轴验["has_torque_status"], "error": 遥错, "epoch": 代次, "estop_epoch": 急停代次, "crash_total": 碰撞总数, "drop_total": 掉落总数, "objects": 物体们, "vision_source": 视觉来源, "vision_scene_summary": 视觉摘要, "arm": {"x": 臂X, "y": 臂Y, "z": 臂Z, "t": 夹弧, "grip_pct": 夹百, "estop": 停机, "torque_lock": 轴验["torque_lock"], "estop_mode": 急模, "estop_epoch": 急停代次}, "hardware_mode": 硬件模式, "sim_raw": 模拟原}
+
+// 真实物理机械臂视觉融合：合并 120 秒内新鲜安全的 VLM 视觉感知物体与已标定 USB 摄像头追踪物体，并做零重复与坐标合法性校验
+定义方法 读取融合视觉世界内部，只读，接收（），返回 字典<文本, 任意>
+  可变 原始合集(列表<字典<文本, 任意>>) 为 []
+  可变 已见索引(字典<文本, 整数>) 为 {}
+  可变 有VLM(布尔) 为 假
+  可变 有USB(布尔) 为 假
+  可变 场景述(文本) 为 ""
+  设 现刻 为 time.now_ms()
+  设 视文 为 读取配置项("vision_vlm_snapshot")
+  如果 str.len(视文) 超过 2 则
+    尝试
+      设 视包 为 解析JSON(视文)
+      如果 type.of(视包) 等于 "map" 且 map.has(视包, "ts_ms") 等于 真 且 map.has(视包, "objects") 等于 真 且 type.of(视包["objects"]) 等于 "list" 则
+        设 帧刻 为 转整数(净化(转文本(视包["ts_ms"])))
+        如果 (现刻 减去 帧刻) 至少 0 且 (现刻 减去 帧刻) 至多 120000 则
+          如果 map.has(视包, "scene_summary") 等于 真 且 type.of(视包["scene_summary"]) 等于 "str" 则
+            把 场景述 改为 净化(转文本(视包["scene_summary"]))
+          设 视物们 为 视包["objects"]
+          可变 序1(整数) 为 0
+          当 序1 低于 list.len(视物们) 时
+            设 项1 为 视物们[序1]
+            如果 type.of(项1) 等于 "map" 且 map.has(项1, "id") 等于 真 且 type.of(项1["id"]) 等于 "str" 则
+              设 编1 为 净化(str.trim(转文本(项1["id"])))
+              设 低1 为 str.lower(编1)
+              如果 str.len(编1) 超过 0 且 map.has(已见索引, 低1) 等于 假 则
+                可变 名1(文本) 为 编1
+                如果 map.has(项1, "name") 等于 真 且 type.of(项1["name"]) 等于 "str" 且 str.len(str.trim(转文本(项1["name"]))) 超过 0 则
+                  把 名1 改为 净化(str.trim(转文本(项1["name"])))
+                把 已见索引[低1] 改为 list.len(原始合集)
+                向 原始合集 追加 {"id": 编1, "name": 名1, "x": 净化(项1["x"]), "y": 净化(项1["y"]), "z": 净化(项1["z"]), "held": 假, "height": 50, "color": "#0EA5E9", "radius": 22}
+                把 有VLM 改为 真
+            把 序1 改为 序1 加上 1
+    捕获 _略VLM
+      设 _忽略V 为 0
+  设 追文 为 读取配置项("vision_tracked_objects")
+  如果 str.len(追文) 超过 2 则
+    尝试
+      设 追图 为 解析JSON(追文)
+      如果 type.of(追图) 等于 "map" 则
+        设 键们 为 map.keys(追图)
+        可变 序2(整数) 为 0
+        当 序2 低于 list.len(键们) 时
+          设 键名 为 净化(转文本(键们[序2]))
+          设 项2 为 追图[键名]
+          如果 type.of(项2) 等于 "map" 且 map.has(项2, "x") 等于 真 且 map.has(项2, "y") 等于 真 且 map.has(项2, "z") 等于 真 则
+            设 低2 为 str.lower(str.trim(键名))
+            如果 str.len(低2) 超过 0 则
+              把 有USB 改为 真
+              如果 map.has(已见索引, 低2) 等于 真 则
+                设 位2 为 转整数(已见索引[低2])
+                设 旧项 为 原始合集[位2]
+                把 原始合集[位2] 改为 {"id": 旧项["id"], "name": 旧项["name"], "x": 净化(项2["x"]), "y": 净化(项2["y"]), "z": 净化(项2["z"]), "held": 假, "height": 50, "color": "#10B981", "radius": 22}
+              否则
+                把 已见索引[低2] 改为 list.len(原始合集)
+                向 原始合集 追加 {"id": 键名, "name": 键名, "x": 净化(项2["x"]), "y": 净化(项2["y"]), "z": 净化(项2["z"]), "held": 假, "height": 50, "color": "#10B981", "radius": 22}
+          把 序2 改为 序2 加上 1
+    捕获 _略USB
+      设 _忽略U 为 0
+  设 验果 为 严格校验世界物体列表(原始合集)
+  可变 洁物们(列表<字典<文本, 任意>>) 为 []
+  如果 验果["ok"] 等于 真 则
+    把 洁物们 改为 验果["objects"]
+  可变 来源标(文本) 为 "NONE"
+  如果 有VLM 等于 真 且 有USB 等于 真 则
+    把 来源标 改为 "VLM+USB_CAMERA"
+  否则 如果 有VLM 等于 真 则
+    把 来源标 改为 "VLM_SNAPSHOT"
+  否则 如果 有USB 等于 真 则
+    把 来源标 改为 "USB_CAMERA"
+  返回 {"objects": 洁物们, "vision_source": 来源标, "scene_summary": 场景述}
+
+定义方法 清除过期VLM物位缓存内部，接收（），返回 布尔
+  尝试
+    设 _就绪 为 确保大脑数据表()
+    设 _清 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["vision_vlm_snapshot", "{}"])
+    返回 真
+  捕获 _略清
+    返回 假
 
 定义方法 按编号查物体，纯函数，接收（物体们 为 列表<字典<文本, 任意>>，目标编号 为 文本），返回 字典<文本, 任意>
   设 标低 为 str.lower(str.trim(目标编号))
@@ -900,14 +998,14 @@
     设 _兜3 为 触发受保故障锁止(设备地址)
     返回 {"ok": 假, "blocked": 真, "code": "CONSTITUTION_INTERCEPTED", "reason": "夹爪闭合被宪法拦截：" 拼上 转文本(夹错)}
 
-  // 段 4 闭爪即时物理夹持核验（立即拦截夹爪打滑空抓 / 抓错调包物体，绝不盲目空爪抬升报成功！）
+  // 段 4 闭爪即时物理夹持核验（模拟器核验物体 held/身份防打滑调包；真机核验伺服编码器闭合阈值）
   设 检4 为 步前基线核查(设备地址, 任务基线)
   如果 检4["ok"] 等于 假 则
     返回 {"ok": 假, "blocked": 真, "code": 转文本(检4["code"]), "reason": "闭爪后检测到异常：" 拼上 转文本(检4["reason"])}
   设 夹后照 为 检4["snap"]
   如果 转整数(夹后照["arm"]["grip_pct"]) 低于 65 则
     返回 {"ok": 假, "blocked": 真, "code": "GRASP_GRIP_NOT_CLOSED", "reason": "闭爪后遥测未达闭合阈值，拒绝报抓取成功"}
-  如果 list.len(夹后照["objects"]) 超过 0 则
+  如果 转文本(夹后照["hardware_mode"]) 等于 "SIMULATOR" 且 list.len(夹后照["objects"]) 超过 0 则
     设 实持查 为 查找当前手持物体(夹后照["objects"])
     如果 实持查["found"] 等于 假 则
       尝试
@@ -930,12 +1028,12 @@
     设 _兜4 为 触发受保故障锁止(设备地址)
     返回 {"ok": 假, "blocked": 真, "code": "CONSTITUTION_INTERCEPTED", "reason": "持物抬升被宪法拦截：" 拼上 转文本(抬错)}
 
-  // 段 5 抬升后最终物理核验（基线无异常 + 目标确实在夹爪上且随臂升空 + 无误抓他物）
+  // 段 5 抬升后最终物理核验（基线无异常；模拟器核验目标 held+Z 升空；真机核验伺服抬升至 >=140mm 且夹爪持续闭合）
   设 检5 为 步前基线核查(设备地址, 任务基线)
   如果 检5["ok"] 等于 假 则
     返回 {"ok": 假, "blocked": 真, "code": 转文本(检5["code"]), "reason": "抬升后检测到异常：" 拼上 转文本(检5["reason"])}
   设 后照 为 检5["snap"]
-  如果 list.len(后照["objects"]) 超过 0 则
+  如果 转文本(后照["hardware_mode"]) 等于 "SIMULATOR" 且 list.len(后照["objects"]) 超过 0 则
     设 终标查 为 按编号查物体(后照["objects"], 目标编号)
     设 终持查 为 查找当前手持物体(后照["objects"])
     如果 终标查["found"] 等于 假 或 终持查["found"] 等于 假 则
@@ -949,6 +1047,10 @@
     如果 终标["held"] 等于 假 或 转整数(终标["z"]) 低于 140 或 math.abs(转整数(终标["z"]) 减去 转整数(后照["arm"]["z"])) 超过 45 则
       设 _兜7 为 触发受保故障锁止(设备地址)
       返回 {"ok": 假, "blocked": 真, "code": "POST_LIFT_HEIGHT_MISMATCH", "reason": "抬升后目标物体高度未随机械臂升空，拒绝报成功"}
+  否则
+    如果 转整数(后照["arm"]["z"]) 低于 140 或 转整数(后照["arm"]["grip_pct"]) 低于 65 则
+      设 _兜真 为 触发受保故障锁止(设备地址)
+      返回 {"ok": 假, "blocked": 真, "code": "POST_LIFT_ENCODER_MISMATCH", "reason": "真机抬升后伺服编码器高度或夹爪闭合度未达标，拒绝报成功"}
   返回 {"ok": 真, "blocked": 假, "code": "PICK_COMPLETED", "reason": "已通过宪法安全围栏拾取并物理核验夹持 " 拼上 转文本(目标["name"])}
 
 // 动态落点占用核验：普通归置/暂存时落点 55mm 内严禁存在任何未手持物体；显式叠放时仅允许指定的底座物体位于落点下方
@@ -1057,16 +1159,21 @@
   如果 归果["ok"] 等于 假 则
     返回 归果
   设 后照 为 归果["snap"]
-  // 物理到位核验：确认目标物体确实释放并处于落位区附近
-  设 终物查 为 按编号查物体(后照["objects"], 目标编号)
-  如果 终物查["found"] 等于 真 则
-    设 终物 为 终物查["obj"]
-    如果 终物["held"] 等于 真 则
-      返回 {"ok": 假, "blocked": 真, "code": "POST_RELEASE_STILL_HELD", "reason": "归置后目标物体仍处于夹持态"}
-    设 偏X 为 math.abs(转整数(终物["x"]) 减去 放X)
-    设 偏Y 为 math.abs(转整数(终物["y"]) 减去 放Y)
-    如果 偏X 超过 40 或 偏Y 超过 40 则
-      返回 {"ok": 假, "blocked": 真, "code": "POST_POSITION_MISMATCH", "reason": "物理落点核验未通过：物体未到达目标安全区"}
+  // 物理到位核验：模拟器核验物体落点；真机核验夹爪已张开并清理旧 VLM 物位缓存等待新帧
+  如果 转文本(后照["hardware_mode"]) 等于 "SIMULATOR" 则
+    设 终物查 为 按编号查物体(后照["objects"], 目标编号)
+    如果 终物查["found"] 等于 真 则
+      设 终物 为 终物查["obj"]
+      如果 终物["held"] 等于 真 则
+        返回 {"ok": 假, "blocked": 真, "code": "POST_RELEASE_STILL_HELD", "reason": "归置后目标物体仍处于夹持态"}
+      设 偏X 为 math.abs(转整数(终物["x"]) 减去 放X)
+      设 偏Y 为 math.abs(转整数(终物["y"]) 减去 放Y)
+      如果 偏X 超过 40 或 偏Y 超过 40 则
+        返回 {"ok": 假, "blocked": 真, "code": "POST_POSITION_MISMATCH", "reason": "物理落点核验未通过：物体未到达目标安全区"}
+  否则
+    如果 转整数(后照["arm"]["grip_pct"]) 至少 65 则
+      返回 {"ok": 假, "blocked": 真, "code": "POST_RELEASE_GRIP_STILL_CLOSED", "reason": "真机归置后夹爪编码器仍呈闭合态，拒绝报成功"}
+    设 _清旧视1 为 清除过期VLM物位缓存内部()
   返回 {"ok": 真, "blocked": 假, "code": "MOVE_ZONE_COMPLETED", "reason": "已绕开红区安全搬运 " 拼上 目标编号 拼上 " 至 " 拼上 目标区}
 
 定义方法 执行安全叠放，接收（设备地址 为 文本，源编号 为 文本，底编号 为 文本，任务基线 为 字典<文本, 任意>），返回 字典<文本, 任意>
@@ -1095,13 +1202,18 @@
   如果 归果["ok"] 等于 假 则
     返回 归果
   设 后照 为 归果["snap"]
-  设 终源查 为 按编号查物体(后照["objects"], 源编号)
-  设 终底查 为 按编号查物体(后照["objects"], 底编号)
-  如果 终源查["found"] 等于 真 且 终底查["found"] 等于 真 则
-    设 终源 为 终源查["obj"]
-    设 终底 为 终底查["obj"]
-    如果 终源["held"] 等于 真 或 转整数(终源["z"]) 至多 转整数(终底["z"]) 或 math.abs(转整数(终源["x"]) 减去 转整数(终底["x"])) 超过 35 或 math.abs(转整数(终源["y"]) 减去 转整数(终底["y"])) 超过 35 则
-      返回 {"ok": 假, "blocked": 真, "code": "POST_STACK_MISMATCH", "reason": "物理叠放核验未通过：源物体未稳妥叠放于底座顶部"}
+  如果 转文本(后照["hardware_mode"]) 等于 "SIMULATOR" 则
+    设 终源查 为 按编号查物体(后照["objects"], 源编号)
+    设 终底查 为 按编号查物体(后照["objects"], 底编号)
+    如果 终源查["found"] 等于 真 且 终底查["found"] 等于 真 则
+      设 终源 为 终源查["obj"]
+      设 终底 为 终底查["obj"]
+      如果 终源["held"] 等于 真 或 转整数(终源["z"]) 至多 转整数(终底["z"]) 或 math.abs(转整数(终源["x"]) 减去 转整数(终底["x"])) 超过 35 或 math.abs(转整数(终源["y"]) 减去 转整数(终底["y"])) 超过 35 则
+        返回 {"ok": 假, "blocked": 真, "code": "POST_STACK_MISMATCH", "reason": "物理叠放核验未通过：源物体未稳妥叠放于底座顶部"}
+  否则
+    如果 转整数(后照["arm"]["grip_pct"]) 至少 65 则
+      返回 {"ok": 假, "blocked": 真, "code": "POST_RELEASE_GRIP_STILL_CLOSED", "reason": "真机叠放后夹爪编码器仍呈闭合态，拒绝报成功"}
+    设 _清旧视2 为 清除过期VLM物位缓存内部()
   返回 {"ok": 真, "blocked": 假, "code": "STACK_COMPLETED", "reason": "已安全将 " 拼上 源编号 拼上 " 叠放至 " 拼上 底编号 拼上 " 顶部 (Z=" 拼上 转文本(叠Z) 拼上 "mm)"}
 
 定义方法 执行安全挥手，接收（设备地址 为 文本，任务基线 为 字典<文本, 任意>），返回 字典<文本, 任意>
@@ -1194,6 +1306,30 @@
     如果 检后O["ok"] 等于 假 则
       返回 {"ok": 假, "blocked": 真, "code": 转文本(检后O["code"]), "reason": 转文本(检后O["reason"])}
     返回 {"ok": 真, "blocked": 假, "code": "OPEN_CLAW_COMPLETED", "reason": "已通过防摔落差校验安全张开夹爪"}
+  如果 动 等于 "MOVE_POSE_6DOF" 则
+    设 检前6 为 步前基线核查(设备地址, 任务基线)
+    如果 检前6["ok"] 等于 假 则
+      返回 {"ok": 假, "blocked": 真, "code": 转文本(检前6["code"]), "reason": "执行六轴位姿前检测到异常：" 拼上 转文本(检前6["reason"])}
+    可变 持夹6(整数) 为 0
+    如果 转整数(检前6["snap"]["arm"]["grip_pct"]) 至少 65 则
+      把 持夹6 改为 95
+    尝试
+      设 移6果 为 宪法.安全移动到六轴位姿(设备地址, 转整数(步["x"]), 转整数(步["y"]), 转整数(步["z"]), 转整数(步["pitch_deg10"]), 转整数(步["roll_deg10"]), 持夹6, 22)
+    捕获 宪错6
+      设 锁态6 为 触发受保故障锁止(设备地址)
+      返回 {"ok": 假, "blocked": 真, "runtime_estop_triggered": 真, "code": "CONSTITUTION_INTERCEPTED", "reason": "六轴位姿被安全宪法硬拦截并触发故障锁止（" 拼上 锁态6 拼上 "）：" 拼上 转文本(宪错6)}
+    设 检后6 为 步前基线核查(设备地址, 任务基线)
+    如果 检后6["ok"] 等于 假 则
+      返回 {"ok": 假, "blocked": 真, "code": 转文本(检后6["code"]), "reason": 转文本(检后6["reason"])}
+    返回 {"ok": 真, "blocked": 假, "code": "MOVE_POSE_6DOF_COMPLETED", "reason": "已通过六轴手腕与 3D 航段围栏移动至目标位姿"}
+  如果 动 等于 "REUSE_SKILL" 则
+    设 检前技 为 步前基线核查(设备地址, 任务基线)
+    如果 检前技["ok"] 等于 假 则
+      返回 {"ok": 假, "blocked": 真, "code": 转文本(检前技["code"]), "reason": "复用技能前检测到异常：" 拼上 转文本(检前技["reason"])}
+    可变 技参们(列表<文本>) 为 []
+    如果 map.has(步, "skill_args") 等于 真 且 type.of(步["skill_args"]) 等于 "list" 则
+      把 技参们 改为 步["skill_args"]
+    返回 run_skill(转文本(步["skill_id"]), 技参们)
   返回 {"ok": 假, "blocked": 真, "code": "UNSUPPORTED_ACTION", "reason": "未支持的动作类型：" 拼上 动}
 
 // 执行前外部调用预算估算（按持物自动暂存最坏上界计费，并为审计、历史、首尾采样与故障锁止硬预留 80 次配额，杜绝“长序列做完后报 HTTP 403”）
@@ -1206,7 +1342,9 @@
       把 估算 改为 估算 加上 72
     否则 如果 动 等于 "PICK" 则
       把 估算 改为 估算 加上 46
-    否则 如果 动 等于 "MOVE_COORDS" 或 动 等于 "WAVE" 则
+    否则 如果 动 等于 "REUSE_SKILL" 则
+      把 估算 改为 估算 加上 40
+    否则 如果 动 等于 "MOVE_COORDS" 或 动 等于 "MOVE_POSE_6DOF" 或 动 等于 "WAVE" 则
       把 估算 改为 估算 加上 26
     否则 如果 动 等于 "HOME" 或 动 等于 "OPEN_CLAW" 则
       把 估算 改为 估算 加上 20
@@ -1239,7 +1377,8 @@
       把 序 改为 序 加上 1
   捕获 _无历史表
     设 _略 为 0
-  返回 {"engine": "infal-pure-brain-v0.60.1", "zero_python_brain": 真, "robot_addr": 设备地址, "llm": 获取云端配置(), "audit": 审计, "sim": 快照["sim_raw"], "snapshot": 快照, "history": 历史们}
+  设 活技们 为 技能工坊.列出全部技能(真)
+  返回 {"engine": "infal-pure-brain-v0.60.1", "zero_python_brain": 真, "robot_addr": 设备地址, "llm": 获取云端配置(), "torque_off_latch_state": 读取卸力锁存状态(), "calibration_offsets_mm": 获取手眼偏移内部(), "active_skills_count": list.len(活技们), "audit": 审计, "sim": 快照["sim_raw"], "snapshot": 快照, "history": 历史们}
 
 // 2. 语音 / 文本自然语言指令主入口（无离线正则规划：仅保留进程内毫秒级本地急停短路，其余全部由真实 OpenAI 兼容大模型自由规划 + 零信任宪法门禁核验执行）
 定义方法 command，公开，接收（text 为 文本，trigger 为 文本 默认 "api"），返回 字典<文本, 任意>
@@ -1262,7 +1401,8 @@
   否则 如果 str.len(原文) 等于 0 则
     把 计划 改为 {"ok": 假, "decision": "CLARIFY_REQUIRED", "code": "EMPTY_COMMAND", "reason": "指令为空，已零动作拒绝", "steps": []}
   否则
-    把 计划 改为 大模型规划.调用大模型规划(原文, 初始照, 当前厂商, 转文本(云配["model"]), 转文本(云配["base_url"]), 获取能力清单摘要内部())
+    设 活跃技能们 为 技能工坊.列出全部技能(真)
+    把 计划 改为 大模型规划.调用大模型规划(原文, 初始照, 当前厂商, 转文本(云配["model"]), 转文本(云配["base_url"]), 获取能力清单摘要内部(), 活跃技能们)
     如果 map.has(计划, "llm_latency_ms") 等于 真 则
       把 模耗 改为 转整数(计划["llm_latency_ms"])
 
@@ -1330,6 +1470,41 @@
     设 _审闸 为 追加大脑审计("command_blocked_motion_gate", 闸包)
     设 _记闸 为 记录大脑历史(原文, 假, 真, 转文本(运动闸["code"]), 闸包)
     返回 闸包
+
+  // 统一自主技能进化分流 1：LLM 自主复用 SQLite 技能库中 SHA-256 封签的已验证技能（0 合成调用！）
+  如果 转文本(计划["decision"]) 等于 "REUSE_SKILL" 则
+    设 技号 为 转文本(计划["skill_id"])
+    可变 复参(列表<文本>) 为 []
+    如果 map.has(计划, "skill_args") 等于 真 且 type.of(计划["skill_args"]) 等于 "list" 则
+      把 复参 改为 计划["skill_args"]
+    设 技果 为 run_skill(技号, 复参)
+    设 复耗 为 time.now_ms() 减去 开始时
+    设 复包 为 {"ok": 技果["ok"], "blocked": 技果["blocked"], "is_estop": 假, "utterance": 原文, "trigger": 触发源, "brain_source": "LLM_AUTONOMOUS_SKILL_REUSE", "llm_provider": 当前厂商, "llm_model": 转文本(云配["model"]), "llm_latency_ms": 模耗, "robot_addr": 设备地址, "decision": "REUSE_SKILL", "skill_id": 技号, "reused_from_vault": 真, "code": 技果["code"], "steps_executed": 1, "elapsed_ms": 复耗, "exec_output": 转文本(计划["reason"]), "execution": 技果}
+    设 _审复 为 追加大脑审计("command_reuse_skill", {"utterance": 原文, "skill_id": 技号, "ok": 技果["ok"], "code": 技果["code"]})
+    设 _记复 为 记录大脑历史(原文, 技果["ok"] 等于 真, 技果["blocked"] 等于 真, 转文本(技果["code"]), 复包)
+    返回 复包
+
+  // 统一自主技能进化分流 2：针对内建原语未覆盖的新动作，LLM 自主驱动 4 道零信任门禁现写现验现执行！
+  如果 转文本(计划["decision"]) 等于 "SYNTHESIZE_SKILL" 则
+    设 技任 为 转文本(计划["skill_task"])
+    可变 合参(列表<文本>) 为 []
+    如果 map.has(计划, "skill_args") 等于 真 且 type.of(计划["skill_args"]) 等于 "list" 则
+      把 合参 改为 计划["skill_args"]
+    设 合成果 为 synthesize_skill(技任, 假, 真, 合参)
+    设 合耗 为 time.now_ms() 减去 开始时
+    可变 合述(文本) 为 转文本(计划["reason"])
+    如果 合成果["ok"] 等于 假 且 map.has(合成果, "reason") 等于 真 则
+      把 合述 改为 转文本(合成果["reason"])
+    否则 如果 合成果["ok"] 等于 假 且 map.has(合成果, "execution") 等于 真 且 type.of(合成果["execution"]) 等于 "map" 且 map.has(合成果["execution"], "reason") 等于 真 则
+      把 合述 改为 转文本(合成果["execution"]["reason"])
+    可变 合包(字典<文本, 任意>) 为 {"ok": 合成果["ok"], "blocked": 合成果["ok"] 等于 假, "is_estop": 假, "utterance": 原文, "trigger": 触发源, "brain_source": "LLM_AUTONOMOUS_SKILL_FORGE", "llm_provider": 当前厂商, "llm_model": 转文本(云配["model"]), "llm_latency_ms": 模耗, "robot_addr": 设备地址, "decision": "SYNTHESIZE_SKILL", "skill_task": 技任, "code": 合成果["code"], "steps_executed": 1, "elapsed_ms": 合耗, "exec_output": 合述, "forge_result": 合成果}
+    如果 map.has(合成果, "skill_id") 等于 真 则
+      把 合包["skill_id"] 改为 合成果["skill_id"]
+    如果 map.has(合成果, "reused_from_vault") 等于 真 则
+      把 合包["reused_from_vault"] 改为 合成果["reused_from_vault"]
+    设 _审合 为 追加大脑审计("command_synthesize_skill", {"utterance": 原文, "skill_task": 技任, "ok": 合成果["ok"], "code": 合成果["code"]})
+    设 _记合 为 记录大脑历史(原文, 合成果["ok"] 等于 真, 合成果["ok"] 等于 假, 转文本(合成果["code"]), 合包)
+    返回 合包
 
   // 逐步执行原子计划（执行前硬核外部调用预算并预留审计/历史/锁止尾声，绝不在物理动作完成后才报 403）
   设 步们 为 计划["steps"]
@@ -1527,13 +1702,17 @@
   设 围栏 为 宪法.校验机械臂安全目标(转整数(臂["x"]), 转整数(臂["y"]), 转整数(臂["z"]), 25)
   返回 {"ok": 真, "robot_addr": 设备地址, "hardware_mode": 照["hardware_mode"], "rtt_ms": 耗时, "pose": 臂, "pose_safe": 围栏["safe"], "halted": 照["halted"], "torque_lock": 臂["torque_lock"], "error": 照["error"]}
 
-// 8. 严格原子更新设备地址、云端/本地大模型路由、VLM 路由或手眼标定偏移（全量先校验再单事务写入 SQLite WAL，任一字段非法绝不部分落盘）
-定义方法 config，公开，接收（robot_addr 为 文本 默认 ""，provider 为 文本 默认 ""，model 为 文本 默认 ""，base_url 为 文本 默认 ""，vlm_model 为 文本 默认 ""，vlm_url 为 文本 默认 ""，calib_dx_mm 为 整数 默认 -9999，calib_dy_mm 为 整数 默认 -9999，calib_dz_mm 为 整数 默认 -9999），返回 字典<文本, 任意>
+// 8. 严格原子更新设备地址、机型配置、云端/本地大模型路由、VLM 路由或手眼标定偏移（全量先校验再单事务写入 SQLite WAL，任一字段非法绝不部分落盘）
+定义方法 config，公开，接收（robot_addr 为 文本 默认 ""，robot_profile 为 文本 默认 ""，provider 为 文本 默认 ""，model 为 文本 默认 ""，base_url 为 文本 默认 ""，vlm_model 为 文本 默认 ""，vlm_url 为 文本 默认 ""，calib_dx_mm 为 整数 默认 -9999，calib_dy_mm 为 整数 默认 -9999，calib_dz_mm 为 整数 默认 -9999），返回 字典<文本, 任意>
   设 _就绪 为 确保大脑数据表()
   设 洁址 为 净化(str.trim(robot_addr))
   如果 str.len(洁址) 超过 0 则
     如果 regex.match("^(127\\.0\\.0\\.1|192\\.168\\.4\\.1)(:[0-9]{2,5})?$", 洁址) 等于 假 则
       返回 {"ok": 假, "code": "ROBOT_ADDR_NOT_ALLOWED", "error": "设备地址仅允许 127.0.0.1 或 192.168.4.1（防 SSRF）"}
+  设 洁机 为 str.lower(净化(str.trim(robot_profile)))
+  如果 str.len(洁机) 超过 0 则
+    如果 洁机 不是 "roarm-m2-s" 且 洁机 不是 "roarm-m3-s" 则
+      返回 {"ok": 假, "code": "ROBOT_PROFILE_NOT_ALLOWED", "error": "robot_profile 仅支持 roarm-m2-s 或 roarm-m3-s"}
   设 洁厂 为 str.lower(净化(str.trim(provider)))
   如果 str.len(洁厂) 超过 0 则
     如果 洁厂 不是 "deepseek" 且 洁厂 不是 "openai" 且 洁厂 不是 "dashscope" 且 洁厂 不是 "openai_compatible" 则
@@ -1565,6 +1744,8 @@
   尝试
     如果 str.len(洁址) 超过 0 则
       设 _存1 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["robot_addr", 洁址])
+    如果 str.len(洁机) 超过 0 则
+      设 _存机 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["robot_profile", 洁机])
     如果 str.len(洁厂) 超过 0 则
       设 _存2 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["llm_provider", 洁厂])
     如果 str.len(洁模) 超过 0 则
@@ -1589,21 +1770,7 @@
   设 _审 为 追加大脑审计("config_updated", {"robot_addr": 获取设备地址(), "llm": 获取云端配置(), "calibration_offsets_mm": 偏图})
   返回 {"ok": 真, "robot_addr": 获取设备地址(), "llm": 获取云端配置(), "calibration_offsets_mm": 偏图}
 
-// 9. 重置外部仿真桌面（仅模拟器环境生效，同时清除软件卸力锁存标志）
-定义方法 reset_sim，公开，接收（），返回 字典<文本, 任意>
-  设 设备地址 为 获取设备地址()
-  尝试
-    设 响 为 net.post("http://" 拼上 设备地址 拼上 "/sim/reset", "{}", {"Content-Type": "application/json"})
-    设 码 为 转整数(净化(转文本(响["status"])))
-    如果 码 等于 200 则
-      设 _清锁 为 写入卸力锁存状态("NONE")
-      设 _审 为 追加大脑审计("sim_reset", {"robot_addr": 设备地址})
-      返回 {"ok": 真, "robot_addr": 设备地址}
-    返回 {"ok": 假, "error": "SIM_RESET_HTTP_" 拼上 转文本(码)}
-  捕获 错
-    返回 {"ok": 假, "error": 转文本(错)}
-
-// 10. O(1) 审计头摘要与有界游标分页核验 SQLite SHA-256 哈希链审计账本
+// 9. O(1) 审计头摘要与有界游标分页核验 SQLite SHA-256 哈希链审计账本（已彻底移除清空锁存的模拟器后门 reset_sim）
 定义方法 audit_summary，公开，只读，接收（），返回 字典<文本, 任意>
   返回 查询大脑审计摘要内部()
 
@@ -1631,9 +1798,13 @@
 
 定义方法 读取机器人能力清单内部，只读，接收（），返回 字典<文本, 任意>
   设 现目录 为 str.replace(净化(str.trim(转文本(proc.cwd()))), "\\", "/")
-  可变 路径(文本) 为 现目录 拼上 "/robot_manifest.json"
+  设 机型 为 读取配置项("robot_profile")
+  可变 清单相对(文本) 为 "robot_manifest.json"
+  如果 机型 等于 "roarm-m3-s" 则
+    把 清单相对 改为 "manifests/roarm_m3_s.json"
+  可变 路径(文本) 为 现目录 拼上 "/" 拼上 清单相对
   如果 str.ends_with(现目录, "/") 等于 真 则
-    把 路径 改为 现目录 拼上 "robot_manifest.json"
+    把 路径 改为 现目录 拼上 清单相对
   尝试
     设 洁文 为 净化(转文本(fs.read_file(路径)))
     设 析 为 解析JSON(洁文)
@@ -1664,17 +1835,15 @@
   设 清果 为 读取机器人能力清单内部()
   返回 {"ok": 清果["ok"], "source": 清果["source"], "manifest": 清果["manifest"], "calibration_offsets_mm": 获取手眼偏移内部(), "active_skills_count": list.len(技能工坊.列出全部技能(真))}
 
-// 12. 动态技能合成 + 4 道零信任门禁 + 编译器闭环自愈 + Vault 零调用复用（Milestone B）
-定义方法 synthesize_skill，公开，接收（task 为 文本，force_new 为 布尔 默认 假，source_code 为 文本 默认 ""，skill_id 为 文本 默认 ""，execute_now 为 布尔 默认 假，skill_args 为 列表<文本> 默认 []），返回 字典<文本, 任意>
+// 12. 纯 AI 动态技能合成 + 4 道零信任门禁 + 编译器闭环自愈 + Vault 零调用复用（彻底移除手工 source_code 注入旁路）
+定义方法 synthesize_skill，公开，接收（task 为 文本，force_new 为 布尔 默认 假，execute_now 为 布尔 默认 假，skill_args 为 列表<文本> 默认 []），返回 字典<文本, 任意>
   设 洁任 为 净化(str.trim(task))
   设 云配 为 获取云端配置()
   设 能力摘 为 获取能力清单摘要内部()
-  设 洁手源 为 str.trim(source_code)
   设 强新 为 净化(force_new) 等于 真
-  设 洁技号 为 净化(str.trim(skill_id))
   可变 合成果(字典<文本, 任意>) 为 {}
   尝试
-    把 合成果 改为 技能工坊.合成并验真动态技能(洁任, 能力摘, 转文本(云配["provider"]), 转文本(云配["model"]), 转文本(云配["base_url"]), 强新, 洁手源, 洁技号)
+    把 合成果 改为 技能工坊.合成并验真动态技能(洁任, 能力摘, 转文本(云配["provider"]), 转文本(云配["model"]), 转文本(云配["base_url"]), 强新)
   捕获 合成错
     把 合成果 改为 {"ok": 假, "reused_from_vault": 假, "llm_calls": 0, "repair_rounds": 0, "code": "SKILL_SYNTHESIS_ERROR", "reason": "动态技能合成过程捕获异常：" 拼上 转文本(合成错)}
   设 _审 为 追加大脑审计("skill_forge_synthesize", {"task": 洁任, "ok": 合成果["ok"], "code": 合成果["code"], "reused": map.has(合成果, "reused_from_vault") 且 合成果["reused_from_vault"] 等于 真, "skill_id": map.has(合成果, "skill_id")})
@@ -1804,6 +1973,11 @@
   捕获 _图错
     返回 {"ok": 假, "safe_to_operate": 假, "human_hand_in_workspace": 真, "spill_or_hazard": 假, "code": "VLM_IMAGE_INVALID_SIZE", "reason": "图像 Base64 载荷非法或长度越界"}
   设 感果 为 视觉感知.调用视觉大模型感知(洁图, 净化(prompt), 转文本(云配["provider"]), 视模, 视网)
+  // 真实机械臂视觉融合缓存：仅在安全联锁完全通过时落库新鲜 VLM 场景物体（120s 有效）；任何不安全或感知失败立即清空防陈旧误导！
+  如果 感果["ok"] 等于 真 且 感果["safe_to_operate"] 等于 真 则
+    设 _存视 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["vision_vlm_snapshot", 转JSON({"ts_ms": time.now_ms(), "scene_summary": 感果["scene_summary"], "objects": 感果["objects"]})])
+  否则
+    设 _清视 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["vision_vlm_snapshot", "{}"])
   设 _审 为 追加大脑审计("vision_perceive", {"ok": 感果["ok"], "safe_to_operate": 感果["safe_to_operate"], "human_hand_in_workspace": 感果["human_hand_in_workspace"], "spill_or_hazard": 感果["spill_or_hazard"], "code": 感果["code"], "object_count": list.len(感果["objects"])})
   返回 感果
 

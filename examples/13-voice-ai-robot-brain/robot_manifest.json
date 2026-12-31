@@ -24,7 +24,7 @@
   ],
   "safe_zones": {
     "left": { "x": 160, "y": 235, "z": 55 },
-    "right": { "x": 150, "y": -235, "z": 55 },
+    "right": { "x": 140, "y": -140, "z": 55 },
     "center": { "x": 235, "y": 0, "z": 55 }
   },
   "capabilities": [
@@ -69,9 +69,14 @@
       "description": "显式保持当前状态零动作"
     },
     {
-      "action": "DYNAMIC_SKILL",
+      "action": "REUSE_SKILL",
       "params": ["skill_id", "skill_args"],
-      "description": "由大模型现场合成、经 4 道零信任门禁（反硬编码+infal check+infal test+SHA-256 封签）验证并受 roarm_constitution.infal 约束的可复用 .infal 技能"
+      "description": "零大模型合成调用，直接复用 SQLite 技能库中 SHA-256 封签的已验证 .infal 技能"
+    },
+    {
+      "action": "SYNTHESIZE_SKILL",
+      "params": ["skill_task", "skill_args"],
+      "description": "由大模型自主现场合成可复用参数化 .infal 技能，经 4 道零信任门禁（反硬编码+infal check+infal test+SHA-256 封签）验证并受 roarm_constitution.infal 约束后执行"
     }
   ],
   "constitution_exports": [

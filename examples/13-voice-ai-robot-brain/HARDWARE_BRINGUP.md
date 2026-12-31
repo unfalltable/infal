@@ -1,62 +1,91 @@
-# Waveshare RoArm-M2-S 真机上电与视觉联调指南
+# Waveshare RoArm-M2-S / RoArm-M3-S 真机接入与上电预检指南
 
-> **边界声明**：本仓库中的仿真、动态技能工坊、视觉安全联锁与预检接口均已在 Windows 软件仿真环境与离线/云端模型下实测通过；**尚未在真实 Waveshare RoArm-M2-S 物理硬件与真实 USB 摄像头上完成实机通电验证**。首次接入真机请严格遵循本清单逐步验收，并始终保持实体电源开关在伸手可及范围内。
+> **诚实边界声明**：本目录中的 Infal 安全宪法、大模型规划器、动态技能工坊、视觉联锁融合逻辑以及 `roarm_hardware_bridge.py` 硬件网关，已在 Windows 软件仿真及 Waveshare `T:1051` 实机报文格式仿真下完成验证；**尚未在真实物理 Waveshare RoArm-M2-S / M3-S 实体舵机上完成实机通电试跑**。首次接入真实机械臂时，请务必固定底座、清空桌面 500 mm 范围，并将实体 12V 电源开关保持在伸手可及处。
 
-## 1. 硬件准备与网络连通
+---
 
-1. 将 RoArm-M2-S 机械臂稳固固定在平整桌面，清空半径 **500mm** 范围内的易碎物与人员。
-2. 确认供电使用官方 12V 5A 电源，开启底座开关，机械臂应进入默认待机姿态（约 `X=235, Y=0, Z=234`）。
-3. 将控制电脑连接至 RoArm-M2-S 的 Wi-Fi AP（默认网关 `192.168.4.1`），或在路由器 STA 模式下将静态 IP 配置为 `192.168.4.1`（`brain.infal` 策略仅放行 `127.0.0.1` 与 `192.168.4.1` 防止 SSRF）。
+## 1. 硬件清单与接线
 
-## 2. 启动纯 Infal 大脑服务并切换真机地址
+| 组件 | 推荐配置 | 说明 |
+|---|---|---|
+| 机械臂 | Waveshare **RoArm-M3-S** (5+1 DOF) 或 **RoArm-M2-S** (4-DOF) | 配套官方 12V 5A 电源，稳固固定于平整桌面 |
+| 通信链路 | **USB Type-C 串口（推荐）** 或 ESP32 Wi-Fi AP (`192.168.4.1`) | USB 串口延迟更低，且无需断开电脑外网即可调用云端大模型/视觉模型 |
+| 摄像头 | 任意免驱 1080p USB 摄像头（或笔记本自带摄像头） | 直接在浏览器控制台开启，零 Python 即可给 VLM 抓拍画面做人手安全联锁与物体识别 |
+| 麦克风 | 任意电脑/USB 麦克风 | 直接在 Chrome/Edge 控制台点击“语音”触发语音识别 |
+
+---
+
+## 2. 为什么需要 `roarm_hardware_bridge.py`（不妥协安全底线）
+
+Waveshare 原厂 ESP32 固件存在三项协议差异：
+1. 原厂 `T:104 / T:106 / T:210` 写指令不返回带显式 `"ok": true` 的结构化回执；
+2. 原厂 `T:105` 遥测 (`T:1051`) 不带单调递增值 `estopEpoch`；
+3. 原厂芯片侧不具备 ISO 13850 单调急停拒收逻辑（无法在硬件侧阻止在途 `HOLD_BRAKE` 覆盖 `TORQUE_OFF`）。
+
+为了**绝不放宽 `roarm_constitution.infal` 与 `brain.infal` 中已通过严格验证的安全校验**，本目录提供零仿真暗门的边缘硬件网关 [`roarm_hardware_bridge.py`](roarm_hardware_bridge.py)：
+- 直接与真实 Waveshare 串口或 ESP32 Wi-Fi 通信，每次执行前后真实回读物理 `T:105`；
+- 在驱动边缘补齐 ISO 13850 单调急停锁存与 `estopEpoch` 复位围栏；
+- 刻意不暴露 `/sim/state` 或 `/sim/reset`，因此 `brain.infal` 会自动进入 **`PHYSICAL_ROARM`** 模式，自动融合浏览器摄像头 VLM 与 USB 摄像头检测出的真实桌面物体。
+
+> **若使用路由器局域网 IP（非 `192.168.4.1`）**：`roarm_hardware_bridge.py --esp32-host 192.168.x.x` 会将真实机械臂映射到本地 `127.0.0.1:18089`，**无需修改任何 `.infal` 允许域名策略**，即可保持严格的防 SSRF 边界。
+
+---
+
+## 3. 三步启动真实机械臂大脑
+
+### 第一步：启动硬件边缘网关
 
 ```powershell
-# 设置云端大模型密钥（仅内存环境变量，绝不写入配置文件或数据库）
+# 方式 A：USB 串口直连（推荐，先装 pyserial: pip install pyserial）
+python roarm_hardware_bridge.py --model m3s --serial COM3 --port 18089
+
+# 方式 B：ESP32 Wi-Fi AP / 局域网直连（零第三方依赖）
+python roarm_hardware_bridge.py --model m3s --esp32-host 192.168.4.1 --port 18089
+```
+*(若为 RoArm-M2-S，将 `--model m3s` 改为 `--model m2s`。)*
+
+### 第二步：启动纯 Infal 大脑服务
+
+```powershell
+# 云端大模型（示例：DeepSeek；密钥仅经环境变量读取，绝不写入数据库）
 $env:DEEPSEEK_API_KEY = "sk-..."
 
-# 启动 100% 纯 Infal 大脑服务
+# 可选：若用通义千问 Qwen-VL / GPT-4o 做多模态视觉识别，可在控制台配置中单独填视觉模型与地址
 infal serve brain.infal --web web --port 8088 --workers 2
 ```
 
-在浏览器打开 `http://127.0.0.1:8088`，将顶部设备地址改为 `192.168.4.1` 并点击 **切换设备**（或调用 `POST /api/config`）。
+### 第三步：上电预检与视觉开启
 
-## 3. 上电前强制预检（`/api/hardware_preflight`）
+1. 用 Chrome 或 Edge 打开 `http://127.0.0.1:8088`。
+2. 点击右上角 **设备与模型配置**：
+   - 选择机型（`RoArm-M3-S` 或 `RoArm-M2-S`），确认地址为 `127.0.0.1:18089`，点击 **保存设备设置**。
+   - 若使用独立多模态视觉模型（如 `qwen-vl-max` / `gpt-4o`），在“视觉模型名 / 地址”中填写并点击 **应用模型配置**。
+   - 点击 **真机上电预检**，确认以下全部项目通过：
+     - `manifest_loaded`：已加载对应机型能力清单；
+     - `device_online`：真实 `T:105` 遥测在线；
+     - `pose_in_safe_envelope`：当前末端位姿在安全围栏内；
+     - `torque_and_telemetry_consistent`：扭矩遥测一致且无冲突；
+     - `estop_dry_run`：一级悬停锁止已确认生效（为防自动复电风险，预检**不会自动解除急停**）。
+   - 确认桌面周围安全后，点击顶部绿色 **人工复位急停**（按钮会自动绑定当前观测到的 `estopEpoch`）。
+3. 切换左侧视图至 **实时摄像头** → 点击 **开启摄像头** → 点击 **识别当前桌面**（或保持勾选“执行前自动抓拍摄像头画面做视觉安全联锁”）。
+4. 现在可以直接在右侧统一对话框用语音或文字自然下令！
 
-在发出任何运动指令前，先调用真机预检接口：
+---
+
+## 4. 可选：外置俯视 USB 摄像头毫米级标定
+
+若希望获得比纯 VLM 估计更精确的桌面 XY 毫米坐标，可额外运行外置标定脚本将俯拍检测推给大脑融合：
 
 ```powershell
-Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:8088/api/hardware_preflight" `
-  -ContentType "application/json" -Body '{"dry_run_estop": true}'
+pip install opencv-python numpy
+python usb_camera_bridge.py --server http://127.0.0.1:8088 --camera 0 --calibrate
 ```
 
-确认以下检查项全部为 `ok: true`：
+存在固定毫米偏差时，在控制台“设备与模型配置”中调整手眼微调偏移 `ΔX / ΔY / ΔZ`（单轴硬限 `[-50, 50] mm`）。
 
-- `manifest_loaded`：`robot_manifest.json` 加载成功且硬件参数与当前机型匹配。
-- `device_online`：`T:105` 遥测在线，RTT 稳定（局域网建议 `< 50ms`）。
-- `pose_in_safe_envelope`：当前机械臂末端位于 `Z ∈ [30, 420]mm`、`R <= 460mm` 且不在红色禁区。
-- `torque_and_telemetry_consistent`：四轴扭矩状态一致且无硬件报错。
-- `estop_dry_run`：一级悬停锁止（`HOLD_BRAKE`）已确认生效；为杜绝自动复电竞争风险，预检**不会自动解除急停**（返回 `requires_human_reset: true`），请在确认现场安全后从 `/api/state` 读取当前 `estop_epoch` 并显式调用 `POST /api/estop_reset {"human_confirmed": true, "expected_estop_epoch": <当前代次>}` 完成人工复位闭环。
+---
 
-## 4. 俯视 USB 摄像头标定与手眼微调
+## 5. 安全须知
 
-1. 安装依赖（仅外置摄像头采集脚本需要，Infal 大脑本身零 Python）：
-   ```powershell
-   pip install opencv-python numpy
-   ```
-2. 无摄像头干跑验证纯 Infal 标定与尖峰抑制管线：
-   ```powershell
-   python usb_camera_bridge.py --server http://127.0.0.1:8088 --mock
-   ```
-3. 接入真实 1080p USB 俯拍摄像头，在桌面放置 4 个标定角点后运行四点标定并推流：
-   ```powershell
-   python usb_camera_bridge.py --server http://127.0.0.1:8088 --camera 0 --calibrate
-   ```
-4. 若实机抓取存在固定毫米级系统偏差，可通过 `/api/config` 设置受限手眼补偿偏移（单轴硬限 `[-50, 50]mm`）：
-   ```json
-   { "calib_dx_mm": 4, "calib_dy_mm": -3, "calib_dz_mm": 2 }
-   ```
-
-## 5. 多模态视觉安全联锁（VLM）与物理急停注意事项
-
-- 调用 `/api/vision_command` 时，大脑会先调用配置的多模态视觉模型检查画面：只要 `human_hand_in_workspace == true`、`spill_or_hazard == true` 或安全布尔字段缺失，一律 **0 帧硬阻断**。
-- **重要提醒**：软件视觉联锁与软件急停属于辅助保护层，**不能替代物理硬件急停按钮**。测试动态合成技能（`/api/synthesize_skill`）时，请务必先在 `roarm_sim.py` 仿真器与 `SUPERVISED` 模式下完成多轮验证，再接入真实机械臂。
+- 软件视觉人手联锁与软件急停属于增强保护层，**不能替代物理断电急停开关**。
+- 当大模型在对话中自主合成新的 `.infal` 动态技能时，虽然会先经过静态反旁路审计、`infal check`、`infal test` 与 SHA-256 封签，仍建议**首次尝试复杂新动作时手不离物理电源开关**。

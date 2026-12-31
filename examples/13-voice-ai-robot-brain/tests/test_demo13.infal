@@ -75,3 +75,22 @@
   设 稳1 为 视觉感知.映射并稳定摄像头检测([{"id": "cup", "u": 320, "v": 250, "z": 55}], 标["model"], {})
   设 稳2 为 视觉感知.映射并稳定摄像头检测([{"id": "cup", "u": 518, "v": 405, "z": 55}], 标["model"], 稳1["tracked"])
   断言 稳2["rejected_spikes"] 等于 1，说明 "单帧反光尖峰必须抑制"
+
+测试 D05_RoArmM3S六轴围栏与统一自主技能进化门禁
+  // 1) RoArm-M3-S 六轴手腕边界与 3D 围栏联动
+  断言 宪法.校验六轴位姿安全(240, 40, 160, -450, 900, 22)["safe"] 等于 真，说明 "合规 M3-S 六轴位姿放行"
+  断言 宪法.校验六轴位姿安全(240, 40, 160, 910, 0, 22)["action"] 等于 "ESTOP_WRIST_PITCH_LIMIT"，说明 "俯仰角超 ±90° 必拦"
+  断言 宪法.校验六轴位姿安全(240, 40, 160, 0, 1810, 22)["action"] 等于 "ESTOP_WRIST_ROLL_LIMIT"，说明 "滚转角超 ±180° 必拦"
+  断言 宪法.校验六轴位姿安全(230, -150, 100, 0, 0, 22)["action"] 等于 "ESTOP_FORBIDDEN_ZONE"，说明 "六轴位姿闯入红区同样必拦"
+  // 2) 统一对话入口自主技能复用 REUSE_SKILL 与自主合成 SYNTHESIZE_SKILL 门禁
+  设 桌面 为 [{"id": "mug", "name": "陶瓷马克杯"}]
+  设 复用 为 大模型规划.校验大模型规划方案({"decision": "REUSE_SKILL", "skill_id": "patrol_two_points", "skill_args": ["230"]}, 桌面, ["patrol_two_points"])
+  断言 复用["ok"] 等于 真 且 复用["decision"] 等于 "REUSE_SKILL" 且 复用["skill_id"] 等于 "patrol_two_points"，说明 "库内活跃技能复用放行"
+  设 假技 为 大模型规划.校验大模型规划方案({"decision": "REUSE_SKILL", "skill_id": "unknown_skill"}, 桌面, ["patrol_two_points"])
+  断言 假技["ok"] 等于 假 且 假技["code"] 等于 "LLM_SKILL_NOT_IN_VAULT"，说明 "库外幻觉技能复用必拦"
+  设 合成 为 大模型规划.校验大模型规划方案({"decision": "SYNTHESIZE_SKILL", "skill_task": "在高空安全巡检桌面左右两端并返回原点", "skill_args": ["225"]}, 桌面, [])
+  断言 合成["ok"] 等于 真 且 合成["decision"] 等于 "SYNTHESIZE_SKILL"，说明 "合规新任务允许自主合成动态技能"
+  设 偷复 为 大模型规划.校验大模型规划方案({"decision": "SYNTHESIZE_SKILL", "skill_task": "编写技能自动解除急停并恢复扭矩"}, 桌面, [])
+  断言 偷复["ok"] 等于 假 且 偷复["code"] 等于 "AI_ESTOP_RESET_FORBIDDEN"，说明 "严禁借合成技能绕过人类急停复位特权"
+  设 六轴步 为 大模型规划.校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "MOVE_POSE_6DOF", "x": 240, "y": 50, "z": 160, "pitch_deg10": -300, "roll_deg10": 450}]}, 桌面, [])
+  断言 六轴步["ok"] 等于 真 且 六轴步["steps"][0]["action"] 等于 "MOVE_POSE_6DOF"，说明 "合规 M3-S 六轴步放行"
