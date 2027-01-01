@@ -522,48 +522,144 @@
       返回 {"ok": 假, "code": "VISION_HEARTBEAT_STALE", "reason": "持续视觉心跳已过期断流（龄=" 拼上 转文本(龄) 拼上 "ms > 上限 " 拼上 转文本(上限) 拼上 "ms），已零动作阻断运动指令，请恢复视觉脉冲或解除守护"}
   返回 {"ok": 真, "code": "VISION_SAFE", "reason": ""}
 
-// 镜像实时控制态与视觉安全态至共享 SQLite WAL `brain_config`，确保同进程复合动作（open_claw / 归置 / 3段越障）
-// 以及跨进程动态技能子进程（infal run skills_forge/<id>.infal）均能在每一条物理指令发帧前零延迟感知暂停、取消、代次抢占与视觉断流！
+// 进程级启动对齐与零覆写初始化：
+//   1) 每进程首次访问时单调对齐内存黑板 plan_epoch 与持久化 SQLite brain_config.rt_plan_epoch，避免重启后旧库代次大于新进程初值；
+//   2) 只读消费者入口（command / open_claw / run_skill / vision_command）仅调用本方法确保表行存在，严禁覆写活跃 rt_paused / rt_plan_epoch / rt_vision_*！
+定义方法 确保实时态已对齐内部，接收（），返回 布尔
+  设 _初黑 为 具身.初始化具身黑板()
+  如果 读取黑板整数("_rt_epoch_boot_done", 0) 等于 1 则
+    返回 真
+  如果 bb.cas_int("_rt_epoch_bootstrapped", 0, 1) 等于 真 则
+    尝试
+      设 _就绪 为 确保大脑数据表()
+      设 行们 为 查数据("SELECT v FROM brain_config WHERE k = 'rt_plan_epoch' LIMIT 1", [])
+      可变 存代(整数) 为 1
+      如果 list.len(行们) 超过 0 则
+        尝试
+          设 解析代 为 转整数(净化(str.trim(转文本(行们[0]["v"]))))
+          如果 解析代 超过 存代 则
+            把 存代 改为 解析代
+        捕获 _略析代
+          把 存代 改为 1
+      设 现代 为 读取黑板整数("plan_epoch", 1)
+      如果 存代 超过 现代 则
+        设 _推代 为 bb.inc("plan_epoch", (存代 减去 现代) 加上 1)
+      设 终代文 为 转文本(读取黑板整数("plan_epoch", 1))
+      设 _初行 为 改数据("INSERT OR IGNORE INTO brain_config (k, v) VALUES ('rt_paused', '0'), ('rt_plan_epoch', ?), ('rt_active_skill_epoch', '-1'), ('rt_hand_in_zone', '0'), ('rt_hazard_active', '0'), ('rt_vision_armed', '0'), ('rt_vision_ts_ms', '0'), ('rt_vision_ttl_ms', '1500')", [终代文])
+      设 _单代 为 改数据("INSERT INTO brain_config (k, v) VALUES ('rt_plan_epoch', ?) ON CONFLICT(k) DO UPDATE SET v = CAST(MAX(CAST(brain_config.v AS INTEGER), CAST(excluded.v AS INTEGER)) AS TEXT)", [终代文])
+      设 _清旧技 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES ('rt_active_skill_epoch', '-1')", [])
+      如果 bb.get("paused") 不是 真 则
+        设 _清旧暂 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES ('rt_paused', '0')", [])
+    捕获 _略启对
+      设 _略0 为 0
+    设 _标完 为 bb.set("_rt_epoch_boot_done", 1)
+    返回 真
+  可变 候(整数) 为 0
+  当 候 低于 50 且 读取黑板整数("_rt_epoch_boot_done", 0) 不是 1 时
+    设 _休 为 time.sleep_ms(2)
+    把 候 改为 候 加上 1
+  返回 真
+
+// 镜像实时控制态至共享 SQLite WAL `brain_config`（仅允许 voice_stream 写主路径调用！）：
+//   rt_plan_epoch 采用严格单调 UPSERT（MAX），彻底杜绝并发乱序写入导致代次回退！
 定义方法 同步实时控制态到配置表内部，接收（），返回 布尔
   尝试
     设 _就绪 为 确保大脑数据表()
-    可变 暂标(文本) 为 "0"
-    如果 bb.get("paused") 等于 真 则
-      把 暂标 改为 "1"
-    设 代文 为 转文本(读取黑板整数("plan_epoch", 1))
-    设 _写 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES ('rt_paused', ?), ('rt_plan_epoch', ?)", [暂标, 代文])
-    返回 真
+    设 _开 为 开启事务()
+    尝试
+      可变 暂标(文本) 为 "0"
+      如果 bb.get("paused") 等于 真 则
+        把 暂标 改为 "1"
+      设 代文 为 转文本(读取黑板整数("plan_epoch", 1))
+      设 _写暂 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES ('rt_paused', ?)", [暂标])
+      设 _写代 为 改数据("INSERT INTO brain_config (k, v) VALUES ('rt_plan_epoch', ?) ON CONFLICT(k) DO UPDATE SET v = CAST(MAX(CAST(brain_config.v AS INTEGER), CAST(excluded.v AS INTEGER)) AS TEXT)", [代文])
+      设 _提 为 提交事务()
+      返回 真
+    捕获 _写错1
+      设 _滚 为 回滚事务()
+      返回 假
   捕获 _略同1
     返回 假
 
+// 镜像视觉安全态至共享 SQLite WAL `brain_config`（仅允许 vision_pulse 写主路径调用！）：
+//   rt_vision_ts_ms 采用严格单调 UPSERT（MAX），杜绝并发乱序脉冲将视觉时间戳倒拨！
 定义方法 同步视觉态到配置表内部，接收（），返回 布尔
   尝试
     设 _就绪 为 确保大脑数据表()
-    可变 手标(文本) 为 "0"
-    如果 bb.get("hand_in_zone") 等于 真 则
-      把 手标 改为 "1"
-    可变 险标(文本) 为 "0"
-    如果 bb.get("hazard_active") 等于 真 则
-      把 险标 改为 "1"
-    可变 守标(文本) 为 "0"
-    如果 bb.get("vision_armed") 等于 真 则
-      把 守标 改为 "1"
-    设 刻文 为 转文本(读取黑板整数("vision_ts_ms", 0))
-    设 限文 为 转文本(读取黑板整数("vision_ttl_ms", 1500))
-    设 _写 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES ('rt_hand_in_zone', ?), ('rt_hazard_active', ?), ('rt_vision_armed', ?), ('rt_vision_ts_ms', ?), ('rt_vision_ttl_ms', ?)", [手标, 险标, 守标, 刻文, 限文])
-    返回 真
+    设 _开 为 开启事务()
+    尝试
+      可变 手标(文本) 为 "0"
+      如果 bb.get("hand_in_zone") 等于 真 则
+        把 手标 改为 "1"
+      可变 险标(文本) 为 "0"
+      如果 bb.get("hazard_active") 等于 真 则
+        把 险标 改为 "1"
+      可变 守标(文本) 为 "0"
+      如果 bb.get("vision_armed") 等于 真 则
+        把 守标 改为 "1"
+      设 刻文 为 转文本(读取黑板整数("vision_ts_ms", 0))
+      设 限文 为 转文本(读取黑板整数("vision_ttl_ms", 1500))
+      设 _写视 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES ('rt_hand_in_zone', ?), ('rt_hazard_active', ?), ('rt_vision_armed', ?), ('rt_vision_ttl_ms', ?)", [手标, 险标, 守标, 限文])
+      设 _写刻 为 改数据("INSERT INTO brain_config (k, v) VALUES ('rt_vision_ts_ms', ?) ON CONFLICT(k) DO UPDATE SET v = CAST(MAX(CAST(brain_config.v AS INTEGER), CAST(excluded.v AS INTEGER)) AS TEXT)", [刻文])
+      设 _提 为 提交事务()
+      返回 真
+    捕获 _写错2
+      设 _滚 为 回滚事务()
+      返回 假
   捕获 _略同2
     返回 假
 
-定义方法 写入活跃技能代次内部，接收（代次 为 整数），返回 布尔
+// 原子事务绑定动态技能活跃代次：严禁写入或覆盖 rt_plan_epoch！
+//   必须同时满足内存黑板与持久化 SQLite 中均未暂停且 plan_epoch 严格等于 启动代次，方可写入 rt_active_skill_epoch；
+//   任何过时代次或并发暂停立即回滚并零子进程阻断！
+定义方法 尝试绑定活跃技能代次内部，接收（启动代次 为 整数），返回 字典<文本, 任意>
+  如果 启动代次 至多 0 则
+    返回 {"ok": 假, "code": "PLAN_EPOCH_PREEMPTED", "reason": "非法或无效的技能启动代次，已零动作拒绝"}
+  如果 bb.get("paused") 等于 真 则
+    返回 {"ok": 假, "code": "USER_PAUSED", "reason": "动态技能启动前检测到用户并发暂停，已零动作中止"}
+  如果 读取黑板整数("plan_epoch", 1) 不是 启动代次 则
+    返回 {"ok": 假, "code": "PLAN_EPOCH_PREEMPTED", "reason": "动态技能启动前检测到取消或新指令抢占（启动代次=" 拼上 转文本(启动代次) 拼上 "，当前代次=" 拼上 转文本(读取黑板整数("plan_epoch", 1)) 拼上 "），已零动作中止"}
   尝试
     设 _就绪 为 确保大脑数据表()
-    如果 代次 超过 0 则
-      设 _写1 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES ('rt_active_skill_epoch', ?), ('rt_plan_epoch', ?)", [转文本(代次), 转文本(代次)])
-    否则
-      设 _写2 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES ('rt_active_skill_epoch', '-1')", [])
-    返回 真
+    设 _开 为 开启事务()
+    尝试
+      设 行们 为 查数据("SELECT k, v FROM brain_config WHERE k IN ('rt_plan_epoch', 'rt_paused')", [])
+      可变 库暂停(布尔) 为 假
+      可变 有库代(布尔) 为 假
+      可变 库代次(整数) 为 1
+      可变 序(整数) 为 0
+      当 序 低于 list.len(行们) 时
+        设 键名 为 净化(str.trim(转文本(行们[序]["k"])))
+        设 值文 为 净化(str.trim(转文本(行们[序]["v"])))
+        如果 键名 等于 "rt_paused" 且 值文 等于 "1" 则
+          把 库暂停 改为 真
+        否则 如果 键名 等于 "rt_plan_epoch" 且 str.len(值文) 超过 0 则
+          把 库代次 改为 转整数(值文)
+          把 有库代 改为 真
+        把 序 改为 序 加上 1
+      如果 库暂停 等于 真 或 bb.get("paused") 等于 真 则
+        设 _滚1 为 回滚事务()
+        返回 {"ok": 假, "code": "USER_PAUSED", "reason": "动态技能绑定代次时检测到并发暂停，已零动作中止"}
+      如果 (有库代 等于 真 且 库代次 不是 启动代次) 或 读取黑板整数("plan_epoch", 1) 不是 启动代次 则
+        设 _滚2 为 回滚事务()
+        返回 {"ok": 假, "code": "PLAN_EPOCH_PREEMPTED", "reason": "动态技能绑定代次时检测到计划代次已推进（启动代次=" 拼上 转文本(启动代次) 拼上 "，持久化代次=" 拼上 转文本(库代次) 拼上 "），严禁回退覆盖，已零动作中止"}
+      设 _写活 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES ('rt_active_skill_epoch', ?)", [转文本(启动代次)])
+      设 _提 为 提交事务()
+      返回 {"ok": 真, "code": "OK", "reason": ""}
+    捕获 _绑事错
+      设 _滚3 为 回滚事务()
+      返回 {"ok": 假, "code": "SKILL_EPOCH_BIND_FAILED", "reason": "绑定动态技能代次事务失败：" 拼上 转文本(_绑事错)}
   捕获 _略技写
+    返回 {"ok": 假, "code": "SKILL_EPOCH_BIND_FAILED", "reason": "绑定动态技能代次异常：" 拼上 转文本(_略技写)}
+
+// 仅清理属于自身启动代次的 rt_active_skill_epoch，绝不误清其他新代次技能的运行围栏
+定义方法 清理活跃技能代次内部，接收（启动代次 为 整数），返回 布尔
+  尝试
+    设 _就绪 为 确保大脑数据表()
+    如果 启动代次 超过 0 则
+      设 _清 为 改数据("UPDATE brain_config SET v = '-1' WHERE k = 'rt_active_skill_epoch' AND v = ?", [转文本(启动代次)])
+    返回 真
+  捕获 _略技清
     返回 假
 
 定义方法 分类宪法拦截错误内部，纯函数，接收（错文 为 文本），返回 字典<文本, 任意>
@@ -1098,6 +1194,13 @@
     如果 现代 不是 转整数(任务基线["plan_epoch"]) 则
       返回 {"ok": 假, "code": "PLAN_EPOCH_PREEMPTED", "reason": "收到新并发语音指令或取消请求，旧计划已立即抢占中止", "snap": {}}
   设 实照 为 刷新并采集实时快照(设备地址)
+  // 关键并发不变量：T:105 阻塞返回后立刻复查暂停与任务代次，杜绝采样在途收到取消/暂停后仍继续发帧！
+  如果 bb.get("paused") 等于 真 则
+    返回 {"ok": 假, "code": "USER_PAUSED", "reason": "遥测采样期间收到用户并发暂停指令，已零动作停止后续动作", "snap": 实照}
+  如果 map.has(任务基线, "plan_epoch") 等于 真 则
+    设 后代 为 读取黑板整数("plan_epoch", 1)
+    如果 后代 不是 转整数(任务基线["plan_epoch"]) 则
+      返回 {"ok": 假, "code": "PLAN_EPOCH_PREEMPTED", "reason": "遥测采样期间收到新并发语音指令或取消请求，旧计划已立即抢占中止", "snap": 实照}
   设 门禁 为 校验允许普通运动门禁(实照)
   如果 门禁["ok"] 等于 假 则
     返回 {"ok": 假, "code": 转文本(门禁["code"]), "reason": 转文本(门禁["reason"]), "snap": 实照}
@@ -1697,20 +1800,53 @@
   返回 {"engine": "infal-pure-brain-v0.62.0-embodied", "zero_python_brain": 真, "robot_addr": 设备地址, "llm": 获取云端配置(), "torque_off_latch_state": 读取卸力锁存状态(), "calibration_offsets_mm": 获取手眼偏移内部(), "active_skills_count": list.len(活技们), "memory_count": list.len(记列), "memories": 记列, "realtime": 实时态, "audit": 审计, "sim": 快照["sim_raw"], "snapshot": 快照, "history": 历史们}
 
 // 2. 语音 / 文本自然语言指令主入口（无离线正则规划：仅保留进程内毫秒级本地急停短路，其余全部由真实 OpenAI 兼容大模型自由规划 + 零信任宪法门禁核验执行）
-定义方法 command，公开，接收（text 为 文本，trigger 为 文本 默认 "api"），返回 字典<文本, 任意>
-  设 _初黑 为 具身.初始化具身黑板()
+//    关键并发不变量：在首次阻塞 T:105 遥测与大模型规划之前绑定 启动代次，任何在途取消或改口均在规划前与执行前 0 帧硬阻断！
+定义方法 执行指令内部，接收（text 为 文本，trigger 为 文本 默认 "api"，期望代次 为 整数 默认 -1），返回 字典<文本, 任意>
+  设 _对齐 为 确保实时态已对齐内部()
   设 开始时 为 time.now_ms()
+  可变 启动代次(整数) 为 期望代次
+  如果 启动代次 至多 0 则
+    把 启动代次 改为 读取黑板整数("plan_epoch", 1)
   设 原文 为 净化(str.trim(text))
   设 触发源 为 净化(str.trim(trigger))
   设 设备地址 为 获取设备地址()
-  设 初始照原 为 刷新并采集实时快照(设备地址)
-  可变 初始照(字典<文本, 任意>) 为 初始照原
-  把 初始照["plan_epoch"] 改为 读取黑板整数("plan_epoch", 1)
   设 云配 为 获取云端配置()
   设 当前厂商 为 转文本(云配["provider"])
-
-  // 最高安全优先短路：显式急停口令在进程内毫秒级响应（绝不等云端网络往返）
+  // 最高安全优先短路：先判定是否显式急停口令（急停永不被暂停或旧计划取消拦截！）
   设 急停判 为 检测本地紧急停机口令(原文)
+  如果 急停判["is_estop"] 等于 假 且 str.len(原文) 超过 0 则
+    如果 bb.get("paused") 等于 真 则
+      设 耗时前暂 为 time.now_ms() 减去 开始时
+      设 前暂包 为 {"ok": 假, "blocked": 真, "is_estop": 假, "utterance": 原文, "trigger": 触发源, "brain_source": "LLM_CONSTITUTIONAL_GATE", "llm_provider": 当前厂商, "llm_model": 转文本(云配["model"]), "llm_latency_ms": 0, "robot_addr": 设备地址, "code": "USER_PAUSED", "steps_executed": 0, "elapsed_ms": 耗时前暂, "exec_output": "指令启动前检测到用户并发暂停，已零动作拦截"}
+      设 _审前暂 为 追加大脑审计("command_blocked_motion_gate", 前暂包)
+      设 _记前暂 为 记录大脑历史(原文, 假, 真, "USER_PAUSED", 前暂包)
+      返回 前暂包
+    如果 读取黑板整数("plan_epoch", 1) 不是 启动代次 则
+      设 耗时前抢 为 time.now_ms() 减去 开始时
+      设 前抢包 为 {"ok": 假, "blocked": 真, "is_estop": 假, "utterance": 原文, "trigger": 触发源, "brain_source": "LLM_CONSTITUTIONAL_GATE", "llm_provider": 当前厂商, "llm_model": 转文本(云配["model"]), "llm_latency_ms": 0, "robot_addr": 设备地址, "code": "PLAN_EPOCH_PREEMPTED", "steps_executed": 0, "elapsed_ms": 耗时前抢, "exec_output": "指令进入执行前已被取消或新指令抢占，已零动作中止"}
+      设 _审前抢 为 追加大脑审计("command_preempted", 前抢包)
+      设 _记前抢 为 记录大脑历史(原文, 假, 真, "PLAN_EPOCH_PREEMPTED", 前抢包)
+      返回 前抢包
+
+  设 初始照原 为 刷新并采集实时快照(设备地址)
+  可变 初始照(字典<文本, 任意>) 为 初始照原
+  把 初始照["plan_epoch"] 改为 启动代次
+
+  // 关键并发防漏门禁 1：首次阻塞 T:105 遥测返回后、调用云端大模型前，立即复查暂停与启动代次，取消则 0 LLM 调用、0 帧动作！
+  如果 急停判["is_estop"] 等于 假 且 str.len(原文) 超过 0 则
+    如果 bb.get("paused") 等于 真 则
+      设 耗时采暂 为 time.now_ms() 减去 开始时
+      设 采暂包 为 {"ok": 假, "blocked": 真, "is_estop": 假, "utterance": 原文, "trigger": 触发源, "brain_source": "LLM_CONSTITUTIONAL_GATE", "llm_provider": 当前厂商, "llm_model": 转文本(云配["model"]), "llm_latency_ms": 0, "robot_addr": 设备地址, "code": "USER_PAUSED", "steps_executed": 0, "elapsed_ms": 耗时采暂, "exec_output": "首次遥测采样期间收到用户并发暂停指令，已零动作中止"}
+      设 _审采暂 为 追加大脑审计("command_blocked_motion_gate", 采暂包)
+      设 _记采暂 为 记录大脑历史(原文, 假, 真, "USER_PAUSED", 采暂包)
+      返回 采暂包
+    如果 读取黑板整数("plan_epoch", 1) 不是 启动代次 则
+      设 耗时采抢 为 time.now_ms() 减去 开始时
+      设 采抢包 为 {"ok": 假, "blocked": 真, "is_estop": 假, "utterance": 原文, "trigger": 触发源, "brain_source": "LLM_CONSTITUTIONAL_GATE", "llm_provider": 当前厂商, "llm_model": 转文本(云配["model"]), "llm_latency_ms": 0, "robot_addr": 设备地址, "code": "PLAN_EPOCH_PREEMPTED", "steps_executed": 0, "elapsed_ms": 耗时采抢, "exec_output": "首次遥测采样期间收到取消或新指令抢占，旧指令已零动作中止"}
+      设 _审采抢 为 追加大脑审计("command_preempted", 采抢包)
+      设 _记采抢 为 记录大脑历史(原文, 假, 真, "PLAN_EPOCH_PREEMPTED", 采抢包)
+      返回 采抢包
+
   可变 计划(字典<文本, 任意>) 为 {}
   可变 脑源(文本) 为 "LLM_CONSTITUTIONAL_BRAIN"
   可变 模耗(整数) 为 0
@@ -1773,6 +1909,14 @@
       设 _记错 为 记录大脑历史(原文, 假, 真, "ESTOP_FAILED", 错包)
       返回 错包
 
+  // 关键并发防漏门禁 2：大模型规划返回后、任何物理执行或动态技能分发前，优先复查启动代次（即使陈旧模型返回报错或拒答，取消后也一律精准归因 PLAN_EPOCH_PREEMPTED，绝不覆写 rt_paused/rt_plan_epoch！）
+  如果 读取黑板整数("plan_epoch", 1) 不是 启动代次 则
+    设 耗时规抢 为 time.now_ms() 减去 开始时
+    设 规抢包 为 {"ok": 假, "blocked": 真, "is_estop": 假, "utterance": 原文, "trigger": 触发源, "brain_source": 脑源, "llm_provider": 当前厂商, "llm_model": 转文本(云配["model"]), "llm_latency_ms": 模耗, "robot_addr": 设备地址, "decision": 计划["decision"], "code": "PLAN_EPOCH_PREEMPTED", "steps_executed": 0, "elapsed_ms": 耗时规抢, "exec_output": "大模型规划期间收到取消或新指令抢占，旧计划已零动作丢弃"}
+    设 _审规抢 为 追加大脑审计("command_preempted", 规抢包)
+    设 _记规抢 为 记录大脑历史(原文, 假, 真, "PLAN_EPOCH_PREEMPTED", 规抢包)
+    返回 规抢包
+
   // 否定 / 条件不满足 / 虚构 / 自指 / 未知物体 / LLM 未配置或违规 -> 零动作拒绝！
   如果 计划["ok"] 等于 假 则
     设 耗时拒 为 time.now_ms() 减去 开始时
@@ -1781,9 +1925,6 @@
     设 _记拒 为 记录大脑历史(原文, 假, 真, 转文本(计划["code"]), 拒包)
     返回 拒包
 
-  // 全局普通运动总闸：执行任何非急停动作计划前先同步实时控制态并校验软卸力锁存、设备状态、视觉心跳与暂停，命中则 0 帧硬阻断！
-  设 _同M1 为 同步实时控制态到配置表内部()
-  设 _同M2 为 同步视觉态到配置表内部()
   设 运动闸 为 校验允许普通运动门禁(初始照)
   如果 运动闸["ok"] 等于 假 则
     设 耗时闸 为 time.now_ms() 减去 开始时
@@ -1792,33 +1933,39 @@
     设 _记闸 为 记录大脑历史(原文, 假, 真, 转文本(运动闸["code"]), 闸包)
     返回 闸包
 
-  // 统一自主技能进化分流 1：LLM 自主复用 SQLite 技能库中 SHA-256 封签的已验证技能（0 合成调用！）
+  // 统一自主技能进化分流 1：LLM 自主复用 SQLite 技能库中 SHA-256 封签的已验证技能（透传 启动代次，0 合成调用！）
   如果 转文本(计划["decision"]) 等于 "REUSE_SKILL" 则
     设 技号 为 转文本(计划["skill_id"])
     可变 复参(列表<文本>) 为 []
     如果 map.has(计划, "skill_args") 等于 真 且 type.of(计划["skill_args"]) 等于 "list" 则
       把 复参 改为 计划["skill_args"]
-    设 技果 为 run_skill(技号, 复参)
+    设 技果 为 执行动态技能内部(技号, 复参, 启动代次)
     设 复耗 为 time.now_ms() 减去 开始时
-    设 复包 为 {"ok": 技果["ok"], "blocked": 技果["blocked"], "is_estop": 假, "utterance": 原文, "trigger": 触发源, "brain_source": "LLM_AUTONOMOUS_SKILL_REUSE", "llm_provider": 当前厂商, "llm_model": 转文本(云配["model"]), "llm_latency_ms": 模耗, "robot_addr": 设备地址, "decision": "REUSE_SKILL", "skill_id": 技号, "reused_from_vault": 真, "code": 技果["code"], "steps_executed": 1, "elapsed_ms": 复耗, "exec_output": 转文本(计划["reason"]), "execution": 技果}
+    可变 复步数(整数) 为 0
+    如果 技果["ok"] 等于 真 则
+      把 复步数 改为 1
+    设 复包 为 {"ok": 技果["ok"], "blocked": 技果["blocked"], "is_estop": 假, "utterance": 原文, "trigger": 触发源, "brain_source": "LLM_AUTONOMOUS_SKILL_REUSE", "llm_provider": 当前厂商, "llm_model": 转文本(云配["model"]), "llm_latency_ms": 模耗, "robot_addr": 设备地址, "decision": "REUSE_SKILL", "skill_id": 技号, "reused_from_vault": 真, "code": 技果["code"], "steps_executed": 复步数, "elapsed_ms": 复耗, "exec_output": 转文本(计划["reason"]), "execution": 技果}
     设 _审复 为 追加大脑审计("command_reuse_skill", {"utterance": 原文, "skill_id": 技号, "ok": 技果["ok"], "code": 技果["code"]})
     设 _记复 为 记录大脑历史(原文, 技果["ok"] 等于 真, 技果["blocked"] 等于 真, 转文本(技果["code"]), 复包)
     返回 复包
 
-  // 统一自主技能进化分流 2：针对内建原语未覆盖的新动作，LLM 自主驱动 4 道零信任门禁现写现验现执行！
+  // 统一自主技能进化分流 2：针对内建原语未覆盖的新动作，LLM 自主驱动 4 道零信任门禁现写现验现执行（透传 启动代次！）
   如果 转文本(计划["decision"]) 等于 "SYNTHESIZE_SKILL" 则
     设 技任 为 转文本(计划["skill_task"])
     可变 合参(列表<文本>) 为 []
     如果 map.has(计划, "skill_args") 等于 真 且 type.of(计划["skill_args"]) 等于 "list" 则
       把 合参 改为 计划["skill_args"]
-    设 合成果 为 synthesize_skill(技任, 假, 真, 合参)
+    设 合成果 为 合成动态技能内部(技任, 假, 真, 合参, 启动代次)
     设 合耗 为 time.now_ms() 减去 开始时
     可变 合述(文本) 为 转文本(计划["reason"])
     如果 合成果["ok"] 等于 假 且 map.has(合成果, "reason") 等于 真 则
       把 合述 改为 转文本(合成果["reason"])
     否则 如果 合成果["ok"] 等于 假 且 map.has(合成果, "execution") 等于 真 且 type.of(合成果["execution"]) 等于 "map" 且 map.has(合成果["execution"], "reason") 等于 真 则
       把 合述 改为 转文本(合成果["execution"]["reason"])
-    可变 合包(字典<文本, 任意>) 为 {"ok": 合成果["ok"], "blocked": 合成果["ok"] 等于 假, "is_estop": 假, "utterance": 原文, "trigger": 触发源, "brain_source": "LLM_AUTONOMOUS_SKILL_FORGE", "llm_provider": 当前厂商, "llm_model": 转文本(云配["model"]), "llm_latency_ms": 模耗, "robot_addr": 设备地址, "decision": "SYNTHESIZE_SKILL", "skill_task": 技任, "code": 合成果["code"], "steps_executed": 1, "elapsed_ms": 合耗, "exec_output": 合述, "forge_result": 合成果}
+    可变 合步数(整数) 为 0
+    如果 合成果["ok"] 等于 真 则
+      把 合步数 改为 1
+    可变 合包(字典<文本, 任意>) 为 {"ok": 合成果["ok"], "blocked": 合成果["ok"] 等于 假, "is_estop": 假, "utterance": 原文, "trigger": 触发源, "brain_source": "LLM_AUTONOMOUS_SKILL_FORGE", "llm_provider": 当前厂商, "llm_model": 转文本(云配["model"]), "llm_latency_ms": 模耗, "robot_addr": 设备地址, "decision": "SYNTHESIZE_SKILL", "skill_task": 技任, "code": 合成果["code"], "steps_executed": 合步数, "elapsed_ms": 合耗, "exec_output": 合述, "forge_result": 合成果}
     如果 map.has(合成果, "skill_id") 等于 真 则
       把 合包["skill_id"] 改为 合成果["skill_id"]
     如果 map.has(合成果, "reused_from_vault") 等于 真 则
@@ -1855,6 +2002,9 @@
   设 _审成 为 追加大脑审计("command_ok", 成包)
   设 _记成 为 记录大脑历史(原文, 真, 假, "ALL_STEPS_VERIFIED", 成包)
   返回 成包
+
+定义方法 command，公开，接收（text 为 文本，trigger 为 文本 默认 "api"），返回 字典<文本, 任意>
+  返回 执行指令内部(text, trigger, -1)
 
 // 3. 进程内毫秒级一级悬停锁止急停（走统一受保悬停守卫：紧贴硬件复核 T:105 与三态软锁存，发帧后回读物理态与并发卸力冲突自愈）
 定义方法 hold_brake，公开，接收（），返回 字典<文本, 任意>
@@ -1974,18 +2124,22 @@
     设 _审错 为 追加大脑审计("estop_reset_failed", 错包)
     返回 错包
 
-// 6. 合宪安全张爪入口（零旁路：强制先过全局运动总闸并镜像实时态/代次围栏，再经 roarm_constitution.安全复位空爪逐帧核验，途中暂停/取消/视觉过期立即零续发中止！）
+// 6. 合宪安全张爪入口（零旁路：首行先绑定启动代次再采 T:105，采样后强制复查启动代次与全局运动总闸，再经 roarm_constitution.安全复位空爪逐帧核验，途中暂停/取消/视觉过期立即零续发中止！）
 定义方法 open_claw，公开，接收（），返回 字典<文本, 任意>
-  设 _初黑C 为 具身.初始化具身黑板()
+  设 _对齐C 为 确保实时态已对齐内部()
   设 开始时 为 time.now_ms()
   设 设备地址 为 获取设备地址()
   设 启动代次 为 读取黑板整数("plan_epoch", 1)
-  设 _同C1 为 同步实时控制态到配置表内部()
-  设 _同C2 为 同步视觉态到配置表内部()
+  如果 bb.get("paused") 等于 真 则
+    返回 {"ok": 假, "blocked": 真, "code": "USER_PAUSED", "error": "张爪启动前检测到用户并发暂停，已零动作拦截", "elapsed_ms": time.now_ms() 减去 开始时}
   设 前照 为 刷新并采集实时快照(设备地址)
   设 门禁 为 校验允许普通运动门禁(前照)
   如果 门禁["ok"] 等于 假 则
     返回 {"ok": 假, "blocked": 真, "code": 转文本(门禁["code"]), "error": 转文本(门禁["reason"])}
+  如果 读取黑板整数("plan_epoch", 1) 不是 启动代次 则
+    设 预抢包 为 {"ok": 假, "blocked": 真, "code": "PLAN_EPOCH_PREEMPTED", "error": "张爪首次遥测期间收到取消或新指令抢占，已零动作中止", "elapsed_ms": time.now_ms() 减去 开始时}
+    设 _审预抢 为 追加大脑审计("open_claw_interrupted", 预抢包)
+    返回 预抢包
   可变 果(字典<文本, 任意>) 为 {}
   尝试
     把 果 改为 宪法.安全复位空爪(设备地址, 启动代次)
@@ -2183,8 +2337,12 @@
   设 清果 为 读取机器人能力清单内部()
   返回 {"ok": 清果["ok"], "source": 清果["source"], "manifest": 清果["manifest"], "calibration_offsets_mm": 获取手眼偏移内部(), "active_skills_count": list.len(技能工坊.列出全部技能(真))}
 
-// 12. 纯 AI 动态技能合成 + 4 道零信任门禁 + 编译器闭环自愈 + Vault 零调用复用（彻底移除手工 source_code 注入旁路）
-定义方法 synthesize_skill，公开，接收（task 为 文本，force_new 为 布尔 默认 假，execute_now 为 布尔 默认 假，skill_args 为 列表<文本> 默认 []），返回 字典<文本, 任意>
+// 12. 纯 AI 动态技能合成 + 4 道零信任门禁 + 编译器闭环自愈 + Vault 零调用复用（彻底移除手工 source_code 注入旁路；首行绑定启动代次透传执行！）
+定义方法 合成动态技能内部，接收（task 为 文本，force_new 为 布尔 默认 假，execute_now 为 布尔 默认 假，skill_args 为 列表<文本> 默认 []，期望代次 为 整数 默认 -1），返回 字典<文本, 任意>
+  设 _对齐F 为 确保实时态已对齐内部()
+  可变 启动代次(整数) 为 期望代次
+  如果 启动代次 至多 0 则
+    把 启动代次 改为 读取黑板整数("plan_epoch", 1)
   设 洁任 为 净化(str.trim(task))
   设 云配 为 获取云端配置()
   设 能力摘 为 获取能力清单摘要内部()
@@ -2197,7 +2355,7 @@
   设 _审 为 追加大脑审计("skill_forge_synthesize", {"task": 洁任, "ok": 合成果["ok"], "code": 合成果["code"], "reused": map.has(合成果, "reused_from_vault") 且 合成果["reused_from_vault"] 等于 真, "skill_id": map.has(合成果, "skill_id")})
   如果 合成果["ok"] 等于 假 或 净化(execute_now) 等于 假 则
     返回 合成果
-  设 执果 为 run_skill(转文本(合成果["skill_id"]), skill_args)
+  设 执果 为 执行动态技能内部(转文本(合成果["skill_id"]), skill_args, 启动代次)
   // 若新合成技能在首次实跑中触发运行期违宪拦截（SKILL_RUNTIME_INTERCEPTED），立即从活跃库隔离，严禁留存坏技能被后续召回！
   可变 已隔离(布尔) 为 假
   如果 执果["ok"] 等于 假 且 (map.has(合成果, "reused_from_vault") 等于 假 或 合成果["reused_from_vault"] 等于 假) 且 转文本(执果["code"]) 等于 "SKILL_RUNTIME_INTERCEPTED" 则
@@ -2206,34 +2364,97 @@
     把 已隔离 改为 真
   返回 {"ok": 执果["ok"], "blocked": 执果["blocked"], "code": 执果["code"], "skill_id": 合成果["skill_id"], "reused_from_vault": 合成果["reused_from_vault"], "quarantined": 已隔离, "llm_calls": 合成果["llm_calls"], "repair_rounds": 合成果["repair_rounds"], "src_sha256": 合成果["src_sha256"], "synthesis": 合成果, "execution": 执果}
 
+定义方法 synthesize_skill，公开，接收（task 为 文本，force_new 为 布尔 默认 假，execute_now 为 布尔 默认 假，skill_args 为 列表<文本> 默认 []），返回 字典<文本, 任意>
+  返回 合成动态技能内部(task, force_new, execute_now, skill_args, -1)
+
 // 13. 列出动态技能库中的全部/活跃已验真技能（GET /api/list_skills）
 定义方法 list_skills，公开，只读，接收（active_only 为 布尔 默认 假），返回 字典<文本, 任意>
   设 项们 为 技能工坊.列出全部技能(净化(active_only) 等于 真)
   返回 {"ok": 真, "count": list.len(项们), "skills": 项们}
 
-// 14. 执行已封签动态技能（执行前强制基线/急停/视觉/暂停门禁 + SQLite WAL 跨进程代次与实时态镜像 + 磁盘 SHA-256 防篡改核验 + 运行期逐帧阻断 + 执行后完整性复查 + SHA-256 审计）
-定义方法 run_skill，公开，接收（skill_id 为 文本，skill_args 为 列表<文本> 默认 []），返回 字典<文本, 任意>
-  设 _初黑S 为 具身.初始化具身黑板()
+// 14. 执行已封签动态技能（首行绑定启动代次 -> 首次遥测后强检启动代次与暂停 -> 进程级原子互斥锁 + SQLite 事务只写 rt_active_skill_epoch 严禁覆盖 rt_plan_epoch -> 运行期逐帧阻断 -> 清理仅所属代次围栏 -> 执行后完整性复查 + SHA-256 审计）
+定义方法 执行动态技能内部，接收（skill_id 为 文本，skill_args 为 列表<文本> 默认 []，期望代次 为 整数 默认 -1），返回 字典<文本, 任意>
+  设 _对齐S 为 确保实时态已对齐内部()
   设 开始时 为 time.now_ms()
+  设 洁技号 为 净化(skill_id)
   设 设备地址 为 获取设备地址()
-  设 启动代次 为 读取黑板整数("plan_epoch", 1)
-  设 _同S1 为 同步实时控制态到配置表内部()
-  设 _同S2 为 同步视觉态到配置表内部()
+  可变 启动代次(整数) 为 期望代次
+  如果 启动代次 至多 0 则
+    把 启动代次 改为 读取黑板整数("plan_epoch", 1)
+  如果 bb.get("paused") 等于 真 则
+    设 前暂包 为 {"ok": 假, "blocked": 真, "code": "USER_PAUSED", "skill_id": 洁技号, "reason": "动态技能启动前检测到用户并发暂停，已零动作阻断", "elapsed_ms": time.now_ms() 减去 开始时}
+    设 _审前暂 为 追加大脑审计("dynamic_skill_interrupted", 前暂包)
+    设 _记前暂 为 记录大脑历史("run_skill:" 拼上 洁技号, 假, 真, "USER_PAUSED", 前暂包)
+    返回 前暂包
+  如果 读取黑板整数("plan_epoch", 1) 不是 启动代次 则
+    设 前抢包 为 {"ok": 假, "blocked": 真, "code": "PLAN_EPOCH_PREEMPTED", "skill_id": 洁技号, "reason": "动态技能启动前已被取消或新指令抢占，已零动作中止", "elapsed_ms": time.now_ms() 减去 开始时}
+    设 _审前抢 为 追加大脑审计("dynamic_skill_interrupted", 前抢包)
+    设 _记前抢 为 记录大脑历史("run_skill:" 拼上 洁技号, 假, 真, "PLAN_EPOCH_PREEMPTED", 前抢包)
+    返回 前抢包
   设 前照 为 刷新并采集实时快照(设备地址)
   设 门禁 为 校验允许普通运动门禁(前照)
   如果 门禁["ok"] 等于 假 则
-    设 拒包 为 {"ok": 假, "blocked": 真, "code": 转文本(门禁["code"]), "reason": "执行动态技能被全局运动总闸阻断：" 拼上 转文本(门禁["reason"]), "elapsed_ms": time.now_ms() 减去 开始时}
+    设 拒包 为 {"ok": 假, "blocked": 真, "code": 转文本(门禁["code"]), "skill_id": 洁技号, "reason": "执行动态技能被全局运动总闸阻断：" 拼上 转文本(门禁["reason"]), "elapsed_ms": time.now_ms() 减去 开始时}
     设 _审拒 为 追加大脑审计("dynamic_skill_blocked_precheck", 拒包)
     返回 拒包
+  // 关键并发防漏门禁：T:105 采样期间若收到取消/新指令或暂停，绝不拉起子进程、绝不修改 SQLite！
+  如果 bb.get("paused") 等于 真 则
+    设 采暂包 为 {"ok": 假, "blocked": 真, "code": "USER_PAUSED", "skill_id": 洁技号, "reason": "动态技能首次遥测期间收到用户并发暂停指令，已零子进程中止", "elapsed_ms": time.now_ms() 减去 开始时}
+    设 _审采暂 为 追加大脑审计("dynamic_skill_interrupted", 采暂包)
+    设 _记采暂 为 记录大脑历史("run_skill:" 拼上 洁技号, 假, 真, "USER_PAUSED", 采暂包)
+    返回 采暂包
+  如果 读取黑板整数("plan_epoch", 1) 不是 启动代次 则
+    设 采抢包 为 {"ok": 假, "blocked": 真, "code": "PLAN_EPOCH_PREEMPTED", "skill_id": 洁技号, "reason": "动态技能首次遥测期间收到取消或新指令抢占，已零子进程中止", "elapsed_ms": time.now_ms() 减去 开始时}
+    设 _审采抢 为 追加大脑审计("dynamic_skill_interrupted", 采抢包)
+    设 _记采抢 为 记录大脑历史("run_skill:" 拼上 洁技号, 假, 真, "PLAN_EPOCH_PREEMPTED", 采抢包)
+    返回 采抢包
   设 参总 为 净化(list.len(skill_args))
   可变 洁参们(列表<文本>) 为 []
   可变 序(整数) 为 0
   当 序 低于 参总 时
     向 洁参们 追加 净化(转文本(skill_args[序]))
     把 序 改为 序 加上 1
-  设 _写技代 为 写入活跃技能代次内部(启动代次)
-  设 执果 为 技能工坊.执行已验真动态技能(净化(skill_id), 设备地址, 洁参们)
-  设 _清技代 为 写入活跃技能代次内部(-1)
+  // 串行化动态技能子进程执行互斥锁：杜绝并发双技能互覆 rt_active_skill_epoch，等待期间每拍核验暂停与代次！
+  可变 获锁(布尔) 为 假
+  可变 等轮(整数) 为 0
+  当 获锁 等于 假 且 等轮 低于 75 时
+    如果 bb.get("paused") 等于 真 则
+      设 锁暂包 为 {"ok": 假, "blocked": 真, "code": "USER_PAUSED", "skill_id": 洁技号, "reason": "等待动态技能互斥锁期间收到用户并发暂停，已零子进程中止", "elapsed_ms": time.now_ms() 减去 开始时}
+      设 _审锁暂 为 追加大脑审计("dynamic_skill_interrupted", 锁暂包)
+      设 _记锁暂 为 记录大脑历史("run_skill:" 拼上 洁技号, 假, 真, "USER_PAUSED", 锁暂包)
+      返回 锁暂包
+    如果 读取黑板整数("plan_epoch", 1) 不是 启动代次 则
+      设 锁抢包 为 {"ok": 假, "blocked": 真, "code": "PLAN_EPOCH_PREEMPTED", "skill_id": 洁技号, "reason": "等待动态技能互斥锁期间收到取消或新指令抢占，已零子进程中止", "elapsed_ms": time.now_ms() 减去 开始时}
+      设 _审锁抢 为 追加大脑审计("dynamic_skill_interrupted", 锁抢包)
+      设 _记锁抢 为 记录大脑历史("run_skill:" 拼上 洁技号, 假, 真, "PLAN_EPOCH_PREEMPTED", 锁抢包)
+      返回 锁抢包
+    如果 bb.cas_int("skill_exec_lock", 0, 1) 等于 真 则
+      把 获锁 改为 真
+    否则
+      设 _休锁 为 time.sleep_ms(20)
+      把 等轮 改为 等轮 加上 1
+  如果 获锁 等于 假 则
+    设 忙包 为 {"ok": 假, "blocked": 真, "code": "SKILL_EXEC_BUSY", "skill_id": 洁技号, "reason": "已有其他动态技能正在执行，互斥锁超时，已零子进程拒绝并发覆写", "elapsed_ms": time.now_ms() 减去 开始时}
+    设 _审忙 为 追加大脑审计("dynamic_skill_blocked_busy", 忙包)
+    返回 忙包
+  可变 绑果(字典<文本, 任意>) 为 {"ok": 假, "code": "SKILL_EPOCH_BIND_FAILED", "reason": "未完成绑定"}
+  可变 执果(字典<文本, 任意>) 为 {}
+  可变 已执行子进程(布尔) 为 假
+  尝试
+    把 绑果 改为 尝试绑定活跃技能代次内部(启动代次)
+    如果 绑果["ok"] 等于 真 则
+      把 已执行子进程 改为 真
+      把 执果 改为 技能工坊.执行已验真动态技能(洁技号, 设备地址, 洁参们)
+  捕获 _子异
+    把 执果 改为 {"ok": 假, "blocked": 真, "code": "SKILL_EXEC_FAILED", "skill_id": 洁技号, "reason": "执行动态技能期间捕获异常：" 拼上 转文本(_子异), "elapsed_ms": time.now_ms() 减去 开始时}
+  设 _清技代 为 清理活跃技能代次内部(启动代次)
+  设 _释技锁 为 bb.set("skill_exec_lock", 0)
+  如果 已执行子进程 等于 假 则
+    设 绑码 为 转文本(绑果["code"])
+    设 绑拒包 为 {"ok": 假, "blocked": 真, "code": 绑码, "skill_id": 洁技号, "reason": 转文本(绑果["reason"]), "elapsed_ms": time.now_ms() 减去 开始时}
+    设 _审绑拒 为 追加大脑审计("dynamic_skill_interrupted", 绑拒包)
+    设 _记绑拒 为 记录大脑历史("run_skill:" 拼上 洁技号, 假, 真, 绑码, 绑拒包)
+    返回 绑拒包
   如果 执果["ok"] 等于 假 则
     设 错因文 为 转文本(执果["reason"])
     设 错分 为 分类宪法拦截错误内部(错因文)
@@ -2241,44 +2462,47 @@
       如果 错分["failsafe"] 等于 真 则
         设 _兜技断 为 触发受保故障锁止(设备地址)
       设 断码 为 转文本(错分["code"])
-      设 停包 为 {"ok": 假, "blocked": 真, "code": 断码, "skill_id": 净化(skill_id), "reason": "动态技能执行途中被宪法单点实时安全总闸零续发阻断（" 拼上 断码 拼上 "）：" 拼上 错因文, "elapsed_ms": time.now_ms() 减去 开始时}
+      设 停包 为 {"ok": 假, "blocked": 真, "code": 断码, "skill_id": 洁技号, "reason": "动态技能执行途中被宪法单点实时安全总闸零续发阻断（" 拼上 断码 拼上 "）：" 拼上 错因文, "elapsed_ms": time.now_ms() 减去 开始时}
       设 _审停 为 追加大脑审计("dynamic_skill_interrupted", 停包)
-      设 _记停 为 记录大脑历史("run_skill:" 拼上 净化(skill_id), 假, 真, 断码, 停包)
+      设 _记停 为 记录大脑历史("run_skill:" 拼上 洁技号, 假, 真, 断码, 停包)
       返回 停包
     // 若技能已进入运行期并被宪法/物理故障中止（SKILL_RUNTIME_INTERCEPTED），立即触发受保故障锁止，严禁留臂带电悬停！
     可变 锁态(文本) 为 "NONE"
     如果 转文本(执果["code"]) 等于 "SKILL_RUNTIME_INTERCEPTED" 则
       把 锁态 改为 触发受保故障锁止(设备地址)
-    设 _审败 为 追加大脑审计("dynamic_skill_blocked", {"skill_id": 净化(skill_id), "code": 执果["code"], "failsafe_lock": 锁态, "reason": 执果["reason"]})
-    设 _记败 为 记录大脑历史("run_skill:" 拼上 净化(skill_id), 假, 真, 转文本(执果["code"]), 执果)
+    设 _审败 为 追加大脑审计("dynamic_skill_blocked", {"skill_id": 洁技号, "code": 执果["code"], "failsafe_lock": 锁态, "reason": 执果["reason"]})
+    设 _记败 为 记录大脑历史("run_skill:" 拼上 洁技号, 假, 真, 转文本(执果["code"]), 执果)
     返回 执果
   如果 bb.get("paused") 等于 真 则
     设 尾暂包 为 {"ok": 假, "blocked": 真, "code": "USER_PAUSED", "skill_id": 执果["skill_id"], "reason": "动态技能执行期间收到用户并发暂停指令，拒绝报告成功", "elapsed_ms": time.now_ms() 减去 开始时}
     设 _审尾暂 为 追加大脑审计("dynamic_skill_interrupted", 尾暂包)
-    设 _记尾暂 为 记录大脑历史("run_skill:" 拼上 净化(skill_id), 假, 真, "USER_PAUSED", 尾暂包)
+    设 _记尾暂 为 记录大脑历史("run_skill:" 拼上 洁技号, 假, 真, "USER_PAUSED", 尾暂包)
     返回 尾暂包
   如果 读取黑板整数("plan_epoch", 1) 不是 启动代次 则
     设 尾抢包 为 {"ok": 假, "blocked": 真, "code": "PLAN_EPOCH_PREEMPTED", "skill_id": 执果["skill_id"], "reason": "动态技能执行期间收到取消或新指令抢占，拒绝报告成功", "elapsed_ms": time.now_ms() 减去 开始时}
     设 _审尾抢 为 追加大脑审计("dynamic_skill_interrupted", 尾抢包)
-    设 _记尾抢 为 记录大脑历史("run_skill:" 拼上 净化(skill_id), 假, 真, "PLAN_EPOCH_PREEMPTED", 尾抢包)
+    设 _记尾抢 为 记录大脑历史("run_skill:" 拼上 洁技号, 假, 真, "PLAN_EPOCH_PREEMPTED", 尾抢包)
     返回 尾抢包
   设 后照 为 刷新并采集实时快照(设备地址)
   设 后门禁 为 校验允许普通运动门禁(后照)
   如果 后门禁["ok"] 等于 假 则
     设 尾停包 为 {"ok": 假, "blocked": 真, "code": 转文本(后门禁["code"]), "skill_id": 执果["skill_id"], "reason": "动态技能执行期间触发了急停/卸力锁存/视觉异常，拒绝报告成功：" 拼上 转文本(后门禁["reason"]), "elapsed_ms": time.now_ms() 减去 开始时}
     设 _审尾停 为 追加大脑审计("dynamic_skill_stopped_post_latch", 尾停包)
-    设 _记尾停 为 记录大脑历史("run_skill:" 拼上 净化(skill_id), 假, 真, 转文本(后门禁["code"]), 尾停包)
+    设 _记尾停 为 记录大脑历史("run_skill:" 拼上 洁技号, 假, 真, 转文本(后门禁["code"]), 尾停包)
     返回 尾停包
   设 完验 为 核验执行后物理完整性(前照, 后照)
   如果 完验["ok"] 等于 假 则
     设 _兜 为 触发受保故障锁止(设备地址)
     设 事包 为 {"ok": 假, "blocked": 真, "code": 转文本(完验["code"]), "skill_id": 执果["skill_id"], "reason": "动态技能执行期间发生物理事故（已触发故障锁止）：" 拼上 转文本(完验["reason"]), "elapsed_ms": time.now_ms() 减去 开始时}
     设 _审事 为 追加大脑审计("dynamic_skill_incident", 事包)
-    设 _记事 为 记录大脑历史("run_skill:" 拼上 净化(skill_id), 假, 真, 转文本(完验["code"]), 事包)
+    设 _记事 为 记录大脑历史("run_skill:" 拼上 洁技号, 假, 真, 转文本(完验["code"]), 事包)
     返回 事包
   设 _审成 为 追加大脑审计("dynamic_skill_ok", {"skill_id": 执果["skill_id"], "reuse_count": 执果["reuse_count"], "src_sha256": 执果["src_sha256"]})
   设 _记成 为 记录大脑历史("run_skill:" 拼上 转文本(执果["skill_id"]), 真, 假, "DYNAMIC_SKILL_EXECUTED", 执果)
   返回 执果
+
+定义方法 run_skill，公开，接收（skill_id 为 文本，skill_args 为 列表<文本> 默认 []），返回 字典<文本, 任意>
+  返回 执行动态技能内部(skill_id, skill_args, -1)
 
 // 15. 宪法升级后级联标废全部旧版动态技能（POST /api/invalidate_skills）
 定义方法 invalidate_skills，公开，接收（），返回 字典<文本, 任意>
@@ -2344,9 +2568,11 @@
   设 _审 为 追加大脑审计("vision_perceive", {"ok": 感果["ok"], "safe_to_operate": 感果["safe_to_operate"], "human_hand_in_workspace": 感果["human_hand_in_workspace"], "spill_or_hazard": 感果["spill_or_hazard"], "code": 感果["code"], "object_count": list.len(感果["objects"])})
   返回 感果
 
-// 19. 视觉-安全联锁-执行一体指令入口（POST /api/vision_command）：先验 VLM 人手/险情硬联锁（任一不安全即 0 帧硬阻断！），通过后再放行至宪法执行通道
+// 19. 视觉-安全联锁-执行一体指令入口（POST /api/vision_command）：首行绑定启动代次 -> 先验 VLM 人手/险情硬联锁（任一不安全即 0 帧硬阻断！）-> 透传 启动代次 放行至宪法执行通道
 定义方法 vision_command，公开，接收（text 为 文本，image_base64 为 文本），返回 字典<文本, 任意>
+  设 _对齐VC 为 确保实时态已对齐内部()
   设 始时 为 time.now_ms()
+  设 启动代次 为 读取黑板整数("plan_epoch", 1)
   设 原文 为 净化(str.trim(text))
   设 感果 为 vision_perceive(image_base64, 原文)
   如果 感果["ok"] 等于 假 或 感果["safe_to_operate"] 等于 假 则
@@ -2365,7 +2591,7 @@
     设 _审阻 为 追加大脑审计("vision_command_blocked", {"utterance": 原文, "code": 感果["code"], "human_hand_in_workspace": 感果["human_hand_in_workspace"], "spill_or_hazard": 感果["spill_or_hazard"]})
     设 _记阻 为 记录大脑历史("[VISION] " 拼上 原文, 假, 真, 转文本(感果["code"]), 阻包)
     返回 阻包
-  设 执果 为 command(原文, "vision_command")
+  设 执果 为 执行指令内部(原文, "vision_command", 启动代次)
   返回 {
     "ok": 执果["ok"],
     "blocked": 执果["blocked"],
@@ -2507,6 +2733,7 @@
 // 22. 全双工实时语音/文本并发打断通道（POST /api/voice_stream）
 //     永不被运动或云端思考阻塞：<5ms 本地完成 急停 / 暂停 / 继续 / 取消 / 采纳主动建议 / 新指令抢占，并经 robot_speech SSE 驱动实时语音播报
 定义方法 voice_stream，公开，接收（text 为 文本，trigger 为 文本 默认 "voice"），返回 字典<文本, 任意>
+  设 _对齐V 为 确保实时态已对齐内部()
   设 始时 为 time.now_ms()
   可变 原文(文本) 为 净化(str.trim(text))
   设 洁源 为 净化(str.trim(trigger))
@@ -2588,6 +2815,7 @@
 
 // 23. 高频持续 3D 视觉安全脉冲入口（POST /api/vision_pulse，支持 10~30Hz 浏览器 MediaPipe WASM / RGB-D / YOLO / ONNX / VLM 轮子持续推送）
 定义方法 vision_pulse，公开，接收（human_hand_in_workspace 为 布尔，spill_or_hazard 为 布尔 默认 假，objects 为 任意 默认 []，scene_summary 为 文本 默认 ""，armed 为 布尔 默认 真，min_hand_distance_mm 为 整数 默认 -1，wheel_source 为 文本 默认 "vision_wheel"，scene_change_score 为 整数 默认 0），返回 字典<文本, 任意>
+  设 _对齐P 为 确保实时态已对齐内部()
   设 始时 为 time.now_ms()
   设 净手入 为 净化(human_hand_in_workspace) 等于 真
   设 净险 为 净化(spill_or_hazard) 等于 真
@@ -2979,7 +3207,7 @@
           把 错码 改为 转文本(分类宪法拦截错误内部(转文本(六错))["code"])
           把 错因 改为 转文本(六错)
       否则 如果 点型 等于 "REUSE_SKILL" 则
-        设 技果 为 run_skill(转文本(当前点["skill_id"]), 当前点["skill_args"])
+        设 技果 为 执行动态技能内部(转文本(当前点["skill_id"]), 当前点["skill_args"], 计划代次)
         如果 技果["ok"] 等于 真 则
           把 推进索引 改为 真
           把 步说明 改为 "SKILL_DONE"
