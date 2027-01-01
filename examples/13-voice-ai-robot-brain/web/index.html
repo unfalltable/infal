@@ -1351,10 +1351,23 @@ async function saveHabitMemory() {
 }
 
 /* Full-Duplex Interruptible Voice/Text Command Stream (Always-Accept, Non-Blocking) */
+/* Strictly aligned 1:1 with packages/embodied_kit/mod.infal::分类本地语音打断 & 检测采纳建议口令 */
 function isLocalInterruptPhrase(text) {
-  const t = text.trim().toLowerCase();
-  return /^(停|停下|暂停|等一下|等一会|先别动|继续|继续吧|取消|算了|不做了|急停|立即停止|紧急停止|好的|好|行|可以|去吧|执行建议|stop|pause|wait|resume|continue|cancel|abort|estop|yes|ok)$/.test(t)
-    || t.includes('急停') || t.includes('等一下') || t.includes('暂停') || t.includes('紧急停止');
+  const t = String(text || '').trim().replace(/[！!。.,，？?\s]+$/g, '').toLowerCase();
+  if (!t) return false;
+  // Negation & reset phrases MUST NOT bypass into local E-stop/interrupt
+  if (/(不要|别急停|禁止|解除|复位|恢复扭矩|do not|don't|reset)/.test(t)) return false;
+  // 1) Local E-Stop (substrings + exact)
+  if (/(急停|紧急停止|立即停止|马上停|立刻停|停止一切|emergency stop)/.test(t) || t === 'estop') return true;
+  // 2) Local Pause
+  if (/^(停|停下|stop|pause|wait|hold)$/.test(t) || /(等一下|等一会|暂停|先停|先别动|停一下)/.test(t)) return true;
+  // 3) Local Resume
+  if (/^(继续|继续吧|继续执行|resume|continue)$/.test(t) || t.includes('可以继续')) return true;
+  // 4) Local Cancel
+  if (/^(取消|算了|不做了|不用了|cancel|abort)$/.test(t) || t.includes('取消任务')) return true;
+  // 5) Explicit proactive suggestion acceptance
+  if (/^(好的|好|好呀|行|可以|去吧|执行建议|照做|帮我弄|yes|ok|do it|go ahead)$/.test(t)) return true;
+  return false;
 }
 
 async function sendUnifiedCommand(overrideText, triggerSource = 'ui') {

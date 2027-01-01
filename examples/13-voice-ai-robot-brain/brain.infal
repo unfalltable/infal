@@ -408,8 +408,8 @@
     把 序 改为 序 加上 1
   返回 {"ok": 真, "code": "OBJECTS_VALID", "objects": 洁物体们}
 
-定义方法 校验四轴与扭矩一致性，纯函数，接收（遥体 为 字典<文本, 任意>），返回 字典<文本, 任意>
-  返回 具身.校验全关节扭矩遥测(遥体)
+定义方法 校验四轴与扭矩一致性，纯函数，接收（遥体 为 字典<文本, 任意>，机型 为 文本 默认 "auto"），返回 字典<文本, 任意>
+  返回 具身.校验全关节扭矩遥测(遥体, 机型)
 
 // 正向白名单安全判据：仅当设备在线、零字段冲突、非卸力态且明确已上电时才允许发送一级悬停 T:210 hold:1；
 // 任何离线、畸形字段、未知模式、缺失扭矩状态或锁存卸力一律 Fail-Closed 拒绝盲目通电！
@@ -500,12 +500,35 @@
     设 _略代 为 0
   返回 -1
 
+// 持续视觉实时安全与心跳保鲜门禁（统一收口同步 /api/command、/api/open_claw、/api/run_skill、步前基线核查）：
+//   1) 黑板检测到人手入侵 (hand_in_zone) 或桌面险情 (hazard_active) 时一律 0 帧硬阻断；
+//   2) 持续视觉守护已启 (vision_armed == 真) 时，强制校验 vision_ts_ms 在保鲜上限 vision_ttl_ms（默认 1500ms）内，
+//      视觉断流/超期一律返回 VISION_HEARTBEAT_STALE 零动作阻断，绝不允许同步指令绕过视觉失效！
+定义方法 校验持续视觉安全门禁，只读，接收（），返回 字典<文本, 任意>
+  如果 bb.get("hand_in_zone") 等于 真 则
+    返回 {"ok": 假, "code": "VISION_REALTIME_INTERLOCK", "reason": "持续视觉检测到人手进入工作区安全范围，已零动作拦截普通运动"}
+  如果 bb.get("hazard_active") 等于 真 则
+    返回 {"ok": 假, "code": "VISION_REALTIME_INTERLOCK", "reason": "持续视觉检测到桌面险情，已零动作拦截普通运动"}
+  如果 bb.get("vision_armed") 等于 真 则
+    设 帧刻 为 读取黑板整数("vision_ts_ms", 0)
+    可变 上限(整数) 为 读取黑板整数("vision_ttl_ms", 1500)
+    如果 上限 低于 200 则
+      把 上限 改为 200
+    如果 上限 超过 10000 则
+      把 上限 改为 10000
+    设 现刻 为 time.now_ms()
+    设 龄 为 现刻 减去 帧刻
+    如果 帧刻 至多 0 或 龄 低于 0 或 龄 超过 上限 则
+      返回 {"ok": 假, "code": "VISION_HEARTBEAT_STALE", "reason": "持续视觉心跳已过期断流（龄=" 拼上 转文本(龄) 拼上 "ms > 上限 " 拼上 转文本(上限) 拼上 "ms），已零动作阻断运动指令，请恢复视觉脉冲或解除守护"}
+  返回 {"ok": 真, "code": "VISION_SAFE", "reason": ""}
+
 // 全局普通运动总闸（正向白名单唯一放行，统一收口 command / 步前基线核查 / open_claw / run_skill）：
 //   1) 若实时遥测显式确认外部已进入 TORQUE_OFF，立即同步持久化软锁存为 CONFIRMED；
 //   2) 只要软件锁存处于 REQUESTED_UNCONFIRMED 或 CONFIRMED，一律零动作禁止一切普通运动；
 //   3) 正向白名单要求同时满足：online==真、conflict==假、has_torque_status==真、torque_lock==真、halted==假、estop_mode=="NONE" 且无残留遥测异常码；
-//      任何缺失扭矩状态 (MISSING_TORQUE_TELEMETRY)、扭矩未确认开启、未知急停模式或异常遥测一律零动作拒绝！
-定义方法 校验允许普通运动门禁，接收（快照 为 字典<文本, 任意>），返回 字典<文本, 任意>
+//      任何缺失扭矩状态 (MISSING_TORQUE_TELEMETRY)、扭矩未确认开启、未知急停模式或异常遥测一律零动作拒绝；
+//   4) 默认启用持续视觉安全与心跳保鲜门禁（检查持续视觉=真），视觉过期/人手入侵/险情一律零动作阻断！
+定义方法 校验允许普通运动门禁，接收（快照 为 字典<文本, 任意>，检查持续视觉 为 布尔 默认 真），返回 字典<文本, 任意>
   设 臂 为 快照["arm"]
   设 模 为 转文本(臂["estop_mode"])
   设 错码 为 转文本(快照["error"])
@@ -523,6 +546,10 @@
     返回 {"ok": 假, "code": "MOTION_BLOCKED_TORQUE_UNKNOWN", "reason": "扭矩遥测完全缺失或未确认上电（" 拼上 错码 拼上 "），正向白名单运动总闸已零动作拦截"}
   如果 快照["halted"] 等于 真 或 模 不是 "NONE" 或 str.len(错码) 超过 0 则
     返回 {"ok": 假, "code": "PRECHECK_HALTED", "reason": "设备处于急停或非正常模式（mode=" 拼上 模 拼上 ", error=" 拼上 错码 拼上 "），已零动作拦截"}
+  如果 检查持续视觉 等于 真 则
+    设 视门 为 校验持续视觉安全门禁()
+    如果 视门["ok"] 等于 假 则
+      返回 视门
   返回 {"ok": 真, "code": "MOTION_ALLOWED", "reason": ""}
 
 // 统一采集实时遥测与世界状态（同时支撑本地模拟器、Wi-Fi 实机与原生 USB 串口直连 serial://；任何离线、缺字段或字段矛盾一律安全返回结构化 Fail-Closed）
@@ -570,7 +597,10 @@
   如果 在线 等于 假 则
     返回 {"online": 假, "halted": 真, "conflict": 真, "has_torque_status": 假, "error": 错因, "epoch": 0, "estop_epoch": -1, "crash_total": 0, "drop_total": 0, "objects": [], "arm": {"x": 235, "y": 0, "z": 234, "t": 1.5, "grip_pct": 0, "estop": 真, "torque_lock": 假, "estop_mode": "OFFLINE", "estop_epoch": -1}, "hardware_mode": "OFFLINE", "sim_raw": {}}
 
-  设 轴验 为 校验四轴与扭矩一致性(遥体)
+  可变 机型(文本) 为 读取配置项("robot_profile")
+  如果 机型 不是 "roarm-m3-s" 则
+    把 机型 改为 "roarm-m2-s"
+  设 轴验 为 校验四轴与扭矩一致性(遥体, 机型)
   设 急停代次 为 提取整数急停代次(遥体)
   如果 map.has(遥体, "x") 等于 假 或 map.has(遥体, "y") 等于 假 或 map.has(遥体, "z") 等于 假 或 map.has(遥体, "t") 等于 假 则
     返回 {"online": 真, "halted": 真, "conflict": 真, "has_torque_status": 轴验["has_torque_status"], "error": "TELEMETRY_POSE_INVALID", "epoch": 0, "estop_epoch": 急停代次, "crash_total": 0, "drop_total": 0, "objects": [], "arm": {"x": 0, "y": 0, "z": 0, "t": 1.5, "grip_pct": 0, "estop": 真, "torque_lock": 假, "estop_mode": "TELEMETRY_ERROR", "estop_epoch": 急停代次}, "hardware_mode": "ERROR", "sim_raw": {}}
@@ -584,7 +614,22 @@
   设 臂X 为 四舍五入整数(验X["val"])
   设 臂Y 为 四舍五入整数(验Y["val"])
   设 臂Z 为 四舍五入整数(验Z["val"])
-  设 夹弧 为 转小数(验T["val"])
+  设 是M3S 为 宪法.是否M3S遥测(遥体, 机型)
+  可变 腕俯(小数) 为 转小数(验T["val"])
+  可变 腕滚(小数) 为 0.0
+  可变 夹弧(小数) 为 转小数(验T["val"])
+  如果 是M3S 等于 真 则
+    如果 map.has(遥体, "g") 等于 假 则
+      返回 {"online": 真, "halted": 真, "conflict": 真, "has_torque_status": 轴验["has_torque_status"], "error": "TELEMETRY_M3S_GRIPPER_G_INVALID", "epoch": 0, "estop_epoch": 急停代次, "crash_total": 0, "drop_total": 0, "objects": [], "arm": {"x": 臂X, "y": 臂Y, "z": 臂Z, "t": 腕俯, "r": 0.0, "g": 0.0, "grip_pct": 0, "estop": 真, "torque_lock": 假, "estop_mode": "TELEMETRY_ERROR", "estop_epoch": 急停代次}, "hardware_mode": "ERROR", "sim_raw": {}}
+    设 验G 为 安全浮点验数(遥体["g"])
+    如果 验G["ok"] 等于 假 则
+      返回 {"online": 真, "halted": 真, "conflict": 真, "has_torque_status": 轴验["has_torque_status"], "error": "TELEMETRY_M3S_GRIPPER_G_INVALID", "epoch": 0, "estop_epoch": 急停代次, "crash_total": 0, "drop_total": 0, "objects": [], "arm": {"x": 臂X, "y": 臂Y, "z": 臂Z, "t": 腕俯, "r": 0.0, "g": 0.0, "grip_pct": 0, "estop": 真, "torque_lock": 假, "estop_mode": "TELEMETRY_ERROR", "estop_epoch": 急停代次}, "hardware_mode": "ERROR", "sim_raw": {}}
+    把 夹弧 改为 转小数(验G["val"])
+    如果 map.has(遥体, "r") 等于 真 则
+      设 验R 为 安全浮点验数(遥体["r"])
+      如果 验R["ok"] 等于 假 则
+        返回 {"online": 真, "halted": 真, "conflict": 真, "has_torque_status": 轴验["has_torque_status"], "error": "TELEMETRY_M3S_WRIST_R_INVALID", "epoch": 0, "estop_epoch": 急停代次, "crash_total": 0, "drop_total": 0, "objects": [], "arm": {"x": 臂X, "y": 臂Y, "z": 臂Z, "t": 腕俯, "r": 0.0, "g": 夹弧, "grip_pct": 0, "estop": 真, "torque_lock": 假, "estop_mode": "TELEMETRY_ERROR", "estop_epoch": 急停代次}, "hardware_mode": "ERROR", "sim_raw": {}}
+      把 腕滚 改为 转小数(验R["val"])
   可变 夹百(整数) 为 四舍五入整数((夹弧 减去 1.50) 除以 1.64 乘以 100.0)
   如果 夹百 低于 0 则
     把 夹百 改为 0
@@ -639,7 +684,11 @@
     把 视觉来源 改为 转文本(融果["vision_source"])
     把 视觉摘要 改为 转文本(融果["scene_summary"])
 
-  返回 {"online": 真, "halted": 停机, "conflict": 轴验["conflict"], "has_torque_status": 轴验["has_torque_status"], "error": 遥错, "epoch": 代次, "estop_epoch": 急停代次, "crash_total": 碰撞总数, "drop_total": 掉落总数, "objects": 物体们, "vision_source": 视觉来源, "vision_scene_summary": 视觉摘要, "arm": {"x": 臂X, "y": 臂Y, "z": 臂Z, "t": 夹弧, "grip_pct": 夹百, "estop": 停机, "torque_lock": 轴验["torque_lock"], "estop_mode": 急模, "estop_epoch": 急停代次}, "hardware_mode": 硬件模式, "transport": 走串口, "sim_raw": 模拟原}
+  可变 臂态(字典<文本, 任意>) 为 {"x": 臂X, "y": 臂Y, "z": 臂Z, "t": 夹弧, "grip_pct": 夹百, "estop": 停机, "torque_lock": 轴验["torque_lock"], "estop_mode": 急模, "estop_epoch": 急停代次, "robot_model": "roarm-m2-s"}
+  如果 是M3S 等于 真 则
+    把 臂态 改为 {"x": 臂X, "y": 臂Y, "z": 臂Z, "t": 腕俯, "r": 腕滚, "g": 夹弧, "grip_pct": 夹百, "estop": 停机, "torque_lock": 轴验["torque_lock"], "estop_mode": 急模, "estop_epoch": 急停代次, "robot_model": "roarm-m3-s"}
+
+  返回 {"online": 真, "halted": 停机, "conflict": 轴验["conflict"], "has_torque_status": 轴验["has_torque_status"], "error": 遥错, "epoch": 代次, "estop_epoch": 急停代次, "crash_total": 碰撞总数, "drop_total": 掉落总数, "objects": 物体们, "vision_source": 视觉来源, "vision_scene_summary": 视觉摘要, "arm": 臂态, "hardware_mode": 硬件模式, "transport": 走串口, "sim_raw": 模拟原}
 
 // 刷新原生 USB 串口实时遥测（非只读，供所有控制/急停/预检/按拍循环发帧前直读 UART T:105 并同步回写黑板供只读 GET /api/state 零锁读取）
 定义方法 刷新并采集实时快照，接收（设备地址 为 文本），返回 字典<文本, 任意>
@@ -837,7 +886,10 @@
       把 错因 改为 "DEVICE_OFFLINE_OR_TIMEOUT"
   如果 在线 等于 假 则
     返回 {"online": 假, "halted": 真, "conflict": 真, "has_torque_status": 假, "error": 错因, "estop_epoch": -1, "arm": {"estop": 真, "torque_lock": 假, "estop_mode": "OFFLINE", "estop_epoch": -1}}
-  设 轴验 为 校验四轴与扭矩一致性(遥体)
+  可变 轻机(文本) 为 读取配置项("robot_profile")
+  如果 轻机 不是 "roarm-m3-s" 则
+    把 轻机 改为 "roarm-m2-s"
+  设 轴验 为 校验四轴与扭矩一致性(遥体, 轻机)
   设 急停代次 为 提取整数急停代次(遥体)
   可变 急模(文本) 为 "NONE"
   如果 map.has(遥体, "estopMode") 等于 真 且 type.of(遥体["estopMode"]) 等于 "str" 则
@@ -970,11 +1022,12 @@
     返回 转整数(值)
   返回 默认数
 
-// 实时步前增量守卫：在每一段物理动作发帧前强制过全局运动总闸、实时黑板视觉人手联锁、并发语音暂停/抢占与连续物理基线，任何异常立刻中止零续发
+// 实时步前增量守卫：在每一段物理动作发帧前强制过持续视觉安全与心跳保鲜门禁、并发语音暂停/抢占、全局运动总闸与连续物理基线，任何异常立刻中止零续发
 定义方法 步前基线核查，接收（设备地址 为 文本，任务基线 为 字典<文本, 任意>），返回 字典<文本, 任意>
-  如果 bb.get("hand_in_zone") 等于 真 或 bb.get("hazard_active") 等于 真 则
+  设 视门 为 校验持续视觉安全门禁()
+  如果 视门["ok"] 等于 假 则
     设 _兜视 为 触发受保故障锁止(设备地址)
-    返回 {"ok": 假, "code": "VISION_REALTIME_INTERLOCK", "reason": "持续视觉感知到人手入侵或工作区险情，已立即触发悬停锁止并零续发中止", "snap": {}}
+    返回 {"ok": 假, "code": 转文本(视门["code"]), "reason": 转文本(视门["reason"]), "snap": {}}
   如果 bb.get("paused") 等于 真 则
     返回 {"ok": 假, "code": "USER_PAUSED", "reason": "收到用户并发暂停指令，已立即停止后续动作", "snap": {}}
   如果 map.has(任务基线, "plan_epoch") 等于 真 则
@@ -2594,7 +2647,8 @@
     把 现刻 改为 time.now_ms()
   设 设备地址 为 获取设备地址()
   设 实照 为 刷新并采集实时快照(设备地址)
-  设 门禁 为 校验允许普通运动门禁(实照)
+  // 控制拍中将硬件/扭矩/软锁存阻断与持续视觉/人手联锁分流交由 计算反应式仲裁决策 按优先级精确仲裁与自动悬停
+  设 门禁 为 校验允许普通运动门禁(实照, 假)
   设 硬件阻 为 门禁["ok"] 等于 假
 
   设 活案 为 bb.get("active_plan")

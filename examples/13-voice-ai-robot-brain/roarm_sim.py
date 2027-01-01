@@ -41,8 +41,9 @@ DROP_ZONES = {
 
 
 class RoArmSimState:
-    def __init__(self) -> None:
+    def __init__(self, model: str = "m2s") -> None:
         self.lock = threading.Lock()
+        self.model = "m3s" if str(model or "").strip().lower() in ("m3s", "roarm-m3-s", "m3") else "m2s"
         self.epoch: int = 0
         self.estop_epoch: int = 0
         self._event_seq: int = 0
@@ -60,7 +61,9 @@ class RoArmSimState:
             self.x = 235.0
             self.y = 0.0
             self.z = 234.0
-            self.t = 1.50  # 1.50 = open, 3.14 = closed
+            self.t = 1.50  # Gripper rad (M2-S: `t`, M3-S: `g`), 1.50 = open, 3.14 = closed
+            self.wrist_pitch = 0.0  # M3-S official `t` (wrist pitch rad, [-1.57, 1.57])
+            self.wrist_roll = 0.0   # M3-S official `r` (wrist roll rad, [-3.14, 3.14])
             self.torque_lock = True
             self.estop_active = False
             self.estop_mode = "NONE"  # "NONE" | "HOLD_BRAKE" | "TORQUE_OFF"
@@ -102,6 +105,8 @@ class RoArmSimState:
         r = math.hypot(self.x, self.y)
         s = round(math.atan2(self.z - 100.0, max(1.0, r)), 3)
         e = round(max(-1.5, min(1.5, (r - 220.0) / 180.0)), 3)
+        if self.model == "m3s":
+            return {"b": b, "s": s, "e": e, "t": round(self.wrist_pitch, 2), "r": round(self.wrist_roll, 2), "g": round(self.t, 2)}
         return {"b": b, "s": s, "e": e, "t": round(self.t, 2)}
 
     def _update_grip(self, new_t: float, is_estop: bool = False) -> None:
@@ -278,7 +283,7 @@ class RoArmSimState:
             now_str = time.strftime("%H:%M:%S")
             if t_code == 105:
                 j = self._compute_joints()
-                return {
+                payload: Dict[str, Any] = {
                     "T": 1051,
                     "x": round(self.x, 6),
                     "y": round(self.y, 6),
@@ -290,6 +295,15 @@ class RoArmSimState:
                     "estopEpoch": self.estop_epoch,
                     "supportZ": self._current_support_z(),
                 }
+                if self.model == "m3s":
+                    ax = 1 if self.torque_lock else 0
+                    payload.update({
+                        "r": j["r"],
+                        "g": j["g"],
+                        "torswitchB": ax, "torswitchS": ax, "torswitchE": ax,
+                        "torswitchT": ax, "torswitchR": ax, "torswitchG": ax,
+                    })
+                return payload
 
             if t_code == 210:
                 val = int(cmd.get("cmd", 0))
@@ -390,6 +404,8 @@ class RoArmSimState:
                 }
 
             if t_code == 100:
+                self.wrist_pitch = 0.0
+                self.wrist_roll = 0.0
                 completed = self._animate_to(235.0, 0.0, 234.0, 1.50)
                 self.cmd_log.append({"time": now_str, "T": 100, "note": "回到安全待机原点" if completed else "回原点途中被急停中止"})
                 if not completed:
@@ -411,17 +427,29 @@ class RoArmSimState:
                 nx = float(cmd.get("x", self.x))
                 ny = float(cmd.get("y", self.y))
                 nz = float(cmd.get("z", self.z))
-                nt = float(cmd.get("t", self.t))
+                if self.model == "m3s":
+                    if "t" in cmd:
+                        self.wrist_pitch = max(-1.57, min(1.57, float(cmd["t"])))
+                    if "r" in cmd:
+                        self.wrist_roll = max(-3.14, min(3.14, float(cmd["r"])))
+                    nt = float(cmd.get("g", self.t))
+                else:
+                    nt = float(cmd.get("t", self.t))
                 crash = self._check_physical_crash(nx, ny, nz) or self._check_swept_path_crash(self.x, self.y, self.z, nx, ny, nz)
                 if crash:
                     self.crash_events.append(self._stamp_event({"time": now_str, "reason": crash, "cmd": cmd}))
                 completed = self._animate_to(nx, ny, nz, nt, fast_micro=(t_code == 1041))
                 new_crash = crash or (self.crash_events[-1]["reason"] if len(self.crash_events) > pre_crashes else None)
-                self.cmd_log.append({
+                log_entry: Dict[str, Any] = {
                     "time": now_str, "T": t_code,
-                    "x": round(nx), "y": round(ny), "z": round(nz), "t": round(nt, 2),
+                    "x": round(nx), "y": round(ny), "z": round(nz),
+                    "t": round(self.wrist_pitch, 2) if self.model == "m3s" else round(nt, 2),
                     "crash": new_crash,
-                })
+                }
+                if self.model == "m3s":
+                    log_entry["r"] = round(self.wrist_roll, 2)
+                    log_entry["g"] = round(nt, 2)
+                self.cmd_log.append(log_entry)
                 if len(self.cmd_log) > 60:
                     del self.cmd_log[0]
                 if not completed:
@@ -608,9 +636,15 @@ def make_sim_server(state: RoArmSimState, host: str = "127.0.0.1", port: int = 1
 
 
 if __name__ == "__main__":
-    st = RoArmSimState()
-    srv = make_sim_server(st, "127.0.0.1", 18089)
-    print("[roarm-sim] Waveshare RoArm-M2-S HTTP simulator listening on http://127.0.0.1:18089")
+    import argparse
+    ap = argparse.ArgumentParser(description="Waveshare RoArm HTTP JSON Simulator (M2-S / M3-S)")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=18089)
+    ap.add_argument("--model", choices=["m2s", "m3s"], default="m2s")
+    args = ap.parse_args()
+    st = RoArmSimState(model=args.model)
+    srv = make_sim_server(st, args.host, args.port)
+    print(f"[roarm-sim] Waveshare RoArm-{args.model.upper()} HTTP simulator listening on http://{args.host}:{args.port}")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
