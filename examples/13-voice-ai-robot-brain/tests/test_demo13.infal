@@ -8,6 +8,10 @@
 底线：允许域名 "api.deepseek.com"
 底线：允许域名 "api.openai.com"
 底线：允许域名 "dashscope.aliyuncs.com"
+底线：允许串口 "COM*"
+底线：允许串口 "/dev/ttyUSB*"
+底线：允许串口 "/dev/ttyACM*"
+底线：允许串口 "loopback:*"
 底线：允许环境变量 "INFAL_LLM_API_KEY"
 底线：允许环境变量 "DEEPSEEK_API_KEY"
 底线：允许环境变量 "OPENAI_API_KEY"
@@ -16,6 +20,7 @@
 底线：允许进程 "infal"
 底线：允许表 skill_forge_vault
 
+引入 "../../../packages/embodied_kit/mod.infal" 作为 具身
 引入 "../roarm_constitution.infal" 作为 宪法
 引入 "../llm_planner.infal" 作为 大模型规划
 引入 "../skill_forge.infal" 作为 技能工坊
@@ -94,3 +99,28 @@
   断言 偷复["ok"] 等于 假 且 偷复["code"] 等于 "AI_ESTOP_RESET_FORBIDDEN"，说明 "严禁借合成技能绕过人类急停复位特权"
   设 六轴步 为 大模型规划.校验大模型规划方案({"decision": "EXECUTE", "steps": [{"action": "MOVE_POSE_6DOF", "x": 240, "y": 50, "z": 160, "pitch_deg10": -300, "roll_deg10": 450}]}, 桌面, [])
   断言 六轴步["ok"] 等于 真 且 六轴步["steps"][0]["action"] 等于 "MOVE_POSE_6DOF"，说明 "合规 M3-S 六轴步放行"
+
+测试 D06_具身持续感知思考执行仲裁与六轴全关节扭矩和串口回环
+  // 1) 全双工语音实时打断分类（暂停 / 继续 / 取消 / 抢占 / 急停）
+  断言 具身.分类本地语音打断("等一下")["kind"] 等于 "PAUSE"，说明 "等一下必须瞬时暂停"
+  断言 具身.分类本地语音打断("继续")["kind"] 等于 "RESUME"，说明 "继续必须恢复"
+  断言 具身.分类本地语音打断("取消任务")["kind"] 等于 "CANCEL"，说明 "取消必须立即中止"
+  断言 具身.分类本地语音打断("换成那个水瓶")["kind"] 等于 "PLAN_COMMAND"，说明 "中途改目标必须进入抢占规划"
+  // 2) 反应式行为树安全优先级（人手入侵 > 视觉超期 > 暂停 > 代次抢占 > 微步追踪）
+  断言 具身.计算反应式仲裁决策(真, 假, 真, 假, 真, 1000, 950, 1500, 假, 2, 2, 真)["decision"] 等于 "HOLD_SAFETY_INTERLOCK"，说明 "人手入侵必须触发悬停联锁"
+  断言 具身.计算反应式仲裁决策(真, 假, 假, 假, 真, 4000, 1000, 1500, 假, 2, 2, 真)["decision"] 等于 "HOLD_VISION_STALE"，说明 "视觉心跳超期必须安全停机"
+  断言 具身.计算反应式仲裁决策(真, 假, 假, 假, 真, 1000, 900, 1500, 假, 3, 2, 真)["decision"] 等于 "PREEMPT_STALE_PLAN"，说明 "旧 plan_epoch 必须被新语音打断废止"
+  // 3) RoArm-M3-S 六轴全部关节扭矩（B/S/E/H/T/R/G）Fail-Closed 校验
+  断言 具身.校验全关节扭矩遥测({"torqueLock": 真, "torswitchB": 1, "torswitchS": 1, "torswitchE": 1, "torswitchT": 0, "torswitchR": 1, "torswitchG": 1})["halted"] 等于 真，说明 "T 轴断电必拦"
+  断言 具身.校验全关节扭矩遥测({"torqueLock": 真, "torswitchB": 1, "torswitchS": 1, "torswitchE": 1, "torswitchT": 1, "torswitchR": 0, "torswitchG": 1})["halted"] 等于 真，说明 "R 轴断电必拦"
+  断言 具身.校验全关节扭矩遥测({"torqueLock": 真, "torswitchB": 1, "torswitchS": 1, "torswitchE": 1, "torswitchT": 1, "torswitchR": 1, "torswitchG": 0})["halted"] 等于 真，说明 "G 轴断电必拦"
+  // 4) 微步插值与目标移位在线纠偏/重规划
+  设 步点 为 具身.计算微步插值点(200, 0, 215, 240, 20, 150, 15)
+  断言 步点["x"] 等于 215 且 步点["y"] 等于 15 且 步点["z"] 等于 200 且 步点["arrived"] 等于 假，说明 "微步插值必须严格限幅"
+  断言 具身.判定目标移位策略(真, 240, 80, 55, 260, 90, 55, 45)["action"] 等于 "TRACK_ADJUST"，说明 "小幅漂移应在线纠偏"
+  断言 具身.判定目标移位策略(真, 240, 80, 55, 140, -100, 55, 45)["action"] 等于 "TARGET_JUMPED_REPLAN"，说明 "大幅移位必须触发异步重规划"
+  // 5) 原生 Rust 串口回环通道（零 Python 硬件桥）
+  设 串遥 为 宪法.查询机械臂遥测("serial://loopback:demo13_test")
+  断言 串遥["ok"] 等于 真 且 串遥["status"] 等于 200，说明 "原生串口回环 T:105 必须直接连通"
+  设 串停 为 宪法.机械臂悬停锁止("serial://loopback:demo13_test")
+  断言 串停["ok"] 等于 真 且 串停["estopMode"] 等于 "HOLD_BRAKE"，说明 "原生串口高优急停快车道必须确认锁止"

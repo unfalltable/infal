@@ -606,6 +606,7 @@
     </div>
     <div class="status-strip">
       <span id="armBadge" class="chip warn">正在连接设备</span>
+      <span id="loopBadge" class="chip info">SSE 连接中</span>
       <span id="llmBadge" class="chip info">正在检测模型</span>
       <span id="skillBadge" class="chip">已学技能 0</span>
     </div>
@@ -649,11 +650,16 @@
         <div class="cam-controls">
           <div class="btn-row">
             <button id="camToggleBtn" class="btn-accent" onclick="toggleCamera()">开启摄像头</button>
-            <button id="camInspectBtn" onclick="inspectCurrentFrame()" disabled>识别当前桌面</button>
+            <button id="camInspectBtn" onclick="inspectCurrentFrame()" disabled>VLM 识别当前桌面</button>
+            <label class="toggle-label" style="margin-left:4px">
+              <input id="camWatchdogCheck" type="checkbox" checked onchange="syncVisionWatchdogState()">
+              <span>8Hz 持续视觉安全守护</span>
+            </label>
           </div>
           <span id="camStatusText" class="chip">摄像头未开启</span>
         </div>
         <canvas id="captureCanvas" width="640" height="400" style="display:none"></canvas>
+        <canvas id="watchCanvas" width="96" height="60" style="display:none"></canvas>
       </div>
 
       <!-- Live Fused World Objects -->
@@ -687,26 +693,26 @@
   <!-- Right Panel: Unified Jarvis AI Conversation -->
   <section class="panel" aria-label="自然语言任务对话">
     <div class="panel-head">
-      <span class="panel-title">自然语言任务执行</span>
-      <span id="modeNotice" class="chip">纯 AI 规划 · 零旁路</span>
+      <span class="panel-title">自然语言实时交互</span>
+      <span id="modeNotice" class="chip">全双工可打断 · 纯 Infal 四环并发</span>
     </div>
 
     <div id="traceArea" class="chat-stream">
       <div class="welcome-card" id="welcomeCard">
-        <h3>直接说出或输入你想让机械臂完成的任务</h3>
-        <p>大模型负责理解意图、拆分步骤，并在遇到未内置的新动作时自主编写新的 <code>.infal</code> 技能（经静态审计、编译与测试 4 道门禁验真后存入技能库复用）；所有物理坐标、速度和急停边界由 Infal 宪法强制兜底。</p>
+        <h3>随时说出或输入指令——运动途中也能打断、暂停或改口</h3>
+        <p>采用 100% 纯 Infal 四环并发架构：持续视觉心跳守护（<code>/api/vision_pulse</code>）、全双工实时语音打断（<code>/api/voice_stream</code>）、异步大模型持续思考（<code>tick_think</code>）与 10Hz 反应式微步控制（<code>tick_control</code>），零 Python 桥接，所有物理动作与急停受 <code>roarm_constitution.infal</code> 强制兜底。</p>
         <div class="checklist">
           <div class="check-item">
-            <strong>1. 接入真机或仿真</strong>
-            <span>点击右上角“设备与模型配置”选择 RoArm-M2-S / M3-S 并完成上电预检。</span>
+            <strong>1. 接入真机（原生 USB 串口或 Wi-Fi）或仿真</strong>
+            <span>点击右上角“设备与模型配置”，可一键扫描本机 USB 串口直连（如 <code>serial://COM3</code>）或选择 Wi-Fi / 仿真地址。</span>
           </div>
           <div class="check-item">
             <strong>2. 配置大模型密钥</strong>
-            <span>启动前通过环境变量设置 <code>DEEPSEEK_API_KEY</code> 或接入本地 Ollama 服务。</span>
+            <span>启动前通过环境变量设置 <code>DEEPSEEK_API_KEY</code> 或接入本地 Ollama 服务，AI 将异步规划并在需要时自动合成验真技能。</span>
           </div>
           <div class="check-item">
-            <strong>3. 开启视觉联锁（真机推荐）</strong>
-            <span>在左侧切换至“实时摄像头”，执行前自动检测工作区人手与真实桌面物体。</span>
+            <strong>3. 运动中随时语音/文字插话</strong>
+            <span>执行途中直接说“等一下”“继续”“取消”“换成那个瓶子”或“急停”，无需等待当前动作完成。</span>
           </div>
         </div>
       </div>
@@ -714,20 +720,23 @@
 
     <div class="composer">
       <div class="composer-row">
-        <button id="micBtn" class="btn-subtle" onclick="toggleMic()" title="浏览器语音识别">语音</button>
-        <input id="cmdInput" class="composer-input" placeholder="直接描述任务，例如：把桌面上的杯子放到左边；或：高空左右两点巡检并返回原点" onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); sendUnifiedCommand(); }">
-        <button id="execBtn" class="btn-primary" onclick="sendUnifiedCommand()">发送执行</button>
+        <button id="micBtn" class="btn-subtle" onclick="toggleMic()" title="浏览器全双工持续语音监听">持续语音</button>
+        <input id="cmdInput" class="composer-input" placeholder="随时说话或输入：如“把蓝杯放到左边”，执行途中可随时说“等一下 / 继续 / 取消 / 换成水瓶”" onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); sendUnifiedCommand(); }">
+        <button id="execBtn" class="btn-primary" onclick="sendUnifiedCommand()">立即发送</button>
       </div>
       <div class="composer-options">
         <div class="btn-row" style="align-items:center">
+          <button class="btn-subtle" style="padding:3px 8px;font-size:12px" onclick="sendUnifiedCommand('等一下')">暂停</button>
+          <button class="btn-subtle" style="padding:3px 8px;font-size:12px" onclick="sendUnifiedCommand('继续')">继续</button>
+          <button class="btn-subtle" style="padding:3px 8px;font-size:12px" onclick="sendUnifiedCommand('取消')">取消任务</button>
           <label class="toggle-label">
             <input id="useCameraCheck" type="checkbox">
-            <span>执行前自动抓拍摄像头画面做视觉安全联锁</span>
+            <span>发任务前自动 VLM 识图</span>
           </label>
           <input id="vlmFileInput" type="file" accept="image/*" style="display:none" onchange="onPhotoSelected(event)">
           <button class="btn-subtle" style="padding:4px 9px;font-size:12px" onclick="document.getElementById('vlmFileInput').click()">附带本地照片执行</button>
         </div>
-        <span class="composer-hint">紧急情况请直接说“急停”或点击顶部红/黄安全按钮</span>
+        <span class="composer-hint">紧急情况随时说“急停”或点击顶部红/黄安全按钮</span>
       </div>
     </div>
   </section>
@@ -752,8 +761,18 @@
           </select>
         </div>
         <div class="field">
-          <label for="robotAddr">设备或硬件网关地址</label>
-          <input id="robotAddr" value="127.0.0.1:18089" placeholder="127.0.0.1:18089 或 192.168.4.1">
+          <label for="robotAddr">设备地址（支持原生 USB 串口 / Wi-Fi / 仿真）</label>
+          <input id="robotAddr" value="127.0.0.1:18089" placeholder="serial://COM3 或 192.168.4.1 或 127.0.0.1:18089">
+        </div>
+        <div class="field full">
+          <label for="serialPortSelect">一键选择本机原生 USB 串口（零 Python 桥）</label>
+          <div style="display:flex;gap:8px">
+            <select id="serialPortSelect" style="flex:1" onchange="if(this.value) document.getElementById('robotAddr').value = this.value;">
+              <option value="">点击右侧扫描本机 USB 串口...</option>
+              <option value="serial://loopback:roarm">serial://loopback:roarm（纯 Rust 内置虚拟串口回环）</option>
+            </select>
+            <button onclick="scanSerialPorts()">扫描 USB 串口</button>
+          </div>
         </div>
       </div>
       <div class="btn-row">
@@ -845,8 +864,13 @@
 <script>
 let LAST_OBSERVED_ESTOP_EPOCH = -1;
 let CAM_STREAM = null;
+let CAM_WATCH_TIMER = null;
+let PREV_WATCH_LUMA = null;
 let CONFIG_HYDRATED = false;
-let IS_BUSY = false;
+let SSE_SOURCE = null;
+let SSE_CONNECTED = false;
+let LAST_SNAP = null;
+let LAST_SIM = null;
 
 function esc(str) {
   return String(str ?? '')
@@ -879,6 +903,7 @@ function openDrawer() {
   document.getElementById('drawerBackdrop').classList.add('open');
   document.getElementById('configDrawer').classList.add('open');
   loadSkillsDrawer();
+  scanSerialPorts();
 }
 
 function closeDrawer() {
@@ -892,13 +917,15 @@ function appendTraceCard(utterance, res, extraTags = []) {
   if (welcome) welcome.remove();
   const ok = !!res.ok;
   const code = res.code || res.action || (ok ? 'OK' : 'BLOCKED');
-  const ms = res.elapsed_ms ?? 0;
+  const ms = res.elapsed_ms ?? res.llm_latency_ms ?? 0;
   const summary = res.exec_output || res.reason || res.error || (ok ? '执行完成并已通过安全核验' : '已安全拦截，未下发危险动作');
 
   const badges = [...extraTags];
   if (res.decision) badges.push(`决策: ${res.decision}`);
+  if (res.plan_epoch) badges.push(`代次: #${res.plan_epoch}`);
   if (res.skill_id) badges.push(`技能: ${res.skill_id}${res.reused_from_vault ? ' (复用)' : ' (新合成)'}`);
   if (res.llm_model) badges.push(`模型: ${res.llm_model}`);
+  if (typeof res.waypoints_count === 'number') badges.push(`微步段: ${res.waypoints_count}`);
   if (typeof res.steps_executed === 'number') badges.push(`执行步数: ${res.steps_executed}`);
 
   const card = document.createElement('article');
@@ -906,7 +933,7 @@ function appendTraceCard(utterance, res, extraTags = []) {
   card.innerHTML = `
     <div class="msg-head">
       <span class="msg-utterance">${esc(utterance)}</span>
-      <span class="chip ${ok ? 'ok' : 'err'}">${esc(code)} · ${ms} ms</span>
+      <span class="chip ${ok ? 'ok' : 'err'}">${esc(code)}${ms ? ` · ${ms} ms` : ''}</span>
     </div>
     <div class="msg-body">
       <div class="msg-summary ${ok ? '' : 'err'}">${esc(summary)}</div>
@@ -920,16 +947,72 @@ function appendTraceCard(utterance, res, extraTags = []) {
   area.prepend(card);
 }
 
-function setBusy(flag) {
-  IS_BUSY = flag;
-  const btn = document.getElementById('execBtn');
-  if (btn) {
-    btn.disabled = flag;
-    btn.textContent = flag ? '规划执行中...' : '发送执行';
+/* Browser Native Webcam + Continuous 8Hz Safety Watchdog (Zero Python Needed) */
+function analyzeFrameForHandIntrusion() {
+  if (!CAM_STREAM) return null;
+  const video = document.getElementById('camVideo');
+  if (!video.videoWidth || !video.videoHeight) return null;
+  const wc = document.getElementById('watchCanvas');
+  const ctx = wc.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(video, 0, 0, wc.width, wc.height);
+  const img = ctx.getImageData(0, 0, wc.width, wc.height).data;
+  const total = wc.width * wc.height;
+  let skinCount = 0;
+  let diffCount = 0;
+  const luma = new Uint8Array(total);
+  for (let i = 0, p = 0; i < total; i++, p += 4) {
+    const r = img[p], g = img[p + 1], b = img[p + 2];
+    const y = (r * 77 + g * 150 + b * 29) >> 8;
+    luma[i] = y;
+    // Fast RGB skin-tone & proximity heuristic (external WASM MediaPipe / YOLO wheels plug into the exact same /api/vision_pulse endpoint)
+    if (r > 95 && g > 40 && b > 20 && r > g && r > b && Math.abs(r - g) > 15 && (Math.max(r, g, b) - Math.min(r, g, b)) > 15) {
+      skinCount++;
+    }
+    if (PREV_WATCH_LUMA && Math.abs(y - PREV_WATCH_LUMA[i]) > 28) {
+      diffCount++;
+    }
   }
+  PREV_WATCH_LUMA = luma;
+  const skinRatio = skinCount / total;
+  const motionRatio = diffCount / total;
+  const handIntrusion = (skinRatio > 0.16 && motionRatio > 0.04) || skinRatio > 0.28;
+  return { handIntrusion, skinRatio, motionRatio };
 }
 
-/* Browser Native Webcam Capture (Zero Python Needed) */
+function syncVisionWatchdogState() {
+  if (CAM_WATCH_TIMER) {
+    clearInterval(CAM_WATCH_TIMER);
+    CAM_WATCH_TIMER = null;
+  }
+  const armed = !!(CAM_STREAM && document.getElementById('camWatchdogCheck') && document.getElementById('camWatchdogCheck').checked);
+  if (!armed) {
+    apiCall('/api/vision_pulse', { human_hand_in_workspace: false, spill_or_hazard: false, objects: [], scene_summary: '摄像头守护已关闭', armed: false }).catch(() => {});
+    return;
+  }
+  PREV_WATCH_LUMA = null;
+  CAM_WATCH_TIMER = setInterval(async () => {
+    const res = analyzeFrameForHandIntrusion();
+    if (!res) return;
+    const status = document.getElementById('camStatusText');
+    if (res.handIntrusion) {
+      status.className = 'chip err';
+      status.textContent = '⚠ 检测到人手/大面积侵入，已触发联锁';
+    } else {
+      status.className = 'chip ok';
+      status.textContent = `8Hz 持续视觉守护在线 (动量 ${Math.round(res.motionRatio * 100)}%)`;
+    }
+    try {
+      await apiCall('/api/vision_pulse', {
+        human_hand_in_workspace: res.handIntrusion,
+        spill_or_hazard: false,
+        objects: [],
+        scene_summary: res.handIntrusion ? '浏览器持续视觉守护检测到工作区人手/近距侵入' : '工作区视觉心跳正常',
+        armed: true
+      });
+    } catch (_) {}
+  }, 150);
+}
+
 async function startCamera() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     appendTraceCard('开启摄像头', { ok: false, code: 'CAMERA_UNSUPPORTED', error: '当前浏览器环境不支持本地摄像头采集，请使用现代 Chrome/Edge 浏览器或附带本地照片执行。' });
@@ -945,14 +1028,18 @@ async function startCamera() {
     document.getElementById('camInspectBtn').disabled = false;
     const status = document.getElementById('camStatusText');
     status.className = 'chip ok';
-    status.textContent = '摄像头实时在线';
-    document.getElementById('useCameraCheck').checked = true;
+    status.textContent = '8Hz 持续视觉守护在线';
+    syncVisionWatchdogState();
   } catch (err) {
     appendTraceCard('开启摄像头', { ok: false, code: 'CAMERA_ACCESS_DENIED', error: '无法打开摄像头：' + String(err.message || err) });
   }
 }
 
 function stopCamera() {
+  if (CAM_WATCH_TIMER) {
+    clearInterval(CAM_WATCH_TIMER);
+    CAM_WATCH_TIMER = null;
+  }
   if (CAM_STREAM) {
     CAM_STREAM.getTracks().forEach(t => t.stop());
     CAM_STREAM = null;
@@ -967,6 +1054,7 @@ function stopCamera() {
   status.className = 'chip';
   status.textContent = '摄像头未开启';
   document.getElementById('useCameraCheck').checked = false;
+  apiCall('/api/vision_pulse', { human_hand_in_workspace: false, spill_or_hazard: false, objects: [], scene_summary: '摄像头已关闭', armed: false }).catch(() => {});
 }
 
 function toggleCamera() {
@@ -990,37 +1078,48 @@ async function inspectCurrentFrame() {
   const dataUrl = captureWebcamFrameDataUrl();
   if (!dataUrl) return;
   const res = await apiCall('/api/vision_perceive', { image_base64: dataUrl, prompt: '识别桌面真实物体并检测是否有人手入侵或险情' });
-  appendTraceCard('视觉识别当前桌面', res, ['通道: 浏览器摄像头']);
+  appendTraceCard('VLM 视觉识别当前桌面', res, ['通道: 浏览器摄像头']);
   pollState();
 }
 
-/* Unified Jarvis Command Execution */
-async function sendUnifiedCommand(overrideText) {
-  if (IS_BUSY) return;
+/* Full-Duplex Interruptible Voice/Text Command Stream (Always-Accept, Non-Blocking) */
+function isLocalInterruptPhrase(text) {
+  const t = text.trim().toLowerCase();
+  return /^(停|停下|暂停|等一下|等一会|先别动|继续|继续吧|取消|算了|不做了|急停|立即停止|紧急停止|stop|pause|wait|resume|continue|cancel|abort|estop)$/.test(t)
+    || t.includes('急停') || t.includes('等一下') || t.includes('暂停') || t.includes('紧急停止');
+}
+
+async function sendUnifiedCommand(overrideText, triggerSource = 'ui') {
   const inp = document.getElementById('cmdInput');
   const text = (overrideText !== undefined ? overrideText : inp.value).trim();
   if (!text) return;
-  inp.value = '';
-  setBusy(true);
-  try {
-    const useCam = document.getElementById('useCameraCheck').checked;
-    if (useCam && CAM_STREAM) {
-      const frame = captureWebcamFrameDataUrl();
-      if (!frame) {
-        appendTraceCard(text, { ok: false, code: 'CAMERA_FRAME_NOT_READY', error: '摄像头画面尚未就绪，请稍候 1 秒再试。' });
-        return;
-      }
-      const res = await apiCall('/api/vision_command', { text, image_base64: frame });
-      const inner = res.command_result || res;
-      appendTraceCard(text, { ...inner, vision: res.vision, ok: res.ok, code: res.code, elapsed_ms: res.elapsed_ms }, ['视觉安全联锁: 已开启']);
-    } else {
-      const res = await apiCall('/api/command', { text, trigger: 'ui' });
-      appendTraceCard(text, res);
+  if (overrideText === undefined) inp.value = '';
+
+  const useCam = document.getElementById('useCameraCheck').checked;
+  if (useCam && CAM_STREAM && !isLocalInterruptPhrase(text)) {
+    const frame = captureWebcamFrameDataUrl();
+    if (!frame) {
+      appendTraceCard(text, { ok: false, code: 'CAMERA_FRAME_NOT_READY', error: '摄像头画面尚未就绪，请稍候 1 秒再试。' });
+      return;
     }
-  } finally {
-    setBusy(false);
-    pollState();
+    const vres = await apiCall('/api/vision_perceive', { image_base64: frame, prompt: text });
+    if (!vres.ok || !vres.safe_to_operate) {
+      appendTraceCard(text, vres, ['VLM 安全联锁拦截']);
+      pollState();
+      return;
+    }
   }
+
+  // Always fire immediately through full-duplex /api/voice_stream (never blocks concurrent interrupts)
+  const res = await apiCall('/api/voice_stream', { text, trigger: triggerSource });
+  const tags = [triggerSource === 'voice' ? '语音全双工' : '实时全双工'];
+  if (res.kind === 'PAUSE') tags.push('瞬时暂停');
+  else if (res.kind === 'RESUME') tags.push('恢复执行');
+  else if (res.kind === 'CANCEL') tags.push('废止旧计划');
+  else if (res.kind === 'ESTOP') tags.push('进程内急停');
+  else if (res.queued) tags.push('已交异步大模型思考');
+  appendTraceCard(text, res, tags);
+  pollState();
 }
 
 async function onPhotoSelected(ev) {
@@ -1031,18 +1130,26 @@ async function onPhotoSelected(ev) {
     const inp = document.getElementById('cmdInput');
     const text = (inp.value || '识别桌面并在确保无人手入侵后安全执行').trim();
     inp.value = '';
-    setBusy(true);
-    try {
-      const res = await apiCall('/api/vision_command', { text, image_base64: String(reader.result || '') });
-      const inner = res.command_result || res;
-      appendTraceCard(text, { ...inner, vision: res.vision, ok: res.ok, code: res.code, elapsed_ms: res.elapsed_ms }, ['视觉源: 本地图片']);
-    } finally {
-      setBusy(false);
-      pollState();
-    }
+    const res = await apiCall('/api/vision_command', { text, image_base64: String(reader.result || '') });
+    const inner = res.command_result || res;
+    appendTraceCard(text, { ...inner, vision: res.vision, ok: res.ok, code: res.code, elapsed_ms: res.elapsed_ms }, ['视觉源: 本地图片']);
+    pollState();
   };
   reader.readAsDataURL(file);
   ev.target.value = '';
+}
+
+/* Native USB Serial Port Discovery (Zero Python Bridge) */
+async function scanSerialPorts() {
+  const sel = document.getElementById('serialPortSelect');
+  if (!sel) return;
+  try {
+    const res = await apiCall('/api/serial_ports', null, 'GET');
+    const ports = (res && res.ports) || [];
+    sel.innerHTML = '<option value="">选择串口填充设备地址...</option>'
+      + ports.map(p => `<option value="serial://${esc(p)}">serial://${esc(p)}（原生 Rust USB 串口）</option>`).join('')
+      + '<option value="serial://loopback:roarm">serial://loopback:roarm（纯 Rust 内置虚拟串口回环）</option>';
+  } catch (_) {}
 }
 
 /* Safety & E-Stop Controls (Strict estopEpoch Binding) */
@@ -1337,6 +1444,7 @@ async function pollState() {
     const objs = snap.objects || [];
     const vs = snap.vision_source || 'NONE';
     const vsMap = {
+      'LIVE_VISION_PULSE': '来源: 高频实时视觉脉冲',
       'SIMULATOR': '来源: 仿真世界',
       'VLM+USB_CAMERA': '来源: 视觉大模型 + USB 摄像头',
       'VLM_SNAPSHOT': '来源: 视觉大模型最新帧',
@@ -1366,6 +1474,10 @@ async function pollState() {
       ca.style.display = 'none';
     }
 
+    LAST_SNAP = snap;
+    LAST_SIM = st.sim;
+    const rt = st.realtime || {};
+    updateLoopBadge(rt.control_state || 'IDLE', rt.paused, rt.hand_in_zone, rt.thinking_busy);
     renderCanvas(snap, st.sim, arm);
   } catch (_) {
     LAST_OBSERVED_ESTOP_EPOCH = -1;
@@ -1373,7 +1485,93 @@ async function pollState() {
   }
 }
 
-/* Browser Web Speech Recognition */
+function updateLoopBadge(stateStr, paused, hand, thinking) {
+  const b = document.getElementById('loopBadge');
+  if (!b) return;
+  if (hand || stateStr === 'SAFETY_INTERLOCK' || stateStr === 'HOLD_SAFETY_INTERLOCK' || stateStr === 'HOLD_VISION_STALE' || stateStr === 'WATCHDOG_TRIPPED') {
+    b.className = 'chip err';
+    b.textContent = `安全联锁 · ${stateStr}`;
+  } else if (paused || stateStr === 'PAUSED') {
+    b.className = 'chip warn';
+    b.textContent = '已暂停 (说“继续”恢复)';
+  } else if (thinking || stateStr === 'THINKING' || stateStr === 'REPLANNING') {
+    b.className = 'chip info';
+    b.textContent = stateStr === 'REPLANNING' ? '目标移位 · 异步重规划中' : '异步大模型思考中';
+  } else if (stateStr === 'EXECUTING') {
+    b.className = 'chip ok';
+    b.textContent = SSE_CONNECTED ? '10Hz 微步执行中 · SSE' : '10Hz 微步执行中';
+  } else {
+    b.className = SSE_CONNECTED ? 'chip ok' : 'chip info';
+    b.textContent = SSE_CONNECTED ? `持续守望 (${stateStr || 'IDLE'}) · SSE` : `持续守望 (${stateStr || 'IDLE'})`;
+  }
+}
+
+/* Live SSE Real-Time Event Hub (GET /events) */
+function connectRealtimeSse() {
+  if (typeof EventSource === 'undefined') return;
+  try {
+    if (SSE_SOURCE) SSE_SOURCE.close();
+    SSE_SOURCE = new EventSource('/events');
+    SSE_SOURCE.onopen = () => {
+      SSE_CONNECTED = true;
+      updateLoopBadge('IDLE', false, false, false);
+    };
+    SSE_SOURCE.onerror = () => {
+      SSE_CONNECTED = false;
+    };
+    SSE_SOURCE.addEventListener('telemetry', (ev) => {
+      try {
+        const d = JSON.parse(ev.data);
+        const arm = d.arm || {};
+        if (d.online && typeof arm.estop_epoch === 'number' && Number.isInteger(arm.estop_epoch) && arm.estop_epoch >= 0) {
+          LAST_OBSERVED_ESTOP_EPOCH = arm.estop_epoch;
+          updateResetButtonState();
+        }
+        if (d.online) {
+          document.getElementById('tx').textContent = arm.x;
+          document.getElementById('ty').textContent = arm.y;
+          document.getElementById('tz').textContent = arm.z;
+          document.getElementById('tg').textContent = arm.grip_pct + '%';
+          if (LAST_SNAP) renderCanvas(LAST_SNAP, LAST_SIM, arm);
+        }
+        updateLoopBadge(d.control_state, d.paused, d.hand_in_zone, false);
+      } catch (_) {}
+    });
+    SSE_SOURCE.addEventListener('think_result', (ev) => {
+      try {
+        const d = JSON.parse(ev.data);
+        appendTraceCard(`异步思考: ${d.utterance || ''}`, d, ['通道: tick_think (SSE)']);
+        pollState();
+      } catch (_) {}
+    });
+    SSE_SOURCE.addEventListener('control_event', (ev) => {
+      try {
+        const d = JSON.parse(ev.data);
+        if (d.kind === 'PLAN_COMPLETED' || d.kind === 'PLAN_BLOCKED' || d.kind === 'PLAN_ABORTED_INCIDENT' || d.kind === 'TARGET_REPLAN_TRIGGERED') {
+          const payload = d.result || { ok: d.kind === 'PLAN_COMPLETED', code: d.code || d.kind, exec_output: d.reason || d.kind };
+          appendTraceCard(`实时控制事件: ${d.kind}`, payload, ['通道: tick_control (SSE)']);
+          pollState();
+        }
+      } catch (_) {}
+    });
+    SSE_SOURCE.addEventListener('safety_interlock', (ev) => {
+      try {
+        const d = JSON.parse(ev.data);
+        appendTraceCard('持续视觉/安全硬联锁触发', { ok: false, code: d.code || 'SAFETY_INTERLOCK', exec_output: d.summary || '检测到人手入侵或视觉心跳超期，已立即触发悬停锁止' }, ['实时联锁 (SSE)']);
+        pollState();
+      } catch (_) {}
+    });
+    SSE_SOURCE.addEventListener('watchdog_trip', (ev) => {
+      try {
+        const d = JSON.parse(ev.data);
+        appendTraceCard('内核看门狗兜底停机', d, ['Watchdog (SSE)']);
+        pollState();
+      } catch (_) {}
+    });
+  } catch (_) {}
+}
+
+/* Browser Full-Duplex Continuous Web Speech Recognition */
 let recognition = null;
 let micOn = false;
 function toggleMic() {
@@ -1382,19 +1580,36 @@ function toggleMic() {
     appendTraceCard('语音输入', { ok: false, code: 'SPEECH_UNSUPPORTED', error: '当前浏览器不支持 Web Speech 语音识别，请直接使用文字输入或改用 Chrome/Edge。' });
     return;
   }
-  if (micOn && recognition) { recognition.stop(); return; }
+  if (micOn && recognition) {
+    micOn = false;
+    recognition.stop();
+    document.getElementById('micBtn').textContent = '持续语音';
+    return;
+  }
   recognition = new SR();
   recognition.lang = 'zh-CN';
-  recognition.onstart = () => { micOn = true; document.getElementById('micBtn').textContent = '聆听中...'; };
-  recognition.onend = () => { micOn = false; document.getElementById('micBtn').textContent = '语音'; };
+  recognition.continuous = true;
+  recognition.interimResults = false;
+  recognition.onstart = () => { micOn = true; document.getElementById('micBtn').textContent = '持续聆听中...'; };
+  recognition.onend = () => {
+    if (micOn) {
+      try { recognition.start(); } catch (_) { micOn = false; document.getElementById('micBtn').textContent = '持续语音'; }
+    } else {
+      document.getElementById('micBtn').textContent = '持续语音';
+    }
+  };
   recognition.onresult = (e) => {
-    const transcript = e.results[0][0].transcript;
-    sendUnifiedCommand(transcript);
+    const res = e.results[e.results.length - 1];
+    if (res && res.isFinal) {
+      const transcript = res[0].transcript;
+      sendUnifiedCommand(transcript, 'voice');
+    }
   };
   recognition.start();
 }
 
-setInterval(pollState, 450);
+connectRealtimeSse();
+setInterval(pollState, 1200);
 pollState();
 </script>
 </body>

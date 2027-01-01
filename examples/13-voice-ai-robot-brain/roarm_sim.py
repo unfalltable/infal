@@ -415,7 +415,7 @@ class RoArmSimState:
                 crash = self._check_physical_crash(nx, ny, nz) or self._check_swept_path_crash(self.x, self.y, self.z, nx, ny, nz)
                 if crash:
                     self.crash_events.append(self._stamp_event({"time": now_str, "reason": crash, "cmd": cmd}))
-                completed = self._animate_to(nx, ny, nz, nt)
+                completed = self._animate_to(nx, ny, nz, nt, fast_micro=(t_code == 1041))
                 new_crash = crash or (self.crash_events[-1]["reason"] if len(self.crash_events) > pre_crashes else None)
                 self.cmd_log.append({
                     "time": now_str, "T": t_code,
@@ -432,10 +432,11 @@ class RoArmSimState:
 
             return {"ok": False, "error": f"Unknown T={t_code}"}
 
-    def _animate_to(self, nx: float, ny: float, nz: float, nt: float) -> bool:
-        # Stepwise move so the Web UI canvas animates smoothly at 30fps; aborts immediately on E-stop!
+    def _animate_to(self, nx: float, ny: float, nz: float, nt: float, fast_micro: bool = False) -> bool:
+        # T:104 smooth move animates in 10x25ms steps; T:1041 non-blocking direct micro-step completes in 2x8ms like ESP32 firmware
         sx, sy, sz = self.x, self.y, self.z
-        steps = 10
+        steps = 2 if fast_micro else 10
+        dt = 0.008 if fast_micro else 0.025
         for i in range(1, steps + 1):
             if self.estop_active or (not self.torque_lock):
                 return False
@@ -449,7 +450,7 @@ class RoArmSimState:
                 del self.trail[0]
             self.lock.release()
             try:
-                time.sleep(0.025)
+                time.sleep(dt)
             finally:
                 self.lock.acquire()
             if self.estop_active or (not self.torque_lock):

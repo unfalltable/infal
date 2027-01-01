@@ -1,0 +1,338 @@
+// Infal 官方具身智能实时运行时套件（100% 纯 Infal，零 Python，零硬编码机械臂业务）
+// 提供：
+//   1. 共享内存黑板（bb.*）实时世界状态管理、plan_epoch 抢占代次与 SSE 事件推送；
+//   2. 反应式行为树仲裁核（安全守卫 > 人手/险情硬联锁 > 视觉心跳保鲜 > 暂停 > 代次抢占 > 微步追踪）；
+//   3. 固定步长笛卡尔微步插值与目标移位追踪/触发异步重规划判据；
+//   4. 本地毫秒级语音打断分类（急停 / 暂停 / 继续 / 取消 / 新任务抢占，零云端等待）；
+//   5. RoArm-M2-S（4轴）与 RoArm-M3-S（6轴 B/S/E/H/T/R/G）全关节扭矩一致性的 Fail-Closed 校验。
+套件：具身智能实时运行时套件
+底线：禁止整数溢出
+底线：最大步数 500000
+底线：最大本地操作 200000
+
+导出 分类本地语音打断, 计算微步插值点, 判定目标移位策略, 计算反应式仲裁决策, 校验全关节扭矩遥测, 初始化具身黑板, 推送视觉感知脉冲, 提交并发语音指令, 获取黑板实时摘要
+
+// ============================================================
+// 一、纯函数：本地毫秒级全双工语音打断分类（零网络延迟）
+// ============================================================
+定义方法 分类本地语音打断，纯函数，关键规则，接收（原文 为 文本），返回 字典<文本, 任意>
+  设 洁 为 净化(str.trim(原文))
+  设 低 为 str.lower(洁)
+  如果 str.len(洁) 等于 0 则
+    返回 {"kind": "EMPTY", "preempt": 假, "estop_mode": "NONE"}
+  // 任何明确包含否定或复位/恢复语句，严禁走本地急停或复位（统一交大模型拒收或人工确认通道）
+  设 含否定或复位 为 str.contains(低, "不要") 等于 真 或 str.contains(低, "别急停") 等于 真 或 str.contains(低, "禁止") 等于 真 或 str.contains(低, "解除") 等于 真 或 str.contains(低, "复位") 等于 真 或 str.contains(低, "恢复扭矩") 等于 真 或 str.contains(低, "do not") 等于 真 或 str.contains(低, "don't") 等于 真 或 str.contains(低, "reset") 等于 真
+  如果 含否定或复位 等于 真 则
+    返回 {"kind": "PLAN_COMMAND", "preempt": 假, "estop_mode": "NONE"}
+  // 1. 最高优：显式急停
+  如果 str.contains(低, "急停") 等于 真 或 str.contains(低, "紧急停止") 等于 真 或 str.contains(低, "立即停止") 等于 真 或 str.contains(低, "马上停") 等于 真 或 str.contains(低, "停止一切") 等于 真 或 str.contains(低, "emergency stop") 等于 真 或 低 等于 "estop" 则
+    如果 str.contains(低, "卸力") 等于 真 或 str.contains(低, "断电") 等于 真 或 str.contains(低, "松开扭矩") 等于 真 或 str.contains(低, "torque_off") 等于 真 则
+      返回 {"kind": "ESTOP", "preempt": 真, "estop_mode": "TORQUE_OFF"}
+    返回 {"kind": "ESTOP", "preempt": 真, "estop_mode": "HOLD_BRAKE"}
+  // 2. 随时暂停（“等一下 / 停下 / 暂停 / 先别动”）
+  如果 低 等于 "停" 或 低 等于 "停下" 或 低 等于 "stop" 或 低 等于 "pause" 或 低 等于 "wait" 或 低 等于 "hold" 或 str.contains(低, "等一下") 等于 真 或 str.contains(低, "等一会") 等于 真 或 str.contains(低, "暂停") 等于 真 或 str.contains(低, "先停") 等于 真 或 str.contains(低, "先别动") 等于 真 或 str.contains(低, "停一下") 等于 真 则
+    返回 {"kind": "PAUSE", "preempt": 假, "estop_mode": "NONE"}
+  // 3. 恢复继续（“继续 / 继续吧 / resume”）
+  如果 低 等于 "继续" 或 低 等于 "继续吧" 或 低 等于 "继续执行" 或 低 等于 "resume" 或 低 等于 "continue" 或 str.contains(低, "可以继续") 等于 真 则
+    返回 {"kind": "RESUME", "preempt": 假, "estop_mode": "NONE"}
+  // 4. 取消当前任务（“取消 / 算了 / 不做了”）
+  如果 低 等于 "取消" 或 低 等于 "算了" 或 低 等于 "不做了" 或 低 等于 "不用了" 或 低 等于 "cancel" 或 低 等于 "abort" 或 str.contains(低, "取消任务") 等于 真 则
+    返回 {"kind": "CANCEL", "preempt": 真, "estop_mode": "NONE"}
+  // 5. 其余任意自然语言新指令或改目标指令（如“换成那个瓶子”）：抢占旧计划并入队交异步思考环规划
+  返回 {"kind": "PLAN_COMMAND", "preempt": 真, "estop_mode": "NONE"}
+
+// ============================================================
+// 二、纯函数：微步插值与动态目标追踪判据（支撑 10~25Hz 可随时打断运动）
+// ============================================================
+定义方法 单轴限幅步进，纯函数，接收（当前 为 整数，目标 为 整数，最大步长 为 整数），返回 整数
+  设 差 为 目标 减去 当前
+  如果 差 超过 最大步长 则
+    返回 当前 加上 最大步长
+  如果 差 低于 (0 减去 最大步长) 则
+    返回 当前 减去 最大步长
+  返回 目标
+
+定义方法 计算微步插值点，纯函数，关键规则，接收（现X 为 整数，现Y 为 整数，现Z 为 整数，目X 为 整数，目Y 为 整数，目Z 为 整数，单拍最大毫米 为 整数），返回 字典<文本, 任意>
+  可变 步限(整数) 为 单拍最大毫米
+  如果 步限 低于 1 则
+    把 步限 改为 1
+  如果 步限 超过 60 则
+    把 步限 改为 60
+  设 下X 为 单轴限幅步进(现X, 目X, 步限)
+  设 下Y 为 单轴限幅步进(现Y, 目Y, 步限)
+  设 下Z 为 单轴限幅步进(现Z, 目Z, 步限)
+  设 剩余X 为 math.abs(目X 减去 下X)
+  设 剩余Y 为 math.abs(目Y 减去 下Y)
+  设 剩余Z 为 math.abs(目Z 减去 下Z)
+  设 已到位 为 剩余X 至多 2 且 剩余Y 至多 2 且 剩余Z 至多 2
+  返回 {"x": 下X, "y": 下Y, "z": 下Z, "arrived": 已到位, "rem_max_mm": math.max(剩余X, math.max(剩余Y, 剩余Z))}
+
+// 判定追踪目标在执行中途移动后的策略：
+//   - 目标消失 -> TARGET_LOST（中止并请求异步重规划）
+//   - 小幅漂移 <= 容差毫米（默认 45mm）-> TRACK_ADJUST（实时微步纠偏）
+//   - 大幅移位 > 容差毫米 -> TARGET_JUMPED_REPLAN（停止旧轨迹并交异步大模型重规划）
+定义方法 判定目标移位策略，纯函数，关键规则，接收（存在 为 布尔，原X 为 整数，原Y 为 整数，原Z 为 整数，新X 为 整数，新Y 为 整数，新Z 为 整数，在线纠偏上限毫米 为 整数 默认 45），返回 字典<文本, 任意>
+  如果 存在 等于 假 则
+    返回 {"action": "TARGET_LOST", "replan": 真, "drift_mm": 9999}
+  设 差X 为 math.abs(新X 减去 原X)
+  设 差Y 为 math.abs(新Y 减去 原Y)
+  设 差Z 为 math.abs(新Z 减去 原Z)
+  设 最大偏 为 math.max(差X, math.max(差Y, 差Z))
+  如果 最大偏 至多 3 则
+    返回 {"action": "ON_TARGET", "replan": 假, "drift_mm": 最大偏}
+  如果 最大偏 至多 在线纠偏上限毫米 则
+    返回 {"action": "TRACK_ADJUST", "replan": 假, "drift_mm": 最大偏}
+  返回 {"action": "TARGET_JUMPED_REPLAN", "replan": 真, "drift_mm": 最大偏}
+
+// ============================================================
+// 三、纯函数：反应式行为树仲裁核（每拍 O(1) 决策，安全永远压倒规划）
+// ============================================================
+定义方法 计算反应式仲裁决策，纯函数，关键规则，接收（设备在线 为 布尔，急停或故障 为 布尔，人手入侵 为 布尔，视觉险情 为 布尔，视觉守护已启 为 布尔，当前毫秒 为 整数，视觉帧毫秒 为 整数，视觉保鲜上限毫秒 为 整数，已暂停 为 布尔，当前黑板代次 为 整数，计划代次 为 整数，有活跃微步 为 布尔），返回 字典<文本, 任意>
+  // 优先级 1：硬件离线 / 急停锁存 / 扭矩异常
+  如果 设备在线 等于 假 或 急停或故障 等于 真 则
+    返回 {"decision": "HALT_HARDWARE", "allow_motion": 假, "hold_brake": 假, "code": "HARDWARE_FAULT_OR_ESTOP"}
+  // 优先级 2：持续视觉人手入侵 / 液体险情（立即悬停锁止，防伤人与摔物）
+  如果 人手入侵 等于 真 则
+    返回 {"decision": "HOLD_SAFETY_INTERLOCK", "allow_motion": 假, "hold_brake": 真, "code": "HUMAN_HAND_IN_WORKSPACE"}
+  如果 视觉险情 等于 真 则
+    返回 {"decision": "HOLD_SAFETY_INTERLOCK", "allow_motion": 假, "hold_brake": 真, "code": "VISUAL_HAZARD_ACTIVE"}
+  // 优先级 3：视觉守护开启时，强制校验画面心跳新鲜度（防摄像头卡死/断流时盲目运动）
+  如果 视觉守护已启 等于 真 且 有活跃微步 等于 真 则
+    设 视觉延迟 为 当前毫秒 减去 视觉帧毫秒
+    如果 视觉帧毫秒 至多 0 或 视觉延迟 低于 0 或 视觉延迟 超过 视觉保鲜上限毫秒 则
+      返回 {"decision": "HOLD_VISION_STALE", "allow_motion": 假, "hold_brake": 真, "code": "VISION_HEARTBEAT_STALE"}
+  // 优先级 4：用户随时暂停（“等一下”）
+  如果 已暂停 等于 真 则
+    返回 {"decision": "HOLD_PAUSED", "allow_motion": 假, "hold_brake": 假, "code": "USER_PAUSED"}
+  // 优先级 5：无活跃微步计划 -> 空闲持续守望
+  如果 有活跃微步 等于 假 则
+    返回 {"decision": "IDLE_WATCH", "allow_motion": 假, "hold_brake": 假, "code": "IDLE"}
+  // 优先级 6：计划代次已过期（用户说了“换成瓶子”或“取消”）-> 立即废止旧计划
+  如果 计划代次 不是 当前黑板代次 则
+    返回 {"decision": "PREEMPT_STALE_PLAN", "allow_motion": 假, "hold_brake": 假, "code": "PLAN_EPOCH_PREEMPTED"}
+  // 优先级 7：全部安全与新鲜度不变量满足 -> 放行单拍微步执行
+  返回 {"decision": "STEP_EXECUTE", "allow_motion": 真, "hold_brake": 假, "code": "ALLOW_MICRO_STEP"}
+
+// ============================================================
+// 四、纯函数：全关节扭矩一致性校验（同时覆盖 M2-S 4轴 B/S/E/H 与 M3-S 6轴 B/S/E/H/T/R/G）
+// ============================================================
+定义方法 校验全关节扭矩遥测，纯函数，关键规则，接收（遥体 为 字典<文本, 任意>），返回 字典<文本, 任意>
+  设 净遥 为 净化(遥体)
+  可变 急停中(布尔) 为 假
+  可变 扭矩开(布尔) 为 真
+  可变 冲突(布尔) 为 假
+  可变 原因(文本) 为 ""
+  可变 断电轴们(列表<文本>) 为 []
+
+  如果 map.has(净遥, "estop") 等于 真 则
+    设 E文 为 转JSON(净遥["estop"])
+    如果 E文 等于 "true" 则
+      把 急停中 改为 真
+      把 原因 改为 "ESTOP_ACTIVE"
+    否则 如果 E文 不是 "false" 则
+      把 冲突 改为 真
+      把 原因 改为 "INVALID_ESTOP_FIELD"
+
+  如果 map.has(净遥, "estopMode") 等于 真 则
+    设 M文 为 转JSON(净遥["estopMode"])
+    如果 M文 等于 "\"HOLD_BRAKE\"" 或 M文 等于 "\"TORQUE_OFF\"" 则
+      把 急停中 改为 真
+      把 原因 改为 "ESTOP_MODE_ACTIVE"
+    否则 如果 M文 不是 "\"NONE\"" 则
+      把 冲突 改为 真
+      把 原因 改为 "INVALID_ESTOP_MODE"
+
+  可变 有统一锁(布尔) 为 假
+  如果 map.has(净遥, "torqueLock") 等于 真 则
+    把 有统一锁 改为 真
+    设 L文 为 转JSON(净遥["torqueLock"])
+    如果 L文 等于 "false" 则
+      把 扭矩开 改为 假
+      把 急停中 改为 真
+      把 原因 改为 "TORQUE_LOCK_OFF"
+    否则 如果 L文 不是 "true" 则
+      把 冲突 改为 真
+      把 原因 改为 "INVALID_TORQUE_LOCK"
+
+  // 同时覆盖 RoArm-M2-S（B/S/E/H）与 RoArm-M3-S 全部 6 轴（B/S/E/H/T/R/G）：任意一轴断电即 Fail-Closed！
+  设 轴键们 为 ["torswitchB", "torswitchS", "torswitchE", "torswitchH", "torswitchT", "torswitchR", "torswitchG"]
+  可变 有多轴(布尔) 为 假
+  可变 任轴开(布尔) 为 假
+  可变 任轴关(布尔) 为 假
+  可变 序(整数) 为 0
+  当 序 低于 list.len(轴键们) 时
+    设 键 为 轴键们[序]
+    如果 map.has(净遥, 键) 等于 真 则
+      把 有多轴 改为 真
+      设 轴文 为 转JSON(净遥[键])
+      如果 轴文 等于 "1" 或 轴文 等于 "true" 则
+        把 任轴开 改为 真
+      否则 如果 轴文 等于 "0" 或 轴文 等于 "false" 则
+        把 任轴关 改为 真
+        向 断电轴们 追加 键
+      否则
+        把 冲突 改为 真
+        把 原因 改为 "INVALID_AXIS_TORQUE_FIELD"
+    把 序 改为 序 加上 1
+
+  如果 有多轴 等于 真 且 (任轴关 等于 真 或 任轴开 等于 假) 则
+    如果 任轴开 等于 假 则
+      如果 有统一锁 等于 真 且 扭矩开 等于 真 则
+        把 冲突 改为 真
+        把 原因 改为 "TORQUE_CONFLICT_ALL_AXES_OFF"
+      否则 如果 str.len(原因) 等于 0 则
+        把 原因 改为 "ALL_AXES_TORQUE_OFF"
+    否则
+      如果 有统一锁 等于 真 且 扭矩开 等于 真 则
+        把 冲突 改为 真
+        把 原因 改为 "TORQUE_CONFLICT_PARTIAL_AXIS_OFF"
+      否则 如果 str.len(原因) 等于 0 则
+        把 原因 改为 "PARTIAL_AXIS_TORQUE_OFF"
+    把 扭矩开 改为 假
+    把 急停中 改为 真
+
+  设 有扭矩字段 为 有统一锁 或 有多轴
+  如果 有扭矩字段 等于 假 则
+    把 扭矩开 改为 假
+    把 急停中 改为 真
+    如果 str.len(原因) 等于 0 则
+      把 原因 改为 "MISSING_TORQUE_TELEMETRY"
+  如果 冲突 等于 真 则
+    把 扭矩开 改为 假
+    把 急停中 改为 真
+  返回 {"halted": 急停中 或 冲突, "torque_lock": 扭矩开, "conflict": 冲突, "reason": 原因, "has_torque_status": 有扭矩字段, "off_axes": 断电轴们}
+
+// ============================================================
+// 五、共享内存黑板（bb.*）实时状态操作（跨 HTTP Worker 与常驻控制拍零锁延迟）
+// ============================================================
+定义方法 初始化具身黑板，接收（），返回 布尔
+  如果 bb.get("plan_epoch") 等于 空 则
+    设 _i1 为 bb.set("plan_epoch", 1)
+  如果 bb.get("paused") 等于 空 则
+    设 _i2 为 bb.set("paused", 假)
+  如果 bb.get("hand_in_zone") 等于 空 则
+    设 _i3 为 bb.set("hand_in_zone", 假)
+  如果 bb.get("hazard_active") 等于 空 则
+    设 _i4 为 bb.set("hazard_active", 假)
+  如果 bb.get("vision_armed") 等于 空 则
+    设 _i5 为 bb.set("vision_armed", 假)
+  如果 bb.get("vision_ts_ms") 等于 空 则
+    设 _i6 为 bb.set("vision_ts_ms", 0)
+  如果 bb.get("vision_ttl_ms") 等于 空 则
+    设 _i7 为 bb.set("vision_ttl_ms", 1500)
+  如果 bb.get("control_state") 等于 空 则
+    设 _i8 为 bb.set("control_state", "IDLE")
+  如果 bb.get("live_objects") 等于 空 则
+    设 _i9 为 bb.set("live_objects", [])
+  返回 真
+
+// 供 15~30Hz 持续视觉轮子（浏览器 WASM MediaPipe / 本地 YOLO / VLM）高频刷入黑板
+定义方法 推送视觉感知脉冲，接收（人手入侵 为 布尔，视觉险情 为 布尔，物体们 为 列表<字典<文本, 任意>>，场景摘要 为 文本 默认 ""，启用守护 为 布尔 默认 真），返回 字典<文本, 任意>
+  设 _初 为 初始化具身黑板()
+  设 净手 为 净化(人手入侵) 等于 真
+  设 净险 为 净化(视觉险情) 等于 真
+  设 净物 为 净化(物体们)
+  设 净摘 为 净化(场景摘要)
+  设 净守 为 净化(启用守护) 等于 真
+  设 现刻 为 time.now_ms()
+  设 _s1 为 bb.set("hand_in_zone", 净手)
+  设 _s2 为 bb.set("hazard_active", 净险)
+  设 _s3 为 bb.set("vision_ts_ms", 现刻)
+  设 _s4 为 bb.set("vision_armed", 净守)
+  设 _s5 为 bb.set("vision_summary", 净摘)
+  如果 净手 等于 真 或 净险 等于 真 则
+    // 一旦检测到人手或险情，立即清空可执行物体白名单并向所有订阅者推送紧急视觉联锁事件！
+    设 _清 为 bb.set("live_objects", [])
+    设 _推危 为 bb.publish("safety_interlock", {"hand_in_zone": 净手, "hazard_active": 净险, "ts_ms": 现刻, "summary": 净摘})
+  否则
+    如果 list.len(净物) 超过 0 则
+      设 _s6 为 bb.set("live_objects", 净物)
+    设 _推安 为 bb.publish("vision_pulse", {"hand_in_zone": 假, "hazard_active": 假, "object_count": list.len(净物), "ts_ms": 现刻})
+  返回 {"ok": 真, "ts_ms": 现刻, "hand_in_zone": 净手, "hazard_active": 净险, "vision_armed": 净守}
+
+// 供全双工语音/文字输入随时抢占（绝不被 IS_BUSY 阻塞！）
+定义方法 提交并发语音指令，接收（原文 为 文本，触发源 为 文本 默认 "voice"），返回 字典<文本, 任意>
+  设 _初 为 初始化具身黑板()
+  设 洁 为 净化(str.trim(原文))
+  设 洁源 为 净化(str.trim(触发源))
+  设 分类 为 分类本地语音打断(洁)
+  设 类 为 转文本(分类["kind"])
+  设 现刻 为 time.now_ms()
+  如果 类 等于 "EMPTY" 则
+    返回 {"ok": 假, "kind": "EMPTY", "code": "EMPTY_COMMAND"}
+  如果 类 等于 "PAUSE" 则
+    设 _p 为 bb.set("paused", 真)
+    设 _st 为 bb.set("control_state", "PAUSED")
+    设 _pub 为 bb.publish("control_event", {"kind": "PAUSE", "utterance": 洁, "ts_ms": 现刻})
+    返回 {"ok": 真, "kind": "PAUSE", "paused": 真, "code": "USER_PAUSED"}
+  如果 类 等于 "RESUME" 则
+    设 手 为 bb.get("hand_in_zone") 等于 真
+    设 险 为 bb.get("hazard_active") 等于 真
+    如果 手 等于 真 或 险 等于 真 则
+      返回 {"ok": 假, "kind": "RESUME", "paused": 真, "code": "RESUME_BLOCKED_UNSAFE_SCENE"}
+    设 _r 为 bb.set("paused", 假)
+    设 _st2 为 bb.set("control_state", "RESUMING")
+    设 _pub2 为 bb.publish("control_event", {"kind": "RESUME", "utterance": 洁, "ts_ms": 现刻})
+    返回 {"ok": 真, "kind": "RESUME", "paused": 假, "code": "USER_RESUMED"}
+  如果 类 等于 "CANCEL" 则
+    设 新代 为 bb.inc("plan_epoch", 1)
+    设 _清1 为 bb.del("active_plan")
+    设 _清2 为 bb.del("pending_utterance")
+    设 _unp 为 bb.set("paused", 假)
+    设 _st3 为 bb.set("control_state", "CANCELLED")
+    设 _pub3 为 bb.publish("control_event", {"kind": "CANCEL", "plan_epoch": 新代, "utterance": 洁, "ts_ms": 现刻})
+    返回 {"ok": 真, "kind": "CANCEL", "plan_epoch": 新代, "code": "PLAN_CANCELLED"}
+  如果 类 等于 "ESTOP" 则
+    设 新代E 为 bb.inc("plan_epoch", 1)
+    设 _清E 为 bb.del("active_plan")
+    设 _pubE 为 bb.publish("control_event", {"kind": "ESTOP", "estop_mode": 分类["estop_mode"], "plan_epoch": 新代E, "ts_ms": 现刻})
+    返回 {"ok": 真, "kind": "ESTOP", "estop_mode": 分类["estop_mode"], "plan_epoch": 新代E, "code": "ESTOP_PREEMPT"}
+  // 新指令或中途改目标（如“换成那个瓶子”）：立即递增 plan_epoch 废止旧计划并入队交异步思考环规划！
+  设 新代P 为 bb.inc("plan_epoch", 1)
+  设 _解暂 为 bb.set("paused", 假)
+  设 _清旧 为 bb.del("active_plan")
+  设 _入队 为 bb.set("pending_utterance", {"epoch": 新代P, "text": 洁, "trigger": 洁源, "ts_ms": 现刻})
+  设 _st4 为 bb.set("control_state", "THINKING")
+  设 _pub4 为 bb.publish("utterance_queued", {"epoch": 新代P, "text": 洁, "trigger": 洁源, "ts_ms": 现刻})
+  返回 {"ok": 真, "kind": "PLAN_COMMAND", "plan_epoch": 新代P, "queued": 真, "code": "UTTERANCE_QUEUED_FOR_ASYNC_THINK"}
+
+定义方法 获取黑板实时摘要，只读，接收（），返回 字典<文本, 任意>
+  设 照 为 bb.snapshot("")
+  返回 {"ok": 真, "ts_ms": time.now_ms(), "blackboard": 照}
+
+测试 校验具身实时反应式仲裁与六轴扭矩和语音打断不变量
+  // 1. 语音打断毫秒级分类
+  断言 分类本地语音打断("等一下")["kind"] 等于 "PAUSE"，说明 "等一下必须本地瞬时暂停"
+  断言 分类本地语音打断("继续吧")["kind"] 等于 "RESUME"，说明 "继续吧必须识别为恢复"
+  断言 分类本地语音打断("算了")["kind"] 等于 "CANCEL"，说明 "算了必须废止旧计划"
+  断言 分类本地语音打断("换成那个瓶子")["kind"] 等于 "PLAN_COMMAND"，说明 "中途改目标必须进入抢占规划"
+  断言 分类本地语音打断("不要急停")["kind"] 等于 "PLAN_COMMAND"，说明 "否定急停绝不可误触发急停"
+  断言 分类本地语音打断("立即停止")["kind"] 等于 "ESTOP"，说明 "立即停止必须本地急停"
+  // 2. 反应式行为树仲裁优先级：人手 > 视觉过期 > 暂停 > 代次抢占 > 微步执行
+  设 判人手 为 计算反应式仲裁决策(真, 假, 真, 假, 真, 2000, 1950, 1500, 假, 2, 2, 真)
+  断言 判人手["decision"] 等于 "HOLD_SAFETY_INTERLOCK" 且 判人手["allow_motion"] 等于 假 且 判人手["hold_brake"] 等于 真，说明 "人手入侵必须最高优触发悬停锁止"
+  设 判过期 为 计算反应式仲裁决策(真, 假, 假, 假, 真, 5000, 1000, 1500, 假, 2, 2, 真)
+  断言 判过期["decision"] 等于 "HOLD_VISION_STALE" 且 判过期["allow_motion"] 等于 假，说明 "视觉帧过期超 TTL 必须悬停保护"
+  设 判抢占 为 计算反应式仲裁决策(真, 假, 假, 假, 真, 2000, 1900, 1500, 假, 3, 2, 真)
+  断言 判抢占["decision"] 等于 "PREEMPT_STALE_PLAN" 且 判抢占["allow_motion"] 等于 假，说明 "旧 plan_epoch 必须被新指令立即废止"
+  设 判放行 为 计算反应式仲裁决策(真, 假, 假, 假, 真, 2000, 1900, 1500, 假, 3, 3, 真)
+  断言 判放行["decision"] 等于 "STEP_EXECUTE" 且 判放行["allow_motion"] 等于 真，说明 "全部不变量满足应放行单拍微步"
+  // 3. M3-S 六轴全关节扭矩校验（手腕 T / R / 夹爪 G 任一断电必拦！）
+  设 腕T断 为 校验全关节扭矩遥测({"torqueLock": 真, "torswitchB": 1, "torswitchS": 1, "torswitchE": 1, "torswitchH": 1, "torswitchT": 0, "torswitchR": 1, "torswitchG": 1})
+  断言 腕T断["halted"] 等于 真 且 腕T断["torque_lock"] 等于 假 且 腕T断["conflict"] 等于 真，说明 "M3-S 手腕俯仰 T 轴断电必须拦截并报告冲突"
+  设 腕R断 为 校验全关节扭矩遥测({"torswitchB": 1, "torswitchS": 1, "torswitchE": 1, "torswitchT": 1, "torswitchR": 0, "torswitchG": 1})
+  断言 腕R断["halted"] 等于 真 且 腕R断["torque_lock"] 等于 假，说明 "M3-S 手腕旋转 R 轴断电必须拦截"
+  设 爪G断 为 校验全关节扭矩遥测({"torswitchB": 1, "torswitchS": 1, "torswitchE": 1, "torswitchT": 1, "torswitchR": 1, "torswitchG": 0})
+  断言 爪G断["halted"] 等于 真 且 爪G断["torque_lock"] 等于 假，说明 "M3-S 夹爪 G 轴断电必须拦截"
+  设 六轴全通 为 校验全关节扭矩遥测({"torswitchB": 1, "torswitchS": 1, "torswitchE": 1, "torswitchT": 1, "torswitchR": 1, "torswitchG": 1})
+  断言 六轴全通["halted"] 等于 假 且 六轴全通["torque_lock"] 等于 真 且 六轴全通["has_torque_status"] 等于 真，说明 "M3-S 六轴全部上电应放行"
+  // 4. 微步插值与目标移位追踪
+  设 步1 为 计算微步插值点(200, 0, 200, 240, 20, 160, 12)
+  断言 步1["x"] 等于 212 且 步1["y"] 等于 12 且 步1["z"] 等于 188 且 步1["arrived"] 等于 假，说明 "单拍微步应严格限幅在 12mm 内"
+  断言 判定目标移位策略(真, 240, 80, 55, 255, 90, 55, 45)["action"] 等于 "TRACK_ADJUST"，说明 "15mm 小幅移动应在线追踪纠偏"
+  断言 判定目标移位策略(真, 240, 80, 55, 160, 200, 55, 45)["action"] 等于 "TARGET_JUMPED_REPLAN"，说明 "120mm 大幅移位应触发异步重规划"
+  // 5. 共享黑板原子抢占与事件发布
+  设 _初 为 初始化具身黑板()
+  设 发1 为 提交并发语音指令("帮我拿蓝杯", "voice")
+  设 发2 为 提交并发语音指令("换成水瓶", "voice")
+  断言 转整数(发2["plan_epoch"]) 超过 转整数(发1["plan_epoch"])，说明 "连续改口必须原子递增 plan_epoch 废止旧计划"

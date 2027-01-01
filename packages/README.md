@@ -16,6 +16,7 @@
 | **应用层 · 可观测与韧性** | [`obs_kit`](obs_kit/mod.infal) | `引入 "./packages/obs_kit/mod.infal"` | 严格 W3C `traceparent` v00 校验解析与确定性子 Span 派生、整数精确 SLO 错误预算燃尽率定级、Fail-Closed 三态熔断器状态机（`CLOSED`/`OPEN`/`HALF_OPEN`）及零明文结构化日志敏感字段脱敏 |
 | **控制层 · 设备/机器人** | [`control_kit`](control_kit/mod.infal) | `引入 "./packages/control_kit/mod.infal"` | 物理量限幅、防冲击斜率限幅、抗饱和定点 PID（含语义配置版 `按配置步进PID`）、双向电流转速与高低温物理安全包络、定点无超调 `一阶低通滤波`、单调收敛 `安全急停衰减`、传感器 `校验心跳新鲜度`，以及 12 字节 `编码大端32位整数` + `计算CRC32校验` 二进制设备协议帧封包与防篡改解析 |
 | **控制层 · 工业总线与多关节** | [`robotics_bus_kit`](robotics_bus_kit/mod.infal) | `引入 "./packages/robotics_bus_kit/mod.infal"` | CAN 2.0B 29 位扩展帧二进制封包与 IEEE CRC-32 防篡改解码、纯整数毫米三轴笛卡尔工作空间电子围栏、多关节角度限位与单周期角速度钳位守护、以及三模冗余（TMR）2-of-3 降级与发散急停仲裁 |
+| **控制层 · 具身智能实时运行核** | [`embodied_kit`](embodied_kit/mod.infal) | `引入 "./packages/embodied_kit/mod.infal"` | 共享内存黑板（`bb.*`）+ `plan_epoch` 原子抢占、反应式行为树仲裁核（人手/险情 > 视觉心跳 TTL > 暂停 > 代次抢占 > 微步）、固定步长笛卡尔微步插值与目标移位追踪/重规划判据、全双工本地毫秒级语音打断分类、以及 4 轴/6 轴全关节扭矩一致性 Fail-Closed 校验 |
 
 ## 一键验证全部 10 套官方套件（`v0.60.0`）
 
@@ -30,4 +31,5 @@ infal test packages/schedule_kit/mod.infal --no-ai
 infal test packages/obs_kit/mod.infal --no-ai
 infal test packages/control_kit/mod.infal --no-ai
 infal test packages/robotics_bus_kit/mod.infal --no-ai
+infal test packages/embodied_kit/mod.infal --no-ai
 ```
