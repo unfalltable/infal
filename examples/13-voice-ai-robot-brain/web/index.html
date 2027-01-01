@@ -720,7 +720,7 @@
 
     <div class="composer">
       <div class="composer-row">
-        <button id="micBtn" class="btn-subtle" onclick="toggleMic()" title="浏览器全双工持续语音监听">持续语音</button>
+        <button id="micBtn" class="btn-subtle" onclick="toggleMic()" title="浏览器全双工持续语音监听 + VAD 打断">持续语音</button>
         <input id="cmdInput" class="composer-input" placeholder="随时说话或输入：如“把蓝杯放到左边”，执行途中可随时说“等一下 / 继续 / 取消 / 换成水瓶”" onkeydown="if(event.key==='Enter' && !event.shiftKey){ event.preventDefault(); sendUnifiedCommand(); }">
         <button id="execBtn" class="btn-primary" onclick="sendUnifiedCommand()">立即发送</button>
       </div>
@@ -729,6 +729,11 @@
           <button class="btn-subtle" style="padding:3px 8px;font-size:12px" onclick="sendUnifiedCommand('等一下')">暂停</button>
           <button class="btn-subtle" style="padding:3px 8px;font-size:12px" onclick="sendUnifiedCommand('继续')">继续</button>
           <button class="btn-subtle" style="padding:3px 8px;font-size:12px" onclick="sendUnifiedCommand('取消')">取消任务</button>
+          <label class="toggle-label">
+            <input id="ttsEnableCheck" type="checkbox" checked>
+            <span>语音播报 (支持插话打断)</span>
+          </label>
+          <span id="vadBadge" class="chip" style="display:none">VAD 待机</span>
           <label class="toggle-label">
             <input id="useCameraCheck" type="checkbox">
             <span>发任务前自动 VLM 识图</span>
@@ -852,6 +857,42 @@
     </div>
 
     <div class="drawer-section">
+      <h3>主动持续观察与长期空间记忆</h3>
+      <div class="field-grid">
+        <div class="field">
+          <label class="toggle-label" style="margin-top:6px">
+            <input id="proactiveEnableCheck" type="checkbox" checked>
+            <span>启用视觉变化主动观察与语音建议</span>
+          </label>
+        </div>
+        <div class="field">
+          <label for="proactiveCooldown">主动观察冷却 (ms, 1500–120000)</label>
+          <input id="proactiveCooldown" type="number" min="1500" max="120000" value="8000">
+        </div>
+      </div>
+      <div class="btn-row">
+        <button class="btn-primary" onclick="saveProactiveConfig()">保存主动观察设置</button>
+        <button onclick="loadMemoryDrawer()">刷新长期记忆</button>
+      </div>
+      <div class="field-grid" style="margin-top:6px">
+        <div class="field">
+          <label for="memKeyInput">教导习惯标识</label>
+          <input id="memKeyInput" placeholder="如 cup_home">
+        </div>
+        <div class="field">
+          <label for="memSummaryInput">习惯或空间记忆内容</label>
+          <input id="memSummaryInput" placeholder="如 蓝色杯子平时习惯放到左侧安全区">
+        </div>
+      </div>
+      <div class="btn-row">
+        <button onclick="saveHabitMemory()">记住这条习惯</button>
+      </div>
+      <div id="memoryListBox" class="skill-list">
+        <span style="font-size:12.5px;color:var(--ink-muted)">自动记录物体空间坐标、用户摆放偏好与任务经验，跨会话持久保存。</span>
+      </div>
+    </div>
+
+    <div class="drawer-section">
       <h3>物理维护操作</h3>
       <div class="btn-row">
         <button onclick="openClawMaintenance()">合宪安全松爪</button>
@@ -866,6 +907,13 @@ let LAST_OBSERVED_ESTOP_EPOCH = -1;
 let CAM_STREAM = null;
 let CAM_WATCH_TIMER = null;
 let PREV_WATCH_LUMA = null;
+let MP_HAND_LANDMARKER = null;
+let MP_OBJECT_DETECTOR = null;
+let MP_WHEEL_MODE = 'browser_canvas_fallback';
+let VAD_AUDIO_CTX = null;
+let VAD_STREAM = null;
+let VAD_TIMER = null;
+let VAD_SPEECH_MS = 0;
 let CONFIG_HYDRATED = false;
 let SSE_SOURCE = null;
 let SSE_CONNECTED = false;
@@ -903,6 +951,7 @@ function openDrawer() {
   document.getElementById('drawerBackdrop').classList.add('open');
   document.getElementById('configDrawer').classList.add('open');
   loadSkillsDrawer();
+  loadMemoryDrawer();
   scanSerialPorts();
 }
 
@@ -947,7 +996,37 @@ function appendTraceCard(utterance, res, extraTags = []) {
   area.prepend(card);
 }
 
-/* Browser Native Webcam + Continuous 8Hz Safety Watchdog (Zero Python Needed) */
+/* Browser Native Webcam + Real MediaPipe Tasks Vision WASM (21-Point Hand + Object) with Offline Fallback */
+async function initMediaPipeVisionWheel() {
+  if (MP_HAND_LANDMARKER) return;
+  try {
+    const mp = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14');
+    const vision = await mp.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+    MP_HAND_LANDMARKER = await mp.HandLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'
+      },
+      runningMode: 'VIDEO',
+      numHands: 2
+    });
+    try {
+      MP_OBJECT_DETECTOR = await mp.ObjectDetector.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite'
+        },
+        runningMode: 'VIDEO',
+        scoreThreshold: 0.45,
+        maxResults: 6
+      });
+    } catch (_) {
+      MP_OBJECT_DETECTOR = null;
+    }
+    MP_WHEEL_MODE = 'mediapipe_wasm';
+  } catch (_) {
+    MP_WHEEL_MODE = 'browser_canvas_fallback';
+  }
+}
+
 function analyzeFrameForHandIntrusion() {
   if (!CAM_STREAM) return null;
   const video = document.getElementById('camVideo');
@@ -964,7 +1043,6 @@ function analyzeFrameForHandIntrusion() {
     const r = img[p], g = img[p + 1], b = img[p + 2];
     const y = (r * 77 + g * 150 + b * 29) >> 8;
     luma[i] = y;
-    // Fast RGB skin-tone & proximity heuristic (external WASM MediaPipe / YOLO wheels plug into the exact same /api/vision_pulse endpoint)
     if (r > 95 && g > 40 && b > 20 && r > g && r > b && Math.abs(r - g) > 15 && (Math.max(r, g, b) - Math.min(r, g, b)) > 15) {
       skinCount++;
     }
@@ -975,8 +1053,55 @@ function analyzeFrameForHandIntrusion() {
   PREV_WATCH_LUMA = luma;
   const skinRatio = skinCount / total;
   const motionRatio = diffCount / total;
+  const sceneChangeScore = Math.min(100, Math.round(motionRatio * 220));
+
+  // Primary Wheel: Real MediaPipe WASM 21-point HandLandmarker (+ optional ObjectDetector)
+  if (MP_HAND_LANDMARKER && video.readyState >= 2) {
+    try {
+      const ts = performance.now();
+      const hres = MP_HAND_LANDMARKER.detectForVideo(video, ts);
+      const hands = (hres && hres.landmarks) || [];
+      let minDistMm = -1;
+      let handIntrusion = false;
+      if (hands.length > 0) {
+        handIntrusion = true;
+        // Estimate proximity from apparent normalized palm span (larger palm span => closer to workspace)
+        let maxSpan = 0;
+        for (const lm of hands) {
+          if (lm.length >= 10) {
+            const dx = lm[0].x - lm[9].x;
+            const dy = lm[0].y - lm[9].y;
+            maxSpan = Math.max(maxSpan, Math.hypot(dx, dy));
+          }
+        }
+        minDistMm = maxSpan > 0.01 ? Math.max(30, Math.min(600, Math.round(28 / maxSpan))) : 120;
+      }
+      const objs = [];
+      if (MP_OBJECT_DETECTOR && !handIntrusion) {
+        const ores = MP_OBJECT_DETECTOR.detectForVideo(video, ts);
+        const dets = (ores && ores.detections) || [];
+        for (const d of dets) {
+          const cat = d.categories && d.categories[0];
+          const bb = d.boundingBox;
+          if (!cat || !bb || cat.categoryName === 'person') continue;
+          const cx = (bb.originX + bb.width / 2) / video.videoWidth;
+          const cy = (bb.originY + bb.height / 2) / video.videoHeight;
+          // Approximate tabletop mapping (external RGB-D wheel overrides with true mm depth)
+          objs.push({
+            id: String(cat.categoryName || 'obj').toLowerCase().replace(/[^a-z0-9_]/g, '_'),
+            name: String(cat.categoryName || '物体'),
+            x: Math.round(140 + cy * 180),
+            y: Math.round((0.5 - cx) * 340),
+            z: 55
+          });
+        }
+      }
+      return { handIntrusion, minDistMm, objects: objs, skinRatio, motionRatio, sceneChangeScore, wheelSource: 'mediapipe_wasm' };
+    } catch (_) {}
+  }
+
   const handIntrusion = (skinRatio > 0.16 && motionRatio > 0.04) || skinRatio > 0.28;
-  return { handIntrusion, skinRatio, motionRatio };
+  return { handIntrusion, minDistMm: handIntrusion ? 120 : -1, objects: [], skinRatio, motionRatio, sceneChangeScore, wheelSource: 'browser_canvas_fallback' };
 }
 
 function syncVisionWatchdogState() {
@@ -986,7 +1111,7 @@ function syncVisionWatchdogState() {
   }
   const armed = !!(CAM_STREAM && document.getElementById('camWatchdogCheck') && document.getElementById('camWatchdogCheck').checked);
   if (!armed) {
-    apiCall('/api/vision_pulse', { human_hand_in_workspace: false, spill_or_hazard: false, objects: [], scene_summary: '摄像头守护已关闭', armed: false }).catch(() => {});
+    apiCall('/api/vision_pulse', { human_hand_in_workspace: false, spill_or_hazard: false, objects: [], scene_summary: '摄像头守护已关闭', armed: false, min_hand_distance_mm: -1, wheel_source: MP_WHEEL_MODE, scene_change_score: 0 }).catch(() => {});
     return;
   }
   PREV_WATCH_LUMA = null;
@@ -994,20 +1119,24 @@ function syncVisionWatchdogState() {
     const res = analyzeFrameForHandIntrusion();
     if (!res) return;
     const status = document.getElementById('camStatusText');
+    const modeTag = res.wheelSource === 'mediapipe_wasm' ? 'MediaPipe WASM' : '离线视觉兜底';
     if (res.handIntrusion) {
       status.className = 'chip err';
-      status.textContent = '⚠ 检测到人手/大面积侵入，已触发联锁';
+      status.textContent = `⚠ [${modeTag}] 人手侵入 (估距 ${res.minDistMm}mm)，已联锁`;
     } else {
       status.className = 'chip ok';
-      status.textContent = `8Hz 持续视觉守护在线 (动量 ${Math.round(res.motionRatio * 100)}%)`;
+      status.textContent = `${modeTag} 8Hz 在线 (变化 ${res.sceneChangeScore}%)`;
     }
     try {
       await apiCall('/api/vision_pulse', {
         human_hand_in_workspace: res.handIntrusion,
         spill_or_hazard: false,
-        objects: [],
-        scene_summary: res.handIntrusion ? '浏览器持续视觉守护检测到工作区人手/近距侵入' : '工作区视觉心跳正常',
-        armed: true
+        objects: res.objects || [],
+        scene_summary: res.handIntrusion ? `${modeTag} 检测到工作区人手侵入 (估距 ${res.minDistMm}mm)` : `${modeTag} 心跳正常`,
+        armed: true,
+        min_hand_distance_mm: res.minDistMm,
+        wheel_source: res.wheelSource,
+        scene_change_score: res.sceneChangeScore
       });
     } catch (_) {}
   }, 150);
@@ -1028,7 +1157,12 @@ async function startCamera() {
     document.getElementById('camInspectBtn').disabled = false;
     const status = document.getElementById('camStatusText');
     status.className = 'chip ok';
-    status.textContent = '8Hz 持续视觉守护在线';
+    status.textContent = '正在加载 MediaPipe WASM 视觉轮子...';
+    initMediaPipeVisionWheel().then(() => {
+      if (CAM_STREAM) {
+        status.textContent = MP_WHEEL_MODE === 'mediapipe_wasm' ? 'MediaPipe WASM 8Hz 在线' : '离线视觉兜底 8Hz 在线';
+      }
+    });
     syncVisionWatchdogState();
   } catch (err) {
     appendTraceCard('开启摄像头', { ok: false, code: 'CAMERA_ACCESS_DENIED', error: '无法打开摄像头：' + String(err.message || err) });
@@ -1082,14 +1216,149 @@ async function inspectCurrentFrame() {
   pollState();
 }
 
+/* Full-Duplex Speech Synthesis TTS + Real-Time Web Audio VAD Barge-In */
+function cancelRobotSpeech() {
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try { window.speechSynthesis.cancel(); } catch (_) {}
+  }
+}
+
+function speakRobotText(text, urgent = false) {
+  const chk = document.getElementById('ttsEnableCheck');
+  if (!text || (chk && !chk.checked)) return;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  try {
+    if (urgent) window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(String(text));
+    u.lang = 'zh-CN';
+    u.rate = 1.08;
+    window.speechSynthesis.speak(u);
+  } catch (_) {}
+}
+
+async function startVadBargeInMonitor() {
+  if (VAD_TIMER || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+  try {
+    VAD_STREAM = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video: false
+    });
+    const AC = window.AudioContext || window.webkitAudioContext;
+    VAD_AUDIO_CTX = new AC();
+    const src = VAD_AUDIO_CTX.createMediaStreamSource(VAD_STREAM);
+    const analyser = VAD_AUDIO_CTX.createAnalyser();
+    analyser.fftSize = 512;
+    src.connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    const badge = document.getElementById('vadBadge');
+    if (badge) { badge.style.display = 'inline-flex'; badge.className = 'chip'; badge.textContent = 'VAD 监听中'; }
+    VAD_SPEECH_MS = 0;
+    VAD_TIMER = setInterval(() => {
+      analyser.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
+      const rms = Math.sqrt(sum / buf.length);
+      if (rms > 0.045) {
+        VAD_SPEECH_MS += 50;
+        if (badge) { badge.className = 'chip ok'; badge.textContent = 'VAD 检测到人声'; }
+        // True full-duplex barge-in: immediately silence robot TTS when user starts talking!
+        if (VAD_SPEECH_MS >= 100 && window.speechSynthesis && window.speechSynthesis.speaking) {
+          cancelRobotSpeech();
+        }
+      } else {
+        VAD_SPEECH_MS = Math.max(0, VAD_SPEECH_MS - 50);
+        if (badge) { badge.className = 'chip'; badge.textContent = 'VAD 静音'; }
+      }
+    }, 50);
+  } catch (_) {}
+}
+
+function stopVadBargeInMonitor() {
+  if (VAD_TIMER) { clearInterval(VAD_TIMER); VAD_TIMER = null; }
+  if (VAD_AUDIO_CTX) { try { VAD_AUDIO_CTX.close(); } catch (_) {} VAD_AUDIO_CTX = null; }
+  if (VAD_STREAM) { VAD_STREAM.getTracks().forEach(t => t.stop()); VAD_STREAM = null; }
+  const badge = document.getElementById('vadBadge');
+  if (badge) badge.style.display = 'none';
+}
+
+function appendProactiveCard(alertObj) {
+  const area = document.getElementById('traceArea');
+  const welcome = document.getElementById('welcomeCard');
+  if (welcome) welcome.remove();
+  const isDanger = alertObj.action === 'SAFETY_ALERT';
+  const hasSuggest = !!(alertObj.suggested_command && alertObj.suggested_command.trim());
+  const card = document.createElement('article');
+  card.className = 'msg-card';
+  card.innerHTML = `
+    <div class="msg-head">
+      <span class="msg-utterance">主动视觉观察 · ${esc(alertObj.action || 'NOTICE')}</span>
+      <span class="chip ${isDanger ? 'err' : 'info'}">${esc(alertObj.code || 'PROACTIVE')}</span>
+    </div>
+    <div class="msg-body">
+      <div class="msg-summary ${isDanger ? 'err' : ''}">${esc(alertObj.speak_text || alertObj.reason || '检测到桌面场景变化')}</div>
+      <div class="msg-meta">
+        ${alertObj.diff ? `<span class="chip">变化: ${esc(alertObj.diff)}</span>` : ''}
+        ${alertObj.memory_note ? `<span class="chip">已记入长期记忆: ${esc(alertObj.memory_note)}</span>` : ''}
+      </div>
+      ${hasSuggest ? `<div class="btn-row" style="margin-top:8px">
+        <button class="btn-primary" style="padding:5px 10px;font-size:12.5px" onclick="sendUnifiedCommand('好的', 'ui')">采纳建议并执行：${esc(alertObj.suggested_command)}</button>
+      </div>` : ''}
+    </div>
+  `;
+  area.prepend(card);
+}
+
+/* Proactive Config & Long-Term Memory Drawer Helpers */
+async function saveProactiveConfig() {
+  const proactive_enabled = !!(document.getElementById('proactiveEnableCheck') && document.getElementById('proactiveEnableCheck').checked);
+  const proactive_cooldown_ms = parseInt(document.getElementById('proactiveCooldown').value || '8000', 10);
+  const res = await apiCall('/api/config', { proactive_enabled, proactive_cooldown_ms });
+  appendTraceCard('更新主动观察配置', res);
+  pollState();
+}
+
+async function loadMemoryDrawer() {
+  const box = document.getElementById('memoryListBox');
+  if (!box) return;
+  try {
+    const res = await apiCall('/api/memory_list', null, 'GET');
+    const mems = (res && res.memories) || [];
+    if (!mems.length) {
+      box.innerHTML = '<span style="font-size:12.5px;color:var(--ink-muted)">暂无长期记忆。运行观测或上方教导习惯后会自动持久化在此。</span>';
+      return;
+    }
+    box.innerHTML = mems.map(m => `
+      <div class="skill-item">
+        <div class="skill-item-top">
+          <span>${esc(m.key)}</span>
+          <span class="chip ${m.kind === 'preference' ? 'ok' : 'info'}">${esc(m.kind)} · ${m.seen_count}次</span>
+        </div>
+        <div style="color:var(--ink-muted);margin-top:3px">${esc(m.summary)}</div>
+      </div>
+    `).join('');
+  } catch (_) {}
+}
+
+async function saveHabitMemory() {
+  const entity_key = (document.getElementById('memKeyInput').value || '').trim();
+  const summary = (document.getElementById('memSummaryInput').value || '').trim();
+  if (!entity_key || !summary) return;
+  const res = await apiCall('/api/memory_save', { kind: 'preference', entity_key, summary, meta: { source: 'ui' } });
+  appendTraceCard(`保存长期习惯记忆 (${entity_key})`, res);
+  document.getElementById('memKeyInput').value = '';
+  document.getElementById('memSummaryInput').value = '';
+  loadMemoryDrawer();
+}
+
 /* Full-Duplex Interruptible Voice/Text Command Stream (Always-Accept, Non-Blocking) */
 function isLocalInterruptPhrase(text) {
   const t = text.trim().toLowerCase();
-  return /^(停|停下|暂停|等一下|等一会|先别动|继续|继续吧|取消|算了|不做了|急停|立即停止|紧急停止|stop|pause|wait|resume|continue|cancel|abort|estop)$/.test(t)
+  return /^(停|停下|暂停|等一下|等一会|先别动|继续|继续吧|取消|算了|不做了|急停|立即停止|紧急停止|好的|好|行|可以|去吧|执行建议|stop|pause|wait|resume|continue|cancel|abort|estop|yes|ok)$/.test(t)
     || t.includes('急停') || t.includes('等一下') || t.includes('暂停') || t.includes('紧急停止');
 }
 
 async function sendUnifiedCommand(overrideText, triggerSource = 'ui') {
+  cancelRobotSpeech();
   const inp = document.getElementById('cmdInput');
   const text = (overrideText !== undefined ? overrideText : inp.value).trim();
   if (!text) return;
@@ -1398,6 +1667,11 @@ async function pollState() {
       if (typeof off.dx_mm === 'number') document.getElementById('calibDx').value = off.dx_mm;
       if (typeof off.dy_mm === 'number') document.getElementById('calibDy').value = off.dy_mm;
       if (typeof off.dz_mm === 'number') document.getElementById('calibDz').value = off.dz_mm;
+      const rtInit = st.realtime || {};
+      const pe = document.getElementById('proactiveEnableCheck');
+      if (pe && typeof rtInit.proactive_enabled === 'boolean') pe.checked = rtInit.proactive_enabled;
+      const pc = document.getElementById('proactiveCooldown');
+      if (pc && typeof rtInit.proactive_cooldown_ms === 'number') pc.value = rtInit.proactive_cooldown_ms;
     }
 
     document.getElementById('tx').textContent = snap.online ? arm.x : '—';
@@ -1565,13 +1839,28 @@ function connectRealtimeSse() {
       try {
         const d = JSON.parse(ev.data);
         appendTraceCard('内核看门狗兜底停机', d, ['Watchdog (SSE)']);
+        speakRobotText('控制循环触发看门狗保护，已悬停机械臂', true);
         pollState();
+      } catch (_) {}
+    });
+    SSE_SOURCE.addEventListener('proactive_alert', (ev) => {
+      try {
+        const d = JSON.parse(ev.data);
+        appendProactiveCard(d);
+        loadMemoryDrawer();
+        pollState();
+      } catch (_) {}
+    });
+    SSE_SOURCE.addEventListener('robot_speech', (ev) => {
+      try {
+        const d = JSON.parse(ev.data);
+        if (d && d.text) speakRobotText(d.text, d.priority === 'urgent' || d.priority === true);
       } catch (_) {}
     });
   } catch (_) {}
 }
 
-/* Browser Full-Duplex Continuous Web Speech Recognition */
+/* Browser Full-Duplex Continuous Web Speech Recognition + Web Audio VAD Barge-In */
 let recognition = null;
 let micOn = false;
 function toggleMic() {
@@ -1583,18 +1872,21 @@ function toggleMic() {
   if (micOn && recognition) {
     micOn = false;
     recognition.stop();
+    stopVadBargeInMonitor();
     document.getElementById('micBtn').textContent = '持续语音';
     return;
   }
+  startVadBargeInMonitor();
   recognition = new SR();
   recognition.lang = 'zh-CN';
   recognition.continuous = true;
   recognition.interimResults = false;
-  recognition.onstart = () => { micOn = true; document.getElementById('micBtn').textContent = '持续聆听中...'; };
+  recognition.onstart = () => { micOn = true; document.getElementById('micBtn').textContent = '全双工聆听中...'; };
   recognition.onend = () => {
     if (micOn) {
-      try { recognition.start(); } catch (_) { micOn = false; document.getElementById('micBtn').textContent = '持续语音'; }
+      try { recognition.start(); } catch (_) { micOn = false; stopVadBargeInMonitor(); document.getElementById('micBtn').textContent = '持续语音'; }
     } else {
+      stopVadBargeInMonitor();
       document.getElementById('micBtn').textContent = '持续语音';
     }
   };

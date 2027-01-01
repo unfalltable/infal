@@ -30,6 +30,7 @@
 底线：允许表 brain_audit
 底线：允许表 brain_history
 底线：允许表 brain_config
+底线：允许表 brain_memory
 底线：允许表 skill_forge_vault
 底线：允许读写路径 "."
 底线：允许进程 "infal"
@@ -40,7 +41,7 @@
 引入 "./skill_forge.infal" 作为 技能工坊
 引入 "./vlm_perceiver.infal" 作为 视觉感知
 
-导出 state, command, voice_stream, vision_pulse, tick_control, tick_think, on_watchdog_trip, serial_ports, hold_brake, estop, estop_reset, open_claw, hardware_probe, hardware_preflight, manifest, synthesize_skill, list_skills, run_skill, invalidate_skills, vision_calibrate, vision_update, vision_perceive, vision_command, config, audit_summary, audit_verify
+导出 state, command, voice_stream, vision_pulse, tick_control, tick_think, on_watchdog_trip, serial_ports, memory_list, memory_save, hold_brake, estop, estop_reset, open_claw, hardware_probe, hardware_preflight, manifest, synthesize_skill, list_skills, run_skill, invalidate_skills, vision_calibrate, vision_update, vision_perceive, vision_command, config, audit_summary, audit_verify
 
 // ============================================================
 // 一、基础数值与配置存储辅助
@@ -159,7 +160,96 @@
   设 _建1 为 建表("CREATE TABLE IF NOT EXISTS brain_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, ts_ms INTEGER NOT NULL, kind TEXT NOT NULL, detail_json TEXT NOT NULL, prev_hash TEXT NOT NULL, entry_hash TEXT NOT NULL)", [])
   设 _建2 为 建表("CREATE TABLE IF NOT EXISTS brain_history (id INTEGER PRIMARY KEY AUTOINCREMENT, ts_ms INTEGER NOT NULL, utterance TEXT NOT NULL, ok INTEGER NOT NULL, blocked INTEGER NOT NULL, code TEXT NOT NULL, detail_json TEXT NOT NULL)", [])
   设 _建3 为 建表("CREATE TABLE IF NOT EXISTS brain_config (k TEXT PRIMARY KEY, v TEXT NOT NULL)", [])
+  设 _建4 为 建表("CREATE TABLE IF NOT EXISTS brain_memory (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, entity_key TEXT NOT NULL, summary TEXT NOT NULL, meta_json TEXT NOT NULL, seen_count INTEGER NOT NULL DEFAULT 1, updated_ms INTEGER NOT NULL, UNIQUE(kind, entity_key))", [])
   返回 真
+
+// ============================================================
+// 二B、长期空间与情节记忆引擎（brain_memory SQLite WAL，有界容量防膨胀）
+// ============================================================
+定义方法 写入长期记忆内部，接收（类别 为 文本，键名 为 文本，摘要 为 文本，元数据 为 字典<文本, 任意>），返回 布尔
+  尝试
+    设 _就绪 为 确保大脑数据表()
+    设 洁类 为 净化(str.lower(str.trim(类别)))
+    设 洁键 为 净化(str.trim(键名))
+    设 洁摘 为 净化(str.trim(摘要))
+    如果 str.len(洁类) 等于 0 或 str.len(洁键) 等于 0 或 str.len(洁摘) 等于 0 则
+      返回 假
+    设 现刻 为 time.now_ms()
+    设 洁元 为 转JSON(净化(元数据))
+    设 _写 为 改数据("INSERT INTO brain_memory (kind, entity_key, summary, meta_json, seen_count, updated_ms) VALUES (?, ?, ?, ?, 1, ?) ON CONFLICT(kind, entity_key) DO UPDATE SET summary = excluded.summary, meta_json = excluded.meta_json, seen_count = seen_count + 1, updated_ms = excluded.updated_ms", [洁类, 洁键, 洁摘, 洁元, 现刻])
+    // 有界剪枝：保留最近 80 条长期记忆，7x24 运行绝不膨胀
+    设 _剪 为 改数据("DELETE FROM brain_memory WHERE id NOT IN (SELECT id FROM brain_memory ORDER BY updated_ms DESC LIMIT 80)", [])
+    返回 真
+  捕获 _记错
+    返回 假
+
+定义方法 节流更新空间物体记忆内部，接收（物体们 为 列表<字典<文本, 任意>>），返回 布尔
+  如果 list.len(物体们) 等于 0 则
+    返回 假
+  设 现刻 为 time.now_ms()
+  设 上更 为 读取黑板整数("last_spatial_mem_ms", 0)
+  如果 上更 超过 0 且 (现刻 减去 上更) 低于 4000 则
+    返回 假
+  设 _记时 为 bb.set("last_spatial_mem_ms", 现刻)
+  可变 序(整数) 为 0
+  当 序 低于 list.len(物体们) 且 序 低于 16 时
+    设 物 为 物体们[序]
+    如果 type.of(物) 等于 "map" 且 map.has(物, "id") 等于 真 且 map.has(物, "x") 等于 真 且 map.has(物, "y") 等于 真 且 map.has(物, "z") 等于 真 则
+      设 编 为 转文本(物["id"])
+      可变 名(文本) 为 编
+      如果 map.has(物, "name") 等于 真 且 type.of(物["name"]) 等于 "str" 则
+        把 名 改为 转文本(物["name"])
+      设 摘 为 名 拼上 " (" 拼上 编 拼上 ") 最近观测于 (" 拼上 转文本(物["x"]) 拼上 "," 拼上 转文本(物["y"]) 拼上 "," 拼上 转文本(物["z"]) 拼上 ")mm"
+      设 _存 为 写入长期记忆内部("spatial_object", 编, 摘, {"x": 物["x"], "y": 物["y"], "z": 物["z"], "name": 名})
+    把 序 改为 序 加上 1
+  返回 真
+
+定义方法 读取长期记忆列表内部，只读，接收（类别过滤 为 文本 默认 ""，条数上限 为 整数 默认 16），返回 列表<字典<文本, 任意>>
+  可变 限(整数) 为 条数上限
+  如果 限 低于 1 则
+    把 限 改为 1
+  如果 限 超过 40 则
+    把 限 改为 40
+  设 洁滤 为 净化(str.lower(str.trim(类别过滤)))
+  可变 项们(列表<字典<文本, 任意>>) 为 []
+  尝试
+    可变 行们(列表<字典<文本, 任意>>) 为 []
+    如果 str.len(洁滤) 超过 0 则
+      把 行们 改为 查数据("SELECT id, kind, entity_key, summary, meta_json, seen_count, updated_ms FROM brain_memory WHERE kind = ? ORDER BY updated_ms DESC LIMIT ?", [洁滤, 限])
+    否则
+      把 行们 改为 查数据("SELECT id, kind, entity_key, summary, meta_json, seen_count, updated_ms FROM brain_memory ORDER BY CASE WHEN kind = 'preference' THEN 0 WHEN kind = 'spatial_object' THEN 1 ELSE 2 END ASC, updated_ms DESC LIMIT ?", [限])
+    可变 序(整数) 为 0
+    当 序 低于 list.len(行们) 时
+      设 行 为 行们[序]
+      向 项们 追加 {"id": 行["id"], "kind": 净化(转文本(行["kind"])), "key": 净化(转文本(行["entity_key"])), "summary": 净化(转文本(行["summary"])), "meta_json": 净化(转文本(行["meta_json"])), "seen_count": 转整数(净化(转文本(行["seen_count"]))), "updated_ms": 转整数(净化(转文本(行["updated_ms"])))}
+      把 序 改为 序 加上 1
+  捕获 _无记忆表
+    设 _略记 为 0
+  返回 项们
+
+定义方法 读取长期记忆摘要内部，只读，接收（），返回 文本
+  设 项们 为 读取长期记忆列表内部("", 14)
+  如果 list.len(项们) 等于 0 则
+    返回 ""
+  可变 简们(列表<字典<文本, 任意>>) 为 []
+  可变 序(整数) 为 0
+  当 序 低于 list.len(项们) 时
+    设 项 为 项们[序]
+    向 简们 追加 {"kind": 项["kind"], "key": 项["key"], "summary": 项["summary"], "seen": 项["seen_count"]}
+    把 序 改为 序 加上 1
+  返回 转JSON(简们)
+
+定义方法 获取主动观察配置内部，只读，接收（），返回 字典<文本, 任意>
+  设 开文 为 读取配置项("proactive_enabled")
+  可变 已开(布尔) 为 真
+  如果 开文 等于 "0" 或 str.lower(开文) 等于 "false" 则
+    把 已开 改为 假
+  可变 冷却(整数) 为 读取整数配置项("proactive_cooldown_ms", 8000)
+  如果 冷却 低于 1500 则
+    把 冷却 改为 1500
+  如果 冷却 超过 120000 则
+    把 冷却 改为 120000
+  返回 {"enabled": 已开, "cooldown_ms": 冷却}
 
 定义方法 追加大脑审计，接收（类型名 为 文本，详情 为 字典<文本, 任意>），返回 字典<文本, 任意>
   设 _就绪 为 确保大脑数据表()
@@ -1425,6 +1515,13 @@
     设 现序 为 转整数(活案["idx"])
     如果 总路 超过 现序 则
       把 剩步数 改为 总路 减去 现序
+  设 主配 为 获取主动观察配置内部()
+  设 记列 为 读取长期记忆列表内部("", 8)
+  设 建项 为 bb.get("last_suggested_command")
+  可变 鲜建议(字典<文本, 任意>) 为 {}
+  如果 type.of(建项) 等于 "map" 且 map.has(建项, "command") 等于 真 且 map.has(建项, "ts_ms") 等于 真 则
+    如果 (time.now_ms() 减去 转整数(建项["ts_ms"])) 至多 30000 则
+      把 鲜建议 改为 建项
   设 实时态 为 {
     "control_state": 净化(转文本(bb.get("control_state"))),
     "plan_epoch": 读取黑板整数("plan_epoch", 1),
@@ -1432,13 +1529,18 @@
     "hand_in_zone": bb.get("hand_in_zone") 等于 真,
     "hazard_active": bb.get("hazard_active") 等于 真,
     "vision_armed": bb.get("vision_armed") 等于 真,
+    "vision_wheel_source": 净化(转文本(bb.get("vision_wheel_source"))),
+    "min_hand_distance_mm": 读取黑板整数("min_hand_distance_mm", -1),
     "vision_ts_ms": 读取黑板整数("vision_ts_ms", 0),
     "vision_ttl_ms": 读取黑板整数("vision_ttl_ms", 1500),
     "last_control_tick_seq": 读取黑板整数("last_control_tick_seq", 0),
     "thinking_busy": 读取黑板整数("thinking_busy", 0) 等于 1,
+    "proactive_enabled": 主配["enabled"],
+    "proactive_cooldown_ms": 主配["cooldown_ms"],
+    "last_suggested_command": 鲜建议,
     "active_waypoints_remaining": 剩步数
   }
-  返回 {"engine": "infal-pure-brain-v0.61.0-realtime", "zero_python_brain": 真, "robot_addr": 设备地址, "llm": 获取云端配置(), "torque_off_latch_state": 读取卸力锁存状态(), "calibration_offsets_mm": 获取手眼偏移内部(), "active_skills_count": list.len(活技们), "realtime": 实时态, "audit": 审计, "sim": 快照["sim_raw"], "snapshot": 快照, "history": 历史们}
+  返回 {"engine": "infal-pure-brain-v0.62.0-embodied", "zero_python_brain": 真, "robot_addr": 设备地址, "llm": 获取云端配置(), "torque_off_latch_state": 读取卸力锁存状态(), "calibration_offsets_mm": 获取手眼偏移内部(), "active_skills_count": list.len(活技们), "memory_count": list.len(记列), "memories": 记列, "realtime": 实时态, "audit": 审计, "sim": 快照["sim_raw"], "snapshot": 快照, "history": 历史们}
 
 // 2. 语音 / 文本自然语言指令主入口（无离线正则规划：仅保留进程内毫秒级本地急停短路，其余全部由真实 OpenAI 兼容大模型自由规划 + 零信任宪法门禁核验执行）
 定义方法 command，公开，接收（text 为 文本，trigger 为 文本 默认 "api"），返回 字典<文本, 任意>
@@ -1465,7 +1567,7 @@
     把 计划 改为 {"ok": 假, "decision": "CLARIFY_REQUIRED", "code": "EMPTY_COMMAND", "reason": "指令为空，已零动作拒绝", "steps": []}
   否则
     设 活跃技能们 为 技能工坊.列出全部技能(真)
-    把 计划 改为 大模型规划.调用大模型规划(原文, 初始照, 当前厂商, 转文本(云配["model"]), 转文本(云配["base_url"]), 获取能力清单摘要内部(), 活跃技能们)
+    把 计划 改为 大模型规划.调用大模型规划(原文, 初始照, 当前厂商, 转文本(云配["model"]), 转文本(云配["base_url"]), 获取能力清单摘要内部(), 活跃技能们, 读取长期记忆摘要内部())
     如果 map.has(计划, "llm_latency_ms") 等于 真 则
       把 模耗 改为 转整数(计划["llm_latency_ms"])
 
@@ -1765,8 +1867,8 @@
   设 围栏 为 宪法.校验机械臂安全目标(转整数(臂["x"]), 转整数(臂["y"]), 转整数(臂["z"]), 25)
   返回 {"ok": 真, "robot_addr": 设备地址, "hardware_mode": 照["hardware_mode"], "rtt_ms": 耗时, "pose": 臂, "pose_safe": 围栏["safe"], "halted": 照["halted"], "torque_lock": 臂["torque_lock"], "error": 照["error"]}
 
-// 8. 严格原子更新设备地址、机型配置、云端/本地大模型路由、VLM 路由或手眼标定偏移（全量先校验再单事务写入 SQLite WAL，任一字段非法绝不部分落盘）
-定义方法 config，公开，接收（robot_addr 为 文本 默认 ""，robot_profile 为 文本 默认 ""，provider 为 文本 默认 ""，model 为 文本 默认 ""，base_url 为 文本 默认 ""，vlm_model 为 文本 默认 ""，vlm_url 为 文本 默认 ""，calib_dx_mm 为 整数 默认 -9999，calib_dy_mm 为 整数 默认 -9999，calib_dz_mm 为 整数 默认 -9999），返回 字典<文本, 任意>
+// 8. 严格原子更新设备地址、机型配置、云端/本地大模型路由、VLM 路由、主动观察开关或手眼标定偏移（全量先校验再单事务写入 SQLite WAL）
+定义方法 config，公开，接收（robot_addr 为 文本 默认 ""，robot_profile 为 文本 默认 ""，provider 为 文本 默认 ""，model 为 文本 默认 ""，base_url 为 文本 默认 ""，vlm_model 为 文本 默认 ""，vlm_url 为 文本 默认 ""，calib_dx_mm 为 整数 默认 -9999，calib_dy_mm 为 整数 默认 -9999，calib_dz_mm 为 整数 默认 -9999，proactive_enabled 为 任意 默认 空，proactive_cooldown_ms 为 整数 默认 -1），返回 字典<文本, 任意>
   设 _就绪 为 确保大脑数据表()
   设 洁址 为 净化(str.trim(robot_addr))
   如果 str.len(洁址) 超过 0 则
@@ -1801,6 +1903,16 @@
   设 净偏Z 为 净化(calib_dz_mm)
   如果 净偏Z 不是 -9999 且 (净偏Z 低于 -50 或 净偏Z 超过 50) 则
     返回 {"ok": 假, "code": "CALIB_OFFSET_OUT_OF_RANGE", "error": "手眼偏移 calib_dz_mm 必须限定在 [-50, 50] mm 内"}
+  设 净主开 为 净化(proactive_enabled)
+  可变 写主开(文本) 为 ""
+  如果 type.of(净主开) 等于 "bool" 则
+    如果 净主开 等于 真 则
+      把 写主开 改为 "1"
+    否则
+      把 写主开 改为 "0"
+  设 净冷 为 净化(proactive_cooldown_ms)
+  如果 净冷 不是 -1 且 (净冷 低于 1500 或 净冷 超过 120000) 则
+    返回 {"ok": 假, "code": "PROACTIVE_COOLDOWN_OUT_OF_RANGE", "error": "主动观察冷却时间必须限定在 [1500, 120000] ms 内"}
 
   // 全部字段通过预校验后，在单一事务内原子落盘
   设 _开 为 开启事务()
@@ -1825,13 +1937,18 @@
       设 _偏2 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["calib_dy_mm", 转文本(净偏Y)])
     如果 净偏Z 不是 -9999 则
       设 _偏3 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["calib_dz_mm", 转文本(净偏Z)])
+    如果 str.len(写主开) 超过 0 则
+      设 _主1 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["proactive_enabled", 写主开])
+    如果 净冷 不是 -1 则
+      设 _主2 为 改数据("INSERT OR REPLACE INTO brain_config (k, v) VALUES (?, ?)", ["proactive_cooldown_ms", 转文本(净冷)])
     设 _提 为 提交事务()
   捕获 写错
     设 _滚 为 回滚事务()
     返回 {"ok": 假, "code": "CONFIG_TX_FAILED", "error": "配置原子写入失败已回滚：" 拼上 转文本(写错)}
   设 偏图 为 获取手眼偏移内部()
-  设 _审 为 追加大脑审计("config_updated", {"robot_addr": 获取设备地址(), "llm": 获取云端配置(), "calibration_offsets_mm": 偏图})
-  返回 {"ok": 真, "robot_addr": 获取设备地址(), "llm": 获取云端配置(), "calibration_offsets_mm": 偏图}
+  设 主配 为 获取主动观察配置内部()
+  设 _审 为 追加大脑审计("config_updated", {"robot_addr": 获取设备地址(), "llm": 获取云端配置(), "calibration_offsets_mm": 偏图, "proactive": 主配})
+  返回 {"ok": 真, "robot_addr": 获取设备地址(), "llm": 获取云端配置(), "calibration_offsets_mm": 偏图, "proactive": 主配}
 
 // 9. O(1) 审计头摘要与有界游标分页核验 SQLite SHA-256 哈希链审计账本（已彻底移除清空锁存的模拟器后门 reset_sim）
 定义方法 audit_summary，公开，只读，接收（），返回 字典<文本, 任意>
@@ -2182,13 +2299,48 @@
   设 端们 为 宪法.枚举可用串口()
   返回 {"ok": 真, "count": list.len(端们), "ports": 端们, "loopback_demo": "serial://loopback:roarm"}
 
+// 21b. 长期空间与情节记忆查询（GET /api/memory_list）
+定义方法 memory_list，公开，只读，接收（kind 为 文本 默认 ""，limit 为 整数 默认 20），返回 字典<文本, 任意>
+  设 项们 为 读取长期记忆列表内部(净化(kind), 净化(limit))
+  返回 {"ok": 真, "count": list.len(项们), "memories": 项们}
+
+// 21c. 显式写入长期空间偏好/习惯记忆（POST /api/memory_save，供用户口令或外部轮子教导习惯）
+定义方法 memory_save，公开，接收（kind 为 文本，entity_key 为 文本，summary 为 文本，meta 为 任意 默认 {}），返回 字典<文本, 任意>
+  设 洁类 为 净化(str.lower(str.trim(kind)))
+  如果 洁类 不是 "preference" 且 洁类 不是 "spatial_object" 且 洁类 不是 "episode" 且 洁类 不是 "observation" 则
+    返回 {"ok": 假, "code": "INVALID_MEMORY_KIND", "error": "kind 仅支持 preference / spatial_object / episode / observation"}
+  设 洁键 为 净化(str.trim(entity_key))
+  设 洁摘 为 净化(str.trim(summary))
+  如果 str.len(洁键) 等于 0 或 str.len(洁摘) 等于 0 或 str.len(洁摘) 超过 240 则
+    返回 {"ok": 假, "code": "INVALID_MEMORY_PAYLOAD", "error": "entity_key 与 summary 必填且摘要不超过 240 字符"}
+  可变 元图(字典<文本, 任意>) 为 {}
+  设 净元 为 净化(meta)
+  如果 type.of(净元) 等于 "map" 则
+    把 元图 改为 净元
+  设 存成 为 写入长期记忆内部(洁类, 洁键, 洁摘, 元图)
+  设 _审 为 追加大脑审计("memory_saved", {"kind": 洁类, "entity_key": 洁键, "summary": 洁摘})
+  返回 {"ok": 存成, "code": "MEMORY_SAVED", "kind": 洁类, "entity_key": 洁键, "summary": 洁摘}
+
 // 22. 全双工实时语音/文本并发打断通道（POST /api/voice_stream）
-//     永不被运动或云端思考阻塞：<5ms 本地完成 急停 / 暂停 / 继续 / 取消 / 新指令抢占（递增 plan_epoch 并交 tick_think 异步规划）
+//     永不被运动或云端思考阻塞：<5ms 本地完成 急停 / 暂停 / 继续 / 取消 / 采纳主动建议 / 新指令抢占，并经 robot_speech SSE 驱动实时语音播报
 定义方法 voice_stream，公开，接收（text 为 文本，trigger 为 文本 默认 "voice"），返回 字典<文本, 任意>
   设 始时 为 time.now_ms()
-  设 原文 为 净化(str.trim(text))
+  可变 原文(文本) 为 净化(str.trim(text))
   设 洁源 为 净化(str.trim(trigger))
   设 设备地址 为 获取设备地址()
+  // 若用户对 30 秒内的主动建议说出明确同意口令（如“好的/执行建议/去吧”），消费该建议并转入正常宪法规划流！
+  可变 采纳建议(布尔) 为 假
+  如果 具身.检测采纳建议口令(原文) 等于 真 则
+    设 建项 为 bb.get("last_suggested_command")
+    如果 type.of(建项) 等于 "map" 且 map.has(建项, "command") 等于 真 且 map.has(建项, "ts_ms") 等于 真 则
+      设 建龄 为 始时 减去 转整数(建项["ts_ms"])
+      如果 建龄 至少 0 且 建龄 至多 30000 则
+        设 建令 为 净化(str.trim(转文本(建项["command"])))
+        如果 str.len(建令) 超过 0 则
+          设 _清建 为 bb.del("last_suggested_command")
+          把 原文 改为 建令
+          把 采纳建议 改为 真
+          设 _审采 为 追加大脑审计("proactive_suggestion_accepted", {"command": 建令, "trigger": 洁源})
   设 提交果 为 具身.提交并发语音指令(原文, 洁源)
   设 类 为 转文本(提交果["kind"])
   如果 类 等于 "ESTOP" 则
@@ -2201,6 +2353,7 @@
         设 急果 为 宪法.机械臂急停卸力(设备地址)
         设 _记确 为 写入卸力锁存状态("CONFIRMED")
         设 _态 为 bb.set("control_state", "ESTOP_TORQUE_OFF")
+        设 _播E1 为 bb.publish("robot_speech", {"text": "已立即执行二级卸力急停", "priority": "urgent", "ts_ms": time.now_ms()})
         设 耗时E1 为 time.now_ms() 减去 始时
         设 回E1 为 {"ok": 真, "blocked": 假, "kind": "ESTOP", "estop_mode": "TORQUE_OFF", "torqueLock": 假, "utterance": 原文, "code": "VOICE_STREAM_ESTOP_TORQUE_OFF", "elapsed_ms": 耗时E1, "exec_output": "全双工语音通道已立即执行二级卸力急停", "detail": 急果}
         设 _审E1 为 追加大脑审计("voice_stream_estop", 回E1)
@@ -2209,6 +2362,7 @@
       否则
         设 悬果 为 执行受保悬停锁止内部(设备地址)
         设 _态2 为 bb.set("control_state", "ESTOP_HOLD_BRAKE")
+        设 _播E2 为 bb.publish("robot_speech", {"text": "已立即悬停锁止机械臂", "priority": "urgent", "ts_ms": time.now_ms()})
         设 耗时E2 为 time.now_ms() 减去 始时
         设 回E2 为 {"ok": 悬果["ok"], "blocked": 悬果["ok"] 等于 假, "kind": "ESTOP", "estop_mode": 转文本(悬果["estop_mode"]), "torqueLock": 悬果["torque_lock"] 等于 真, "utterance": 原文, "code": 转文本(悬果["action"]), "elapsed_ms": 耗时E2, "exec_output": 转文本(悬果["reason"]), "detail": 悬果["detail"]}
         设 _审E2 为 追加大脑审计("voice_stream_hold_brake", 回E2)
@@ -2221,30 +2375,43 @@
       返回 错E包
   设 耗时 为 time.now_ms() 减去 始时
   可变 述(文本) 为 "指令已进入异步思考队列"
+  可变 播(文本) 为 ""
   如果 类 等于 "PAUSE" 则
     把 述 改为 "已立即暂停当前机械臂运动（说“继续”即可恢复，说“取消”可中止任务）"
+    把 播 改为 "已暂停，需要继续时请告诉我"
   否则 如果 类 等于 "RESUME" 则
     如果 提交果["ok"] 等于 真 则
       把 述 改为 "工作区安全，已恢复机械臂继续执行"
+      把 播 改为 "好的，继续执行"
     否则
       把 述 改为 "当前检测到人手或险情，拒绝恢复运动"
+      把 播 改为 "工作区仍有人手或险情，暂不能恢复"
   否则 如果 类 等于 "CANCEL" 则
     把 述 改为 "已立即取消当前任务并废止旧规划"
+    把 播 改为 "好的，已取消当前任务"
   否则 如果 类 等于 "EMPTY" 则
     把 述 改为 "语音指令为空"
+  否则 如果 采纳建议 等于 真 则
+    把 述 改为 "已采纳主动建议并入队执行：" 拼上 原文
+    把 播 改为 "好的，这就按建议执行"
   否则
     把 述 改为 "已抢占旧计划并入队交异步大模型规划（epoch=" 拼上 转文本(提交果["plan_epoch"]) 拼上 "）"
-  设 回包 为 {"ok": 提交果["ok"], "blocked": 提交果["ok"] 等于 假, "kind": 类, "utterance": 原文, "trigger": 洁源, "code": 转文本(提交果["code"]), "plan_epoch": 读取黑板整数("plan_epoch", 1), "paused": bb.get("paused") 等于 真, "queued": 类 等于 "PLAN_COMMAND", "elapsed_ms": 耗时, "exec_output": 述}
-  设 _审 为 追加大脑审计("voice_stream_" 拼上 str.lower(类), {"utterance": 原文, "code": 回包["code"], "plan_epoch": 回包["plan_epoch"]})
+  如果 str.len(播) 超过 0 则
+    设 _播控 为 bb.publish("robot_speech", {"text": 播, "priority": "normal", "kind": 类, "ts_ms": time.now_ms()})
+  设 回包 为 {"ok": 提交果["ok"], "blocked": 提交果["ok"] 等于 假, "kind": 类, "accepted_suggestion": 采纳建议, "utterance": 原文, "trigger": 洁源, "code": 转文本(提交果["code"]), "plan_epoch": 读取黑板整数("plan_epoch", 1), "paused": bb.get("paused") 等于 真, "queued": 类 等于 "PLAN_COMMAND", "elapsed_ms": 耗时, "exec_output": 述}
+  设 _审 为 追加大脑审计("voice_stream_" 拼上 str.lower(类), {"utterance": 原文, "accepted_suggestion": 采纳建议, "code": 回包["code"], "plan_epoch": 回包["plan_epoch"]})
   返回 回包
 
-// 23. 高频持续视觉安全脉冲入口（POST /api/vision_pulse，支持 10~30Hz 浏览器摄像头 / WASM MediaPipe / 本地 YOLO / VLM 轮子持续推送）
-定义方法 vision_pulse，公开，接收（human_hand_in_workspace 为 布尔，spill_or_hazard 为 布尔 默认 假，objects 为 任意 默认 []，scene_summary 为 文本 默认 ""，armed 为 布尔 默认 真），返回 字典<文本, 任意>
+// 23. 高频持续 3D 视觉安全脉冲入口（POST /api/vision_pulse，支持 10~30Hz 浏览器 MediaPipe WASM / RGB-D / YOLO / ONNX / VLM 轮子持续推送）
+定义方法 vision_pulse，公开，接收（human_hand_in_workspace 为 布尔，spill_or_hazard 为 布尔 默认 假，objects 为 任意 默认 []，scene_summary 为 文本 默认 ""，armed 为 布尔 默认 真，min_hand_distance_mm 为 整数 默认 -1，wheel_source 为 文本 默认 "vision_wheel"，scene_change_score 为 整数 默认 0），返回 字典<文本, 任意>
   设 始时 为 time.now_ms()
-  设 净手 为 净化(human_hand_in_workspace) 等于 真
+  设 净手入 为 净化(human_hand_in_workspace) 等于 真
   设 净险 为 净化(spill_or_hazard) 等于 真
   设 净摘 为 净化(str.trim(scene_summary))
   设 净守 为 净化(armed) 等于 真
+  设 净距 为 净化(min_hand_distance_mm)
+  设 净源 为 净化(str.trim(wheel_source))
+  设 净分 为 净化(scene_change_score)
   可变 洁物们(列表<字典<文本, 任意>>) 为 []
   设 原物们 为 净化(objects)
   如果 type.of(原物们) 等于 "list" 则
@@ -2263,7 +2430,8 @@
           向 洁物们 追加 {"id": 编, "name": 名, "x": 四舍五入整数(验X["val"]), "y": 四舍五入整数(验Y["val"]), "z": 四舍五入整数(验Z["val"]), "held": 假, "height": 50, "color": "#0284C7", "radius": 22}
       把 序 改为 序 加上 1
 
-  设 推果 为 具身.推送视觉感知脉冲(净手, 净险, 洁物们, 净摘, 净守)
+  设 推果 为 具身.推送视觉感知脉冲(净手入, 净险, 洁物们, 净摘, 净守, 净距, 净源, 净分)
+  设 净手 为 推果["hand_in_zone"] 等于 真
   可变 联锁触发(布尔) 为 假
   可变 联锁动作(文本) 为 "NONE"
   如果 净手 等于 真 或 净险 等于 真 则
@@ -2277,8 +2445,11 @@
     设 现刻 为 time.now_ms()
     如果 (现刻 减去 上审) 超过 1500 或 上审 至多 0 则
       设 _记审时 为 bb.set("last_interlock_audit_ms", 现刻)
-      设 _审联 为 追加大脑审计("vision_realtime_interlock", {"hand_in_zone": 净手, "hazard_active": 净险, "action": 联锁动作, "summary": 净摘})
-  返回 {"ok": 真, "safe_to_operate": 净手 等于 假 且 净险 等于 假, "interlock_triggered": 联锁触发, "interlock_action": 联锁动作, "hand_in_zone": 净手, "hazard_active": 净险, "vision_armed": 净守, "object_count": list.len(洁物们), "ts_ms": 推果["ts_ms"], "elapsed_ms": time.now_ms() 减去 始时}
+      设 _审联 为 追加大脑审计("vision_realtime_interlock", {"hand_in_zone": 净手, "hazard_active": 净险, "min_hand_distance_mm": 净距, "wheel_source": 净源, "action": 联锁动作, "summary": 净摘})
+      设 _播联 为 bb.publish("robot_speech", {"text": "检测到人手进入安全区或桌面险情，已立即悬停保护", "priority": "urgent", "ts_ms": 现刻})
+  否则 如果 list.len(洁物们) 超过 0 则
+    设 _更空记 为 节流更新空间物体记忆内部(洁物们)
+  返回 {"ok": 真, "safe_to_operate": 净手 等于 假 且 净险 等于 假, "interlock_triggered": 联锁触发, "proximity_triggered": 推果["proximity_triggered"], "interlock_action": 联锁动作, "hand_in_zone": 净手, "hazard_active": 净险, "min_hand_distance_mm": 净距, "wheel_source": 净源, "vision_armed": 净守, "object_count": list.len(洁物们), "ts_ms": 推果["ts_ms"], "elapsed_ms": time.now_ms() 减去 始时}
 
 // 内部辅助：将大模型多步计划编译为可 10Hz 随时打断与动态追踪的反应式微步路点队列
 定义方法 追加拾取微步路点，纯函数，接收（路点们 为 列表<字典<文本, 任意>>，目标物 为 字典<文本, 任意>，当前物体们 为 列表<字典<文本, 任意>>），返回 字典<文本, 任意>
@@ -2649,6 +2820,8 @@
         设 败包 为 {"ok": 假, "blocked": 真, "utterance": 败句, "code": 错码, "plan_epoch": 计划代次, "exec_output": 错因}
         设 _审败 为 追加大脑审计("reactive_plan_blocked", 败包)
         设 _记败 为 记录大脑历史(败句, 假, 真, 错码, 败包)
+        设 _记错情 为 写入长期记忆内部("episode", "err_" 拼上 错码, "任务『" 拼上 败句 拼上 "』被拦截(" 拼上 错码 拼上 ")：" 拼上 错因, {"code": 错码})
+        设 _播败 为 bb.publish("robot_speech", {"text": "任务已安全中止：" 拼上 错码, "priority": "normal", "ts_ms": 现刻})
         设 _推败 为 bb.publish("control_event", {"kind": "PLAN_BLOCKED", "result": 败包, "ts_ms": 现刻})
       否则
         // 若期间并发语音指令递增了 plan_epoch 或取消了任务，绝不回写复活旧计划！
@@ -2664,6 +2837,8 @@
             设 终包 为 {"ok": 真, "blocked": 假, "utterance": 终句, "code": "REACTIVE_PLAN_COMPLETED", "plan_epoch": 计划代次, "waypoints": list.len(路点们), "exec_output": "反应式持续控制已完成全部 " 拼上 转文本(list.len(路点们)) 拼上 " 段微步轨迹并通过物理核验"}
             设 _审终 为 追加大脑审计("reactive_plan_ok", 终包)
             设 _记终 为 记录大脑历史(终句, 真, 假, "REACTIVE_PLAN_COMPLETED", 终包)
+            设 _记成情 为 写入长期记忆内部("episode", "ok_" 拼上 转文本(计划代次), "成功完成任务：" 拼上 终句, {"epoch": 计划代次})
+            设 _播成 为 bb.publish("robot_speech", {"text": "已完成：" 拼上 终句, "priority": "normal", "ts_ms": 现刻})
             设 _推终 为 bb.publish("control_event", {"kind": "PLAN_COMPLETED", "result": 终包, "ts_ms": 现刻})
           否则
             设 _存进 为 bb.set("active_plan", {"epoch": 计划代次, "utterance": 活案["utterance"], "idx": 新序, "waypoints": 路点们, "baseline": 基准, "created_ms": 活案["created_ms"]})
@@ -2705,11 +2880,15 @@
       设 原文 为 净化(str.trim(转文本(目标任务["text"])))
       设 设备地址 为 获取设备地址()
       设 实照 为 刷新并采集实时快照(设备地址)
+      设 _更空0 为 节流更新空间物体记忆内部(实照["objects"])
       设 云配 为 获取云端配置()
       设 活技们 为 技能工坊.列出全部技能(真)
+      设 记忆摘 为 读取长期记忆摘要内部()
       设 始时 为 time.now_ms()
-      设 计划 为 大模型规划.调用大模型规划(原文, 实照, 转文本(云配["provider"]), 转文本(云配["model"]), 转文本(云配["base_url"]), 获取能力清单摘要内部(), 活技们)
+      设 计划 为 大模型规划.调用大模型规划(原文, 实照, 转文本(云配["provider"]), 转文本(云配["model"]), 转文本(云配["base_url"]), 获取能力清单摘要内部(), 活技们, 记忆摘)
       设 模耗 为 time.now_ms() 减去 始时
+      如果 map.has(计划, "memory_note") 等于 真 且 str.len(转文本(计划["memory_note"])) 超过 0 则
+        设 _存习 为 写入长期记忆内部("preference", "note_" 拼上 转文本(期望代次), 转文本(计划["memory_note"]), {"utterance": 原文})
       // 关键并发不变量：大模型思考期间若用户又改口/取消/急停（plan_epoch 改变），立刻丢弃陈旧规划！
       设 现代次 为 读取黑板整数("plan_epoch", 1)
       如果 现代次 不是 期望代次 则
@@ -2721,6 +2900,8 @@
         设 _审拒 为 追加大脑审计("think_refused", 拒包)
         设 _记拒 为 记录大脑历史(原文, 假, 真, 转文本(计划["code"]), 拒包)
         设 _推拒 为 bb.publish("think_result", 拒包)
+        如果 map.has(计划, "speak_text") 等于 真 且 str.len(转文本(计划["speak_text"])) 超过 0 则
+          设 _播拒 为 bb.publish("robot_speech", {"text": 转文本(计划["speak_text"]), "priority": "normal", "ts_ms": time.now_ms()})
         把 回果 改为 拒包
       否则
         设 决 为 转文本(计划["decision"])
@@ -2775,9 +2956,62 @@
           设 精基线 为 {"online": 实照["online"], "halted": 实照["halted"], "epoch": 实照["epoch"], "crash_total": 实照["crash_total"], "drop_total": 实照["drop_total"]}
           设 _交案 为 bb.set("active_plan", {"epoch": 期望代次, "utterance": 原文, "idx": 0, "waypoints": 路点们, "baseline": 精基线, "created_ms": time.now_ms()})
           设 _态执 为 bb.set("control_state", "EXECUTING")
+          设 _更景基 为 bb.set("last_observed_objects", 实照["objects"])
           设 交包 为 {"ok": 真, "blocked": 假, "code": "PLAN_COMMITTED", "decision": 决, "utterance": 原文, "plan_epoch": 期望代次, "waypoints_count": list.len(路点们), "llm_latency_ms": 模耗, "exec_output": "异步大模型规划完成（" 拼上 转文本(list.len(路点们)) 拼上 " 段微步），已交付 10Hz 反应式控制环执行"}
           设 _推交 为 bb.publish("think_result", 交包)
+          如果 map.has(计划, "speak_text") 等于 真 且 str.len(转文本(计划["speak_text"])) 超过 0 则
+            设 _播执 为 bb.publish("robot_speech", {"text": 转文本(计划["speak_text"]), "priority": "normal", "ts_ms": time.now_ms()})
           把 回果 改为 交包
+    否则
+      // ============================================================
+      // 主动持续观察路径（空闲守望 + 确定性视觉场景差分门控 + 严格冷却期防刷调用）
+      // 静态桌面 0 次模型调用；仅在真实 3D 场景发生显著变化时结合长期空间记忆主动判断！
+      // ============================================================
+      设 主配 为 获取主动观察配置内部()
+      如果 主配["enabled"] 等于 真 且 bb.get("active_plan") 等于 空 且 bb.get("paused") 不是 真 且 bb.get("hand_in_zone") 不是 真 且 bb.get("hazard_active") 不是 真 则
+        设 设备地址P 为 获取设备地址()
+        设 观照 为 刷新并采集实时快照(设备地址P)
+        如果 观照["online"] 等于 真 且 观照["halted"] 等于 假 则
+          设 观物们 为 观照["objects"]
+          设 _更空P 为 节流更新空间物体记忆内部(观物们)
+          设 旧观 为 bb.get("last_observed_objects")
+          如果 type.of(旧观) 不是 "list" 则
+            // 首次记录场景基线，0 模型消耗
+            设 _记基 为 bb.set("last_observed_objects", 观物们)
+          否则
+            设 差果 为 具身.计算视觉场景变化差分(旧观, 观物们, 45)
+            设 现刻P 为 time.now_ms()
+            设 上主刻 为 读取黑板整数("last_proactive_ms", 0)
+            设 冷却足 为 上主刻 至多 0 或 (现刻P 减去 上主刻) 至少 转整数(主配["cooldown_ms"])
+            设 脉分 为 读取黑板整数("scene_change_score", 0)
+            如果 (差果["significant"] 等于 真 或 脉分 至少 45) 且 冷却足 等于 真 则
+              设 _更基 为 bb.set("last_observed_objects", 观物们)
+              设 _清分 为 bb.set("scene_change_score", 0)
+              设 _记主刻 为 bb.set("last_proactive_ms", 现刻P)
+              可变 变摘(文本) 为 转文本(差果["summary"])
+              如果 str.len(变摘) 等于 0 则
+                把 变摘 改为 "外部视觉轮子报告场景显著变化 (score=" 拼上 转文本(脉分) 拼上 ")"
+              设 云配P 为 获取云端配置()
+              设 记摘P 为 读取长期记忆摘要内部()
+              设 主果 为 大模型规划.调用主动观察评估(变摘, 观照, 记摘P, 转文本(云配P["provider"]), 转文本(云配P["model"]), 转文本(云配P["base_url"]))
+              如果 str.len(转文本(主果["memory_note"])) 超过 0 则
+                设 _记观 为 写入长期记忆内部("observation", "obs_" 拼上 转文本(现刻P), 转文本(主果["memory_note"]), {"diff": 变摘})
+              设 主动作 为 转文本(主果["action"])
+              如果 主果["ok"] 等于 真 且 主动作 不是 "SILENT" 则
+                设 播文 为 转文本(主果["speak_text"])
+                设 建令 为 转文本(主果["suggested_command"])
+                如果 主动作 等于 "SUGGEST_TASK" 且 str.len(建令) 超过 0 则
+                  设 _存建 为 bb.set("last_suggested_command", {"command": 建令, "speak_text": 播文, "diff": 变摘, "ts_ms": 现刻P})
+                如果 主动作 等于 "SAFETY_ALERT" 则
+                  设 _悬主 为 执行受保悬停锁止内部(设备地址P)
+                  设 _推险主 为 bb.publish("safety_interlock", {"decision": "PROACTIVE_SAFETY_ALERT", "code": "PROACTIVE_SAFETY_ALERT", "summary": 播文, "ts_ms": 现刻P})
+                设 主包 为 {"ok": 真, "action": 主动作, "code": 主果["code"], "diff": 变摘, "speak_text": 播文, "suggested_command": 建令, "memory_note": 主果["memory_note"], "reason": 主果["reason"], "ts_ms": 现刻P}
+                设 _审主 为 追加大脑审计("proactive_" 拼上 str.lower(主动作), 主包)
+                设 _推主 为 bb.publish("proactive_alert", 主包)
+                设 _播主 为 bb.publish("robot_speech", {"text": 播文, "priority": 主动作 等于 "SAFETY_ALERT", "action": 主动作, "suggested_command": 建令, "ts_ms": 现刻P})
+                把 回果 改为 主包
+              否则
+                把 回果 改为 {"ok": 真, "action": "PROACTIVE_SILENT", "diff": 变摘}
   捕获 思错
     设 思错包 为 {"ok": 假, "blocked": 真, "code": "THINK_LOOP_ERROR", "exec_output": 转文本(思错)}
     设 _态思错 为 bb.set("control_state", "REFUSED")

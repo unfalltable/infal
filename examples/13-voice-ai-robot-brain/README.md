@@ -39,7 +39,8 @@ flowchart LR
 
 | File | Language | Role |
 |---|---|---|
-| [`../../packages/embodied_kit/mod.infal`](../../packages/embodied_kit/mod.infal) | Pure Infal | Reusable embodied runtime kit (reactive arbiter, micro-step interpolation, target-drift strategy, 6-axis M3-S torque validation, full-duplex voice interrupt classifier, blackboard helpers) |
+| [`../../packages/embodied_kit/mod.infal`](../../packages/embodied_kit/mod.infal) | Pure Infal | Reusable embodied runtime kit (reactive arbiter, micro-step interpolation, target-drift strategy, 3D proximity interlock, visual scene diff, 6-axis M3-S torque validation, full-duplex voice interrupt classifier, blackboard helpers) |
+| [`../../packages/embodied_kit/WHEEL_PROTOCOL.md`](../../packages/embodied_kit/WHEEL_PROTOCOL.md) | Markdown | Zero-trust external wheel integration spec for RGB-D cameras (Orbbec Dabai DCW / Gemini 335 / RealSense D435i + YOLO), MediaPipe WASM, and real-time voice wheels (VAD + STT + TTS) |
 | [`roarm_constitution.infal`](roarm_constitution.infal) | Pure Infal | Unbypassable 3D workspace fence, RoArm-M3-S 6-DOF wrist limits, 6-axis torque read-back, µm Liang-Barsky swept-path guard, µm drop guard, `T:1041` micro-step gate, native `serial://` transport with `serial.write_priority` E-stop fast-lane |
 | [`llm_planner.infal`](llm_planner.infal) | Pure Infal | Real OpenAI-compatible LLM & VLM client + Zero-Trust Plan Gate (`EXECUTE`, `COMPOSE`, `REUSE_SKILL`, `SYNTHESIZE_SKILL`, `MOVE_POSE_6DOF`, `AI_ESTOP_RESET_FORBIDDEN`, anti-SSRF) |
 | [`skill_forge.infal`](skill_forge.infal) | Pure Infal | AI-only `.infal` dynamic skill synthesis, 4-gate zero-trust verification, 3-round compiler self-repair, SHA-256 tamper-protected SQLite Vault |

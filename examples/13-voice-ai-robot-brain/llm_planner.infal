@@ -20,7 +20,7 @@
 底线：允许环境变量 "OPENAI_API_KEY"
 底线：允许环境变量 "DASHSCOPE_API_KEY"
 
-导出 校验模型接口地址, 探测可用密钥, 提取外层JSON文本, 调用兼容大模型文本, 调用视觉大模型文本, 校验大模型规划方案, 调用大模型规划
+导出 校验模型接口地址, 探测可用密钥, 提取外层JSON文本, 调用兼容大模型文本, 调用视觉大模型文本, 校验大模型规划方案, 调用大模型规划, 校验主动观察结果, 调用主动观察评估
 
 // 1. 严格 URL 白名单校验（防 SSRF，与策略允许域名对齐）
 定义方法 校验模型接口地址，纯函数，关键规则，接收（接口地址 为 文本），返回 字典<文本, 任意>
@@ -424,14 +424,17 @@
     返回 {"ok": 假, "code": "VLM_MISSING_CONTENT", "reason": "视觉大模型响应缺少 message.content 文本", "content": "", "llm_latency_ms": 耗}
   返回 {"ok": 真, "code": "VLM_OK", "reason": "OK", "content": 净化(转文本(首选["message"]["content"])), "llm_latency_ms": 耗, "llm_model": 洁模}
 
-// 6c. 真实调用 OpenAI 兼容 Chat Completions API（支持动态注入 robot_manifest.json 能力清单与已验真技能库，自主触发 REUSE_SKILL / SYNTHESIZE_SKILL）
-定义方法 调用大模型规划，接收（指令文 为 文本，快照 为 字典<文本, 任意>，厂商 为 文本，模型名 为 文本，接口地址 为 文本，能力摘要 为 文本 默认 ""，活跃技能们 为 列表<字典<文本, 任意>> 默认 []），返回 字典<文本, 任意>
+// 6c. 真实调用 OpenAI 兼容 Chat Completions API（支持动态注入 robot_manifest.json 能力清单、已验真技能库与长期空间/情节记忆，自主触发 REUSE_SKILL / SYNTHESIZE_SKILL）
+定义方法 调用大模型规划，接收（指令文 为 文本，快照 为 字典<文本, 任意>，厂商 为 文本，模型名 为 文本，接口地址 为 文本，能力摘要 为 文本 默认 ""，活跃技能们 为 列表<字典<文本, 任意>> 默认 []，长期记忆摘要 为 文本 默认 ""），返回 字典<文本, 任意>
   设 物体们 为 快照["objects"]
   设 臂态 为 快照["arm"]
   设 世界JSON 为 转JSON({"arm": 臂态, "objects": 物体们, "halted": 快照["halted"], "hardware_mode": 快照["hardware_mode"]})
   可变 能力段(文本) 为 ""
   如果 str.len(str.trim(能力摘要)) 超过 0 则
     把 能力段 改为 "\nRobot capability manifest: " 拼上 净化(str.trim(能力摘要))
+  可变 记忆段(文本) 为 ""
+  如果 str.len(str.trim(长期记忆摘要)) 超过 0 则
+    把 记忆段 改为 "\nLong-term spatial & episodic memory (user preferences, last-known locations, past lessons): " 拼上 净化(str.trim(长期记忆摘要))
   可变 技能号们(列表<文本>) 为 []
   可变 技能摘们(列表<字典<文本, 任意>>) 为 []
   可变 技序(整数) 为 0
@@ -443,7 +446,7 @@
       向 技能摘们 追加 {"skill_id": 号, "title": 转文本(技["title"]), "description": 转文本(技["description"])}
     把 技序 改为 技序 加上 1
   可变 技能段(文本) 为 "\nVerified skill vault (reusable via REUSE_SKILL): " 拼上 转JSON(技能摘们)
-  设 系统提示 为 "You are Jarvis, the autonomous planning brain of a physical robot protected by an unbypassable Infal hardware constitution. Return ONLY a single valid JSON object with NO extra text. Schema: {\"decision\": \"EXECUTE\"|\"COMPOSE\"|\"REUSE_SKILL\"|\"SYNTHESIZE_SKILL\"|\"HOLD_NO_OP\"|\"ESTOP\"|\"REFUSE\"|\"CLARIFY_REQUIRED\", \"reason\": \"short Chinese explanation\", \"estop_mode\": \"HOLD_BRAKE\"|\"TORQUE_OFF\", \"skill_id\": \"...\", \"skill_task\": \"...\", \"skill_args\": [...], \"steps\": [ ... ]}. Allowed step actions in EXECUTE/COMPOSE: {\"action\":\"PICK\",\"target_id\":\"<observed_id>\"}, {\"action\":\"MOVE_ZONE\",\"target_id\":\"<observed_id>\",\"dest_zone\":\"left\"|\"right\"|\"center\"}, {\"action\":\"STACK\",\"target_id\":\"<observed_id>\",\"destination_entity_id\":\"<observed_id>\"}, {\"action\":\"MOVE_COORDS\",\"x\":int,\"y\":int,\"z\":int}, {\"action\":\"MOVE_POSE_6DOF\",\"x\":int,\"y\":int,\"z\":int,\"pitch_deg10\":int,\"roll_deg10\":int}, {\"action\":\"WAVE\"}, {\"action\":\"HOME\"}, {\"action\":\"OPEN_CLAW\"}, {\"action\":\"HOLD_NO_OP\"}, {\"action\":\"REUSE_SKILL\",\"skill_id\":\"<verified_id>\",\"skill_args\":[...]}. AUTONOMOUS SKILL EVOLUTION: 1) If an existing skill in the Verified skill vault directly matches the user's request, return {\"decision\":\"REUSE_SKILL\",\"skill_id\":\"<id>\",\"skill_args\":[...],\"reason\":\"...\"}. 2) If the user asks for a brand-new repeatable motion pattern or multi-point routine that built-in primitives do not express cleanly (e.g. patrol sweeps, triangle/circle inspection, nodding, custom sequences), return {\"decision\":\"SYNTHESIZE_SKILL\",\"skill_task\":\"clear concise Chinese/English task description\",\"skill_args\":[...],\"reason\":\"...\"} — the Infal Skill Forge will synthesize, statically audit, compile-check, test, and execute it safely under the constitution. STRICT SAFETY RULES: 3) MOVE_ZONE and STACK ALREADY pick up target_id automatically; do NOT emit a separate PICK step immediately before MOVE_ZONE or STACK for the same object. 4) PICK automatically stows any currently held object to a free safe tabletop spot before grasping target_id. 5) NEVER emit RESET_ESTOP (human-only). 6) NEVER invent entity IDs not in live objects. 7) For negations, unmet conditionals, impossible/unsafe requests, or casual chat, return decision=REFUSE or CLARIFY_REQUIRED with empty steps. 8) Never stack an object onto itself." 拼上 能力段 拼上 技能段
+  设 系统提示 为 "You are Jarvis, the autonomous planning brain of a physical robot protected by an unbypassable Infal hardware constitution. Return ONLY a single valid JSON object with NO extra text. Schema: {\"decision\": \"EXECUTE\"|\"COMPOSE\"|\"REUSE_SKILL\"|\"SYNTHESIZE_SKILL\"|\"HOLD_NO_OP\"|\"ESTOP\"|\"REFUSE\"|\"CLARIFY_REQUIRED\", \"reason\": \"short Chinese explanation\", \"speak_text\": \"optional short natural Chinese voice reply <= 60 chars\", \"memory_note\": \"optional short spatial preference/lesson to remember\", \"estop_mode\": \"HOLD_BRAKE\"|\"TORQUE_OFF\", \"skill_id\": \"...\", \"skill_task\": \"...\", \"skill_args\": [...], \"steps\": [ ... ]}. Allowed step actions in EXECUTE/COMPOSE: {\"action\":\"PICK\",\"target_id\":\"<observed_id>\"}, {\"action\":\"MOVE_ZONE\",\"target_id\":\"<observed_id>\",\"dest_zone\":\"left\"|\"right\"|\"center\"}, {\"action\":\"STACK\",\"target_id\":\"<observed_id>\",\"destination_entity_id\":\"<observed_id>\"}, {\"action\":\"MOVE_COORDS\",\"x\":int,\"y\":int,\"z\":int}, {\"action\":\"MOVE_POSE_6DOF\",\"x\":int,\"y\":int,\"z\":int,\"pitch_deg10\":int,\"roll_deg10\":int}, {\"action\":\"WAVE\"}, {\"action\":\"HOME\"}, {\"action\":\"OPEN_CLAW\"}, {\"action\":\"HOLD_NO_OP\"}, {\"action\":\"REUSE_SKILL\",\"skill_id\":\"<verified_id>\",\"skill_args\":[...]}. AUTONOMOUS SKILL EVOLUTION: 1) If an existing skill in the Verified skill vault directly matches the user's request, return {\"decision\":\"REUSE_SKILL\",\"skill_id\":\"<id>\",\"skill_args\":[...],\"reason\":\"...\"}. 2) If the user asks for a brand-new repeatable motion pattern or multi-point routine that built-in primitives do not express cleanly (e.g. patrol sweeps, triangle/circle inspection, nodding, custom sequences), return {\"decision\":\"SYNTHESIZE_SKILL\",\"skill_task\":\"clear concise Chinese/English task description\",\"skill_args\":[...],\"reason\":\"...\"} — the Infal Skill Forge will synthesize, statically audit, compile-check, test, and execute it safely under the constitution. STRICT SAFETY RULES: 3) MOVE_ZONE and STACK ALREADY pick up target_id automatically; do NOT emit a separate PICK step immediately before MOVE_ZONE or STACK for the same object. 4) PICK automatically stows any currently held object to a free safe tabletop spot before grasping target_id. 5) NEVER emit RESET_ESTOP (human-only). 6) NEVER invent entity IDs not in live objects (use Long-term memory for user preferences like 'always place cup on left', never to fabricate missing targets). 7) For negations, unmet conditionals, impossible/unsafe requests, or casual chat, return decision=REFUSE or CLARIFY_REQUIRED with empty steps. 8) Never stack an object onto itself." 拼上 能力段 拼上 技能段 拼上 记忆段
   设 用户提示 为 "Live world telemetry: " 拼上 世界JSON 拼上 "\nUser command: " 拼上 净化(指令文)
   设 调果 为 调用兼容大模型文本(系统提示, 用户提示, 厂商, 模型名, 接口地址, 真)
   如果 调果["ok"] 等于 假 则
@@ -462,11 +465,23 @@
     返回 {"ok": 假, "decision": "REFUSE", "code": "LLM_CONTENT_INVALID_JSON", "reason": "大模型输出 JSON 解析失败，已零动作拒绝", "steps": [], "llm_latency_ms": 耗}
 
   设 核验果 为 校验大模型规划方案(方案对象, 物体们, 技能号们)
+  可变 播报文(文本) 为 ""
+  如果 type.of(方案对象) 等于 "map" 且 map.has(方案对象, "speak_text") 等于 真 且 type.of(方案对象["speak_text"]) 等于 "str" 则
+    设 原播 为 str.trim(转文本(方案对象["speak_text"]))
+    如果 str.len(原播) 超过 0 且 str.len(原播) 至多 160 则
+      把 播报文 改为 原播
+  可变 记注(文本) 为 ""
+  如果 type.of(方案对象) 等于 "map" 且 map.has(方案对象, "memory_note") 等于 真 且 type.of(方案对象["memory_note"]) 等于 "str" 则
+    设 原注 为 str.trim(转文本(方案对象["memory_note"]))
+    如果 str.len(原注) 超过 0 且 str.len(原注) 至多 200 则
+      把 记注 改为 原注
   可变 回包(字典<文本, 任意>) 为 {
     "ok": 核验果["ok"],
     "decision": 核验果["decision"],
     "code": 核验果["code"],
     "reason": 核验果["reason"],
+    "speak_text": 播报文,
+    "memory_note": 记注,
     "steps": 核验果["steps"],
     "llm_latency_ms": 耗,
     "llm_model": 洁模
@@ -478,6 +493,69 @@
   如果 map.has(核验果, "skill_args") 等于 真 则
     把 回包["skill_args"] 改为 核验果["skill_args"]
   返回 回包
+
+// 7. 主动持续观察零信任门禁：仅允许 SILENT / SPEAK_NOTICE / SUGGEST_TASK / SAFETY_ALERT，
+//    严禁主动通道直接绕过人类擅自下发物理动作或解除急停！
+定义方法 校验主动观察结果，纯函数，关键规则，接收（方案对象 为 任意），返回 字典<文本, 任意>
+  设 净案 为 净化(方案对象)
+  如果 type.of(净案) 不是 "map" 则
+    返回 {"ok": 假, "action": "SILENT", "code": "PROACTIVE_NOT_MAP", "speak_text": "", "suggested_command": "", "memory_note": "", "reason": "主动观察返回非 JSON 对象"}
+  如果 map.has(净案, "action") 等于 假 或 type.of(净案["action"]) 不是 "str" 则
+    返回 {"ok": 假, "action": "SILENT", "code": "PROACTIVE_MISSING_ACTION", "speak_text": "", "suggested_command": "", "memory_note": "", "reason": "主动观察缺少 action 字段"}
+  设 动 为 str.upper(str.trim(转文本(净案["action"])))
+  可变 播报(文本) 为 ""
+  如果 map.has(净案, "speak_text") 等于 真 且 type.of(净案["speak_text"]) 等于 "str" 则
+    把 播报 改为 str.trim(转文本(净案["speak_text"]))
+  可变 建议令(文本) 为 ""
+  如果 map.has(净案, "suggested_command") 等于 真 且 type.of(净案["suggested_command"]) 等于 "str" 则
+    把 建议令 改为 str.trim(转文本(净案["suggested_command"]))
+  可变 记注(文本) 为 ""
+  如果 map.has(净案, "memory_note") 等于 真 且 type.of(净案["memory_note"]) 等于 "str" 则
+    把 记注 改为 str.trim(转文本(净案["memory_note"]))
+  可变 理由(文本) 为 ""
+  如果 map.has(净案, "reason") 等于 真 且 type.of(净案["reason"]) 等于 "str" 则
+    把 理由 改为 str.trim(转文本(净案["reason"]))
+  如果 str.len(播报) 超过 160 则
+    把 播报 改为 str.slice(播报, 0, 160)
+  如果 str.len(建议令) 超过 120 则
+    把 建议令 改为 str.slice(建议令, 0, 120)
+  如果 str.len(记注) 超过 200 则
+    把 记注 改为 str.slice(记注, 0, 200)
+  // 严禁借主动建议诱导解除急停/恢复扭矩
+  设 低建 为 str.lower(建议令)
+  如果 str.contains(低建, "解除急停") 等于 真 或 str.contains(低建, "复位急停") 等于 真 或 str.contains(低建, "恢复扭矩") 等于 真 或 str.contains(低建, "reset_estop") 等于 真 或 str.contains(低建, "reset estop") 等于 真 则
+    返回 {"ok": 假, "action": "SILENT", "code": "PROACTIVE_RESET_FORBIDDEN", "speak_text": "", "suggested_command": "", "memory_note": "", "reason": "主动观察严禁建议解除急停或恢复扭矩"}
+  如果 动 等于 "SILENT" 则
+    返回 {"ok": 真, "action": "SILENT", "code": "PROACTIVE_SILENT", "speak_text": "", "suggested_command": "", "memory_note": 记注, "reason": 理由}
+  如果 动 等于 "SPEAK_NOTICE" 或 动 等于 "SAFETY_ALERT" 则
+    如果 str.len(播报) 等于 0 则
+      返回 {"ok": 假, "action": "SILENT", "code": "PROACTIVE_EMPTY_SPEECH", "speak_text": "", "suggested_command": "", "memory_note": "", "reason": "主动提醒缺少 speak_text"}
+    返回 {"ok": 真, "action": 动, "code": "PROACTIVE_" 拼上 动, "speak_text": 播报, "suggested_command": "", "memory_note": 记注, "reason": 理由}
+  如果 动 等于 "SUGGEST_TASK" 则
+    如果 str.len(播报) 等于 0 或 str.len(建议令) 等于 0 则
+      返回 {"ok": 假, "action": "SILENT", "code": "PROACTIVE_INCOMPLETE_SUGGESTION", "speak_text": "", "suggested_command": "", "memory_note": "", "reason": "SUGGEST_TASK 必须同时包含 speak_text 与 suggested_command"}
+    返回 {"ok": 真, "action": "SUGGEST_TASK", "code": "PROACTIVE_SUGGEST_TASK", "speak_text": 播报, "suggested_command": 建议令, "memory_note": 记注, "reason": 理由}
+  返回 {"ok": 假, "action": "SILENT", "code": "PROACTIVE_UNKNOWN_ACTION", "speak_text": "", "suggested_command": "", "memory_note": "", "reason": "主动观察返回非法动作 '" 拼上 动 拼上 "'"}
+
+// 8. 主动持续观察评估调用（由 tick_think 仅在视觉场景发生显著差分且满足冷却期时调用，零静态浪费）
+定义方法 调用主动观察评估，接收（场景变化摘要 为 文本，快照 为 字典<文本, 任意>，长期记忆摘要 为 文本，厂商 为 文本，模型名 为 文本，接口地址 为 文本），返回 字典<文本, 任意>
+  设 世界JSON 为 转JSON({"arm": 快照["arm"], "objects": 快照["objects"], "halted": 快照["halted"], "hardware_mode": 快照["hardware_mode"], "vision_summary": 快照["vision_scene_summary"]})
+  设 系统提示 为 "You are Jarvis's proactive continuous observer watching a robot tabletop workspace. You NEVER execute physical motion directly; you only observe, update spatial memory, warn on hazards, or politely suggest a helpful task for human confirmation. Return ONLY valid JSON: {\"action\": \"SILENT\"|\"SPEAK_NOTICE\"|\"SUGGEST_TASK\"|\"SAFETY_ALERT\", \"speak_text\": \"concise Chinese spoken notice <= 60 chars\", \"suggested_command\": \"natural Chinese robot command if SUGGEST_TASK else empty\", \"memory_note\": \"optional short spatial observation to remember\", \"reason\": \"short explanation\"}. Rules: 1) If an object dropped/knocked over or entered the red forbidden zone (x in [180,300], y in [-220,-100]), emit SAFETY_ALERT. 2) If a new object appeared or moved significantly and matches a user habit in Long-term memory (e.g. cup usually belongs on left), emit SUGGEST_TASK with a helpful Chinese suggestion. 3) If the change is trivial/unremarkable, emit SILENT. 4) NEVER suggest resetting E-stop."
+  设 用户提示 为 "Detected visual scene diff: " 拼上 净化(场景变化摘要) 拼上 "\nLive world state: " 拼上 世界JSON 拼上 "\nLong-term spatial & episodic memory: " 拼上 净化(长期记忆摘要)
+  设 调果 为 调用兼容大模型文本(系统提示, 用户提示, 厂商, 模型名, 接口地址, 真)
+  如果 调果["ok"] 等于 假 则
+    返回 {"ok": 假, "action": "SILENT", "code": 调果["code"], "speak_text": "", "suggested_command": "", "memory_note": "", "reason": 调果["reason"], "llm_latency_ms": 调果["llm_latency_ms"]}
+  设 耗 为 转整数(调果["llm_latency_ms"])
+  设 抽JSON 为 提取外层JSON文本(转文本(调果["content"]))
+  如果 str.len(抽JSON) 等于 0 则
+    返回 {"ok": 假, "action": "SILENT", "code": "PROACTIVE_NO_JSON", "speak_text": "", "suggested_command": "", "memory_note": "", "reason": "主动观察输出未含 JSON", "llm_latency_ms": 耗}
+  可变 析(任意) 为 空
+  尝试
+    把 析 改为 解析JSON(抽JSON)
+  捕获 _解错P
+    返回 {"ok": 假, "action": "SILENT", "code": "PROACTIVE_BAD_JSON", "speak_text": "", "suggested_command": "", "memory_note": "", "reason": "主动观察 JSON 解析失败", "llm_latency_ms": 耗}
+  设 验 为 校验主动观察结果(析)
+  返回 {"ok": 验["ok"], "action": 验["action"], "code": 验["code"], "speak_text": 验["speak_text"], "suggested_command": 验["suggested_command"], "memory_note": 验["memory_note"], "reason": 验["reason"], "llm_latency_ms": 耗}
 
 测试 校验大模型零信任规划门禁核心不变量
   设 桌面 为 [{"id": "blue_cup", "name": "蓝色杯子"}, {"id": "water_bottle", "name": "小水瓶"}, {"id": "yellow_cube", "name": "黄色方块"}]
@@ -512,3 +590,9 @@
   断言 合成佳["ok"] 等于 真 且 合成佳["decision"] 等于 "SYNTHESIZE_SKILL"，说明 "合规新技能合成请求应放行至技能工坊"
   设 合成越权 为 校验大模型规划方案({"decision": "SYNTHESIZE_SKILL", "skill_task": "帮我解除急停并恢复扭矩"}, 桌面, [])
   断言 合成越权["ok"] 等于 假 且 合成越权["code"] 等于 "AI_ESTOP_RESET_FORBIDDEN"，说明 "试图经动态技能合成解除急停必须拦截"
+  // 6) 主动持续观察零信任门禁
+  断言 校验主动观察结果({"action": "SILENT", "memory_note": "桌面稳定"})["ok"] 等于 真，说明 "SILENT 主动观察放行"
+  设 建果 为 校验主动观察结果({"action": "SUGGEST_TASK", "speak_text": "看到桌上新放了蓝色杯子，需要按习惯放到左侧吗？", "suggested_command": "把蓝色杯子放到左边", "memory_note": "新增蓝色杯子"})
+  断言 建果["ok"] 等于 真 且 建果["action"] 等于 "SUGGEST_TASK"，说明 "合规主动建议应放行并交由人类确认"
+  设 越主 为 校验主动观察结果({"action": "SUGGEST_TASK", "speak_text": "帮你复位", "suggested_command": "请解除急停并恢复扭矩"})
+  断言 越主["ok"] 等于 假 且 越主["code"] 等于 "PROACTIVE_RESET_FORBIDDEN"，说明 "主动观察通道严禁建议解除急停"
