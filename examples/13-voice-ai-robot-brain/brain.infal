@@ -2998,296 +2998,371 @@
     把 序 改为 序 加上 1
   返回 {"ok": 真, "waypoints": 队列, "code": "COMPILED", "reason": "已编译为反应式微步队列"}
 
+// 仅当黑板中当前记录仍归属 目标代次 时才执行清理，杜绝旧任务返回时误删新代次的 active_plan / pending_utterance / replan_needed！
+定义方法 按代次安全清理黑板项内部，接收（键名 为 文本，目标代次 为 整数），返回 布尔
+  设 现项 为 bb.get(键名)
+  如果 type.of(现项) 等于 "map" 且 map.has(现项, "epoch") 等于 真 且 转整数(现项["epoch"]) 等于 目标代次 则
+    设 _删 为 bb.del(键名)
+    返回 真
+  返回 假
+
 // 24. 10~20Hz 反应式控制与安全守护拍（由 `infal serve --tick tick_control:10:on_watchdog_trip` 按拍独立 VM 调度）
+//     关键并发不变量：
+//       1) 入口使用原子 CAS 互斥锁 control_busy，杜绝并发多客户端或重入控制拍重复执行同一微步/技能；
+//       2) 任何过期旧代次返回时，严禁删除新代次 active_plan、严禁将新任务控制态（THINKING/EXECUTING/CANCELLED 等）覆写为 PREEMPTED、严禁写入取消任务的长期记忆！
 定义方法 tick_control，公开，接收（tick_seq 为 整数 默认 0，now_ms 为 整数 默认 0），返回 字典<文本, 任意>
-  设 _初 为 具身.初始化具身黑板()
+  设 _对齐K 为 确保实时态已对齐内部()
   设 净序 为 净化(tick_seq)
-  可变 现刻(整数) 为 净化(now_ms)
-  如果 现刻 至多 0 则
-    把 现刻 改为 time.now_ms()
-  设 设备地址 为 获取设备地址()
-  设 实照 为 刷新并采集实时快照(设备地址)
-  // 控制拍中将硬件/扭矩/软锁存阻断与持续视觉/人手联锁分流交由 计算反应式仲裁决策 按优先级精确仲裁与自动悬停
-  设 门禁 为 校验允许普通运动门禁(实照, 假)
-  设 硬件阻 为 门禁["ok"] 等于 假
+  // 原子 CAS 互斥（bb.cas_int 将空键原子视为 0，无需预置 bb.set 避免冷启动竞态！）
+  如果 bb.cas_int("control_busy", 0, 1) 等于 假 则
+    返回 {"ok": 真, "tick_seq": 净序, "decision": "CONTROL_BUSY_SKIP", "control_state": 净化(转文本(bb.get("control_state"))), "step": "CONTROL_BUSY_SKIP", "plan_epoch": 读取黑板整数("plan_epoch", 1)}
 
-  设 活案 为 bb.get("active_plan")
-  设 有活案 为 type.of(活案) 等于 "map" 且 map.has(活案, "waypoints") 等于 真 且 type.of(活案["waypoints"]) 等于 "list" 且 list.len(活案["waypoints"]) 超过 0
-  设 当前代次 为 读取黑板整数("plan_epoch", 1)
-  可变 计划代次(整数) 为 当前代次
-  如果 有活案 等于 真 且 map.has(活案, "epoch") 等于 真 则
-    把 计划代次 改为 转整数(活案["epoch"])
+  可变 回果(字典<文本, 任意>) 为 {"ok": 真, "tick_seq": 净序, "decision": "IDLE_WATCH", "control_state": 净化(转文本(bb.get("control_state"))), "step": "IDLE", "plan_epoch": 读取黑板整数("plan_epoch", 1)}
+  尝试
+    可变 现刻(整数) 为 净化(now_ms)
+    如果 现刻 至多 0 则
+      把 现刻 改为 time.now_ms()
+    设 设备地址 为 获取设备地址()
+    设 实照 为 刷新并采集实时快照(设备地址)
+    // 控制拍中将硬件/扭矩/软锁存阻断与持续视觉/人手联锁分流交由 计算反应式仲裁决策 按优先级精确仲裁与自动悬停
+    设 门禁 为 校验允许普通运动门禁(实照, 假)
+    设 硬件阻 为 门禁["ok"] 等于 假
 
-  设 仲裁 为 具身.计算反应式仲裁决策(
-    实照["online"] 等于 真,
-    硬件阻,
-    bb.get("hand_in_zone") 等于 真,
-    bb.get("hazard_active") 等于 真,
-    bb.get("vision_armed") 等于 真,
-    现刻,
-    读取黑板整数("vision_ts_ms", 0),
-    读取黑板整数("vision_ttl_ms", 1500),
-    bb.get("paused") 等于 真,
-    当前代次,
-    计划代次,
-    有活案
-  )
-  设 决 为 转文本(仲裁["decision"])
-  设 旧态 为 净化(转文本(bb.get("control_state")))
-  可变 新态(文本) 为 旧态
-  可变 步说明(文本) 为 转文本(仲裁["code"])
+    设 活案 为 bb.get("active_plan")
+    设 有活案 为 type.of(活案) 等于 "map" 且 map.has(活案, "waypoints") 等于 真 且 type.of(活案["waypoints"]) 等于 "list" 且 list.len(活案["waypoints"]) 超过 0
+    设 当前代次 为 读取黑板整数("plan_epoch", 1)
+    可变 计划代次(整数) 为 当前代次
+    如果 有活案 等于 真 且 map.has(活案, "epoch") 等于 真 则
+      把 计划代次 改为 转整数(活案["epoch"])
 
-  如果 决 等于 "HALT_HARDWARE" 则
-    如果 有活案 等于 真 则
-      设 _清H 为 bb.del("active_plan")
-    把 新态 改为 "HALTED"
-  否则 如果 决 等于 "HOLD_SAFETY_INTERLOCK" 或 决 等于 "HOLD_VISION_STALE" 则
-    如果 有活案 等于 真 则
-      设 _清S 为 bb.del("active_plan")
-    如果 实照["halted"] 等于 假 则
-      设 _悬S 为 执行受保悬停锁止内部(设备地址)
-    把 新态 改为 决
-    如果 旧态 不是 新态 则
-      设 _推S 为 bb.publish("safety_interlock", {"decision": 决, "code": 仲裁["code"], "ts_ms": 现刻})
-  否则 如果 决 等于 "HOLD_PAUSED" 则
-    把 新态 改为 "PAUSED"
-  否则 如果 决 等于 "PREEMPT_STALE_PLAN" 则
-    设 _清P 为 bb.del("active_plan")
-    把 新态 改为 "PREEMPTED"
-    设 _推P 为 bb.publish("control_event", {"kind": "PLAN_PREEMPTED", "plan_epoch": 当前代次, "stale_epoch": 计划代次, "ts_ms": 现刻})
-  否则 如果 决 等于 "IDLE_WATCH" 则
-    如果 旧态 不是 "THINKING" 且 旧态 不是 "REPLANNING" 且 旧态 不是 "COMPLETED" 且 旧态 不是 "CANCELLED" 且 旧态 不是 "REFUSED" 且 旧态 不是 "BLOCKED" 且 旧态 不是 "EXECUTING" 则
-      把 新态 改为 "IDLE"
-  否则 如果 决 等于 "STEP_EXECUTE" 则
-    把 新态 改为 "EXECUTING"
-    设 路点们 为 活案["waypoints"]
-    可变 步序(整数) 为 转整数(活案["idx"])
-    设 基准 为 活案["baseline"]
-    // 先校验当前物理基线无碰撞/无掉落/无复位
-    设 完验0 为 核验执行后物理完整性(基准, 实照)
-    如果 完验0["ok"] 等于 假 则
-      设 _清事 为 bb.del("active_plan")
-      设 _兜事 为 触发受保故障锁止(设备地址)
-      把 新态 改为 "INCIDENT_HALTED"
-      把 步说明 改为 转文本(完验0["code"])
-      设 _审事 为 追加大脑审计("reactive_incident_halted", {"code": 完验0["code"], "reason": 完验0["reason"]})
-      设 _推事 为 bb.publish("control_event", {"kind": "PLAN_ABORTED_INCIDENT", "code": 完验0["code"], "reason": 完验0["reason"], "ts_ms": 现刻})
-    否则 如果 步序 至少 list.len(路点们) 则
-      设 _清完 为 bb.del("active_plan")
-      把 新态 改为 "COMPLETED"
-      把 步说明 改为 "PLAN_COMPLETED"
-      设 完句 为 转文本(活案["utterance"])
-      设 完包 为 {"ok": 真, "blocked": 假, "utterance": 完句, "code": "REACTIVE_PLAN_COMPLETED", "plan_epoch": 计划代次, "waypoints": list.len(路点们), "exec_output": "反应式持续控制已完成全部 " 拼上 转文本(list.len(路点们)) 拼上 " 段微步轨迹并通过物理核验"}
-      设 _审完 为 追加大脑审计("reactive_plan_ok", 完包)
-      设 _记完 为 记录大脑历史(完句, 真, 假, "REACTIVE_PLAN_COMPLETED", 完包)
-      设 _推完 为 bb.publish("control_event", {"kind": "PLAN_COMPLETED", "result": 完包, "ts_ms": 现刻})
-    否则
-      设 当前点 为 路点们[步序]
-      设 点型 为 转文本(当前点["kind"])
-      可变 本拍通过(布尔) 为 真
-      可变 推进索引(布尔) 为 假
-      可变 中止重规划(布尔) 为 假
-      可变 错码(文本) 为 ""
-      可变 错因(文本) 为 ""
+    设 仲裁 为 具身.计算反应式仲裁决策(
+      实照["online"] 等于 真,
+      硬件阻,
+      bb.get("hand_in_zone") 等于 真,
+      bb.get("hazard_active") 等于 真,
+      bb.get("vision_armed") 等于 真,
+      现刻,
+      读取黑板整数("vision_ts_ms", 0),
+      读取黑板整数("vision_ttl_ms", 1500),
+      bb.get("paused") 等于 真,
+      当前代次,
+      计划代次,
+      有活案
+    )
+    设 决 为 转文本(仲裁["decision"])
+    设 旧态 为 净化(转文本(bb.get("control_state")))
+    可变 新态(文本) 为 旧态
+    可变 步说明(文本) 为 转文本(仲裁["code"])
+    可变 禁止写态(布尔) 为 假
 
-      如果 点型 等于 "MOVE_MICRO" 则
-        可变 目X(整数) 为 转整数(当前点["x"])
-        可变 目Y(整数) 为 转整数(当前点["y"])
-        可变 目Z(整数) 为 转整数(当前点["z"])
-        设 夹百 为 转整数(当前点["grip"])
-        设 速档 为 转整数(当前点["spd"])
-        设 追标 为 转文本(当前点["track_target_id"])
-        如果 str.len(追标) 超过 0 则
-          设 查追 为 按编号查物体(实照["objects"], 追标)
-          可变 实X(整数) 为 目X
-          可变 实Y(整数) 为 目Y
-          可变 实Z(整数) 为 目Z
-          如果 查追["found"] 等于 真 则
-            把 实X 改为 转整数(查追["obj"]["x"])
-            把 实Y 改为 转整数(查追["obj"]["y"])
-            把 实Z 改为 转整数(查追["obj"]["z"])
-            如果 实Z 低于 45 则
-              把 实Z 改为 45
-          设 移判 为 具身.判定目标移位策略(查追["found"] 等于 真, 转整数(当前点["orig_x"]), 转整数(当前点["orig_y"]), 转整数(当前点["orig_z"]), 实X, 实Y, 实Z, 45)
-          如果 移判["replan"] 等于 真 则
-            把 中止重规划 改为 真
-            把 错码 改为 转文本(移判["action"])
-            把 错因 改为 "目标物体 " 拼上 追标 拼上 " 发生大幅移位或消失（drift=" 拼上 转文本(移判["drift_mm"]) 拼上 "mm），已中止旧轨迹并触发异步大模型重规划"
-          否则 如果 转文本(移判["action"]) 等于 "TRACK_ADJUST" 则
-            把 目X 改为 实X
-            把 目Y 改为 实Y
-            如果 map.has(当前点, "track_z") 等于 真 且 当前点["track_z"] 等于 真 则
-              把 目Z 改为 实Z
-            设 _推追 为 bb.publish("control_event", {"kind": "TARGET_TRACKING_ADJUSTED", "target_id": 追标, "x": 目X, "y": 目Y, "z": 目Z, "drift_mm": 移判["drift_mm"], "ts_ms": 现刻})
-        如果 中止重规划 等于 假 则
-          设 臂 为 实照["arm"]
-          设 插点 为 具身.计算微步插值点(转整数(臂["x"]), 转整数(臂["y"]), 转整数(臂["z"]), 目X, 目Y, 目Z, 18)
-          尝试
-            设 _微发 为 宪法.安全微步移动到坐标(设备地址, 转整数(插点["x"]), 转整数(插点["y"]), 转整数(插点["z"]), 夹百, 速档, 计划代次)
-            如果 插点["arrived"] 等于 真 则
-              把 推进索引 改为 真
-              把 步说明 改为 "WAYPOINT_ARRIVED"
-            否则
-              把 步说明 改为 "MICRO_STEP_MOVING"
-          捕获 微错
-            把 本拍通过 改为 假
-            把 错码 改为 转文本(分类宪法拦截错误内部(转文本(微错))["code"])
-            把 错因 改为 "微步移动被安全宪法拦截：" 拼上 转文本(微错)
-      否则 如果 点型 等于 "GRIP" 则
-        尝试
-          设 _夹 为 宪法.安全控制夹爪(设备地址, 转整数(当前点["grip_pct"]), 计划代次)
-          设 验标 为 转文本(当前点["verify_target_id"])
-          如果 str.len(验标) 超过 0 则
-            设 夹照 为 刷新并采集实时快照(设备地址)
-            如果 转整数(夹照["arm"]["grip_pct"]) 低于 65 则
-              把 本拍通过 改为 假
-              把 错码 改为 "GRASP_GRIP_NOT_CLOSED"
-              把 错因 改为 "闭爪后未达闭合阈值，拒绝继续抬升"
-            否则 如果 转文本(夹照["hardware_mode"]) 等于 "SIMULATOR" 且 list.len(夹照["objects"]) 超过 0 则
-              设 实持 为 查找当前手持物体(夹照["objects"])
-              如果 实持["found"] 等于 假 则
-                把 本拍通过 改为 假
-                把 错码 改为 "GRASP_SLIP_NOT_HELD"
-                把 错因 改为 "夹爪打滑未抓住目标物体 " 拼上 验标
-              否则 如果 str.lower(转文本(实持["obj"]["id"])) 不是 str.lower(验标) 则
-                把 本拍通过 改为 假
-                把 错码 改为 "WRONG_OBJECT_GRASPED"
-                把 错因 改为 "实际抓起物体与目标 " 拼上 验标 拼上 " 不一致"
-          如果 本拍通过 等于 真 则
-            把 推进索引 改为 真
-            把 步说明 改为 "GRIP_VERIFIED"
-        捕获 夹错
-          把 本拍通过 改为 假
-          把 错码 改为 转文本(分类宪法拦截错误内部(转文本(夹错))["code"])
-          把 错因 改为 "夹爪控制被拦截：" 拼上 转文本(夹错)
-      否则 如果 点型 等于 "RELEASE" 则
-        设 放X 为 转整数(当前点["x"])
-        设 放Y 为 转整数(当前点["y"])
-        设 支Z 为 转整数(当前点["support_z"])
-        设 允底 为 转文本(当前点["allow_base_id"])
-        设 占检 为 校验落点无异物占用(实照["objects"], 放X, 放Y, 允底)
-        如果 占检["ok"] 等于 假 则
-          把 本拍通过 改为 假
-          把 错码 改为 "STOW_SPOT_OCCUPIED"
-          把 错因 改为 "松爪前检测到落点被物体 " 拼上 转文本(占检["blocker_name"]) 拼上 " 占用，已中止释放"
-        否则
-          尝试
-            设 _松 为 宪法.安全松爪释放(设备地址, 转整数(实照["arm"]["z"]), 支Z, 计划代次)
-            把 推进索引 改为 真
-            把 步说明 改为 "RELEASED"
-          捕获 松错
-            把 本拍通过 改为 假
-            把 错码 改为 转文本(分类宪法拦截错误内部(转文本(松错))["code"])
-            把 错因 改为 "防摔松爪拦截：" 拼上 转文本(松错)
-      否则 如果 点型 等于 "HOME" 则
-        尝试
-          设 _回 为 宪法.机械臂回安全原点(设备地址, 计划代次)
-          把 推进索引 改为 真
-          把 步说明 改为 "HOME_DONE"
-        捕获 回错
-          把 本拍通过 改为 假
-          把 错码 改为 转文本(分类宪法拦截错误内部(转文本(回错))["code"])
-          把 错因 改为 转文本(回错)
-      否则 如果 点型 等于 "OPEN_CLAW" 则
-        尝试
-          设 _开 为 宪法.安全复位空爪(设备地址, 计划代次)
-          把 推进索引 改为 真
-          把 步说明 改为 "OPEN_CLAW_DONE"
-        捕获 开错
-          把 本拍通过 改为 假
-          把 错码 改为 转文本(分类宪法拦截错误内部(转文本(开错))["code"])
-          把 错因 改为 转文本(开错)
-      否则 如果 点型 等于 "MOVE_POSE_6DOF" 则
-        尝试
-          设 _六 为 宪法.安全移动到六轴位姿(设备地址, 转整数(当前点["x"]), 转整数(当前点["y"]), 转整数(当前点["z"]), 转整数(当前点["pitch_deg10"]), 转整数(当前点["roll_deg10"]), 转整数(当前点["grip"]), 22, 计划代次)
-          把 推进索引 改为 真
-          把 步说明 改为 "POSE_6DOF_DONE"
-        捕获 六错
-          把 本拍通过 改为 假
-          把 错码 改为 转文本(分类宪法拦截错误内部(转文本(六错))["code"])
-          把 错因 改为 转文本(六错)
-      否则 如果 点型 等于 "REUSE_SKILL" 则
-        设 技果 为 执行动态技能内部(转文本(当前点["skill_id"]), 当前点["skill_args"], 计划代次)
-        如果 技果["ok"] 等于 真 则
-          把 推进索引 改为 真
-          把 步说明 改为 "SKILL_DONE"
-        否则
-          把 本拍通过 改为 假
-          把 错码 改为 转文本(技果["code"])
-          把 错因 改为 转文本(技果["reason"])
+    如果 决 等于 "HALT_HARDWARE" 则
+      如果 有活案 等于 真 则
+        设 _清H 为 bb.del("active_plan")
+      把 新态 改为 "HALTED"
+    否则 如果 决 等于 "HOLD_SAFETY_INTERLOCK" 或 决 等于 "HOLD_VISION_STALE" 则
+      如果 有活案 等于 真 则
+        设 _清S 为 bb.del("active_plan")
+      如果 实照["halted"] 等于 假 则
+        设 _悬S 为 执行受保悬停锁止内部(设备地址)
+      把 新态 改为 决
+      如果 旧态 不是 新态 则
+        设 _推S 为 bb.publish("safety_interlock", {"decision": 决, "code": 仲裁["code"], "ts_ms": 现刻})
+    否则 如果 决 等于 "HOLD_PAUSED" 则
+      把 新态 改为 "PAUSED"
+    否则 如果 决 等于 "PREEMPT_STALE_PLAN" 则
+      设 _清P 为 按代次安全清理黑板项内部("active_plan", 计划代次)
+      设 现态P 为 净化(转文本(bb.get("control_state")))
+      如果 现态P 等于 "EXECUTING" 且 bb.get("pending_utterance") 等于 空 且 bb.get("active_plan") 等于 空 则
+        把 新态 改为 "PREEMPTED"
       否则
-        把 推进索引 改为 真
-        把 步说明 改为 "NO_OP_DONE"
-
-      如果 中止重规划 等于 真 则
-        设 _清重 为 bb.del("active_plan")
-        设 _报重 为 bb.set("replan_needed", {"epoch": 计划代次, "utterance": 转文本(活案["utterance"]), "reason": 错因, "code": 错码, "ts_ms": 现刻})
-        把 新态 改为 "REPLANNING"
-        把 步说明 改为 错码
-        设 _推重 为 bb.publish("control_event", {"kind": "TARGET_REPLAN_TRIGGERED", "code": 错码, "reason": 错因, "plan_epoch": 计划代次, "ts_ms": 现刻})
-      否则 如果 本拍通过 等于 假 则
-        如果 错码 等于 "USER_PAUSED" 则
-          // 用户在单拍动作中发起暂停：保留 active_plan 等待“继续”，绝不触发故障锁止！
-          把 新态 改为 "PAUSED"
-          把 步说明 改为 "USER_PAUSED"
-        否则 如果 错码 等于 "PLAN_EPOCH_PREEMPTED" 则
-          // 用户在单拍动作中取消或换指令：安全弃置旧计划，绝不触发故障锁止！
-          如果 读取黑板整数("plan_epoch", 1) 不是 计划代次 则
-            设 _略清旧 为 0
-          否则
-            设 _清抢 为 bb.del("active_plan")
-          把 新态 改为 "PREEMPTED"
-          把 步说明 改为 "PLAN_EPOCH_PREEMPTED"
-        否则
-          设 _清败 为 bb.del("active_plan")
-          设 _兜败 为 触发受保故障锁止(设备地址)
-          把 新态 改为 "BLOCKED"
-          把 步说明 改为 错码
-          设 败句 为 转文本(活案["utterance"])
-          设 败包 为 {"ok": 假, "blocked": 真, "utterance": 败句, "code": 错码, "plan_epoch": 计划代次, "exec_output": 错因}
-          设 _审败 为 追加大脑审计("reactive_plan_blocked", 败包)
-          设 _记败 为 记录大脑历史(败句, 假, 真, 错码, 败包)
-          设 _记错情 为 写入长期记忆内部("episode", "err_" 拼上 错码, "任务『" 拼上 败句 拼上 "』被拦截(" 拼上 错码 拼上 ")：" 拼上 错因, {"code": 错码})
-          设 _播败 为 bb.publish("robot_speech", {"text": "任务已安全中止：" 拼上 错码, "priority": "normal", "ts_ms": 现刻})
-          设 _推败 为 bb.publish("control_event", {"kind": "PLAN_BLOCKED", "result": 败包, "ts_ms": 现刻})
+        // 新任务（THINKING / EXECUTING）或显式取消（CANCELLED / ESTOP_*）已接管控制态，绝不覆写为 PREEMPTED！
+        把 禁止写态 改为 真
+      设 _推P 为 bb.publish("control_event", {"kind": "PLAN_PREEMPTED", "plan_epoch": 读取黑板整数("plan_epoch", 1), "stale_epoch": 计划代次, "ts_ms": 现刻})
+    否则 如果 决 等于 "IDLE_WATCH" 则
+      如果 旧态 不是 "THINKING" 且 旧态 不是 "REPLANNING" 且 旧态 不是 "COMPLETED" 且 旧态 不是 "CANCELLED" 且 旧态 不是 "REFUSED" 且 旧态 不是 "BLOCKED" 且 旧态 不是 "EXECUTING" 且 旧态 不是 "PAUSED" 则
+        把 新态 改为 "IDLE"
+    否则 如果 决 等于 "STEP_EXECUTE" 则
+      // 执行单步前再核一次实时 plan_epoch 与暂停，避免在决策与落帧之间被抢占
+      如果 读取黑板整数("plan_epoch", 1) 不是 计划代次 则
+        设 _清预抢 为 按代次安全清理黑板项内部("active_plan", 计划代次)
+        把 步说明 改为 "PLAN_EPOCH_PREEMPTED"
+        把 禁止写态 改为 真
+      否则 如果 bb.get("paused") 等于 真 则
+        把 步说明 改为 "USER_PAUSED"
+        把 新态 改为 "PAUSED"
       否则
-        // 若期间并发语音指令递增了 plan_epoch 或取消了任务，绝不回写复活旧计划！
-        如果 读取黑板整数("plan_epoch", 1) 等于 计划代次 且 bb.get("active_plan") 不是 空 则
-          可变 新序(整数) 为 步序
-          如果 推进索引 等于 真 则
-            把 新序 改为 步序 加上 1
-          如果 新序 至少 list.len(路点们) 则
-            设 _清终 为 bb.del("active_plan")
+        把 新态 改为 "EXECUTING"
+        设 路点们 为 活案["waypoints"]
+        可变 步序(整数) 为 转整数(活案["idx"])
+        设 基准 为 活案["baseline"]
+        // 先校验当前物理基线无碰撞/无掉落/无复位
+        设 完验0 为 核验执行后物理完整性(基准, 实照)
+        如果 完验0["ok"] 等于 假 则
+          设 _清事 为 按代次安全清理黑板项内部("active_plan", 计划代次)
+          设 _兜事 为 触发受保故障锁止(设备地址)
+          把 新态 改为 "INCIDENT_HALTED"
+          把 步说明 改为 转文本(完验0["code"])
+          设 _审事 为 追加大脑审计("reactive_incident_halted", {"code": 完验0["code"], "reason": 完验0["reason"]})
+          设 _推事 为 bb.publish("control_event", {"kind": "PLAN_ABORTED_INCIDENT", "code": 完验0["code"], "reason": 完验0["reason"], "ts_ms": 现刻})
+        否则 如果 步序 至少 list.len(路点们) 则
+          设 _清完 为 按代次安全清理黑板项内部("active_plan", 计划代次)
+          如果 读取黑板整数("plan_epoch", 1) 等于 计划代次 则
             把 新态 改为 "COMPLETED"
             把 步说明 改为 "PLAN_COMPLETED"
-            设 终句 为 转文本(活案["utterance"])
-            设 终包 为 {"ok": 真, "blocked": 假, "utterance": 终句, "code": "REACTIVE_PLAN_COMPLETED", "plan_epoch": 计划代次, "waypoints": list.len(路点们), "exec_output": "反应式持续控制已完成全部 " 拼上 转文本(list.len(路点们)) 拼上 " 段微步轨迹并通过物理核验"}
-            设 _审终 为 追加大脑审计("reactive_plan_ok", 终包)
-            设 _记终 为 记录大脑历史(终句, 真, 假, "REACTIVE_PLAN_COMPLETED", 终包)
-            设 _记成情 为 写入长期记忆内部("episode", "ok_" 拼上 转文本(计划代次), "成功完成任务：" 拼上 终句, {"epoch": 计划代次})
-            设 _播成 为 bb.publish("robot_speech", {"text": "已完成：" 拼上 终句, "priority": "normal", "ts_ms": 现刻})
-            设 _推终 为 bb.publish("control_event", {"kind": "PLAN_COMPLETED", "result": 终包, "ts_ms": 现刻})
+            设 完句 为 转文本(活案["utterance"])
+            设 完包 为 {"ok": 真, "blocked": 假, "utterance": 完句, "code": "REACTIVE_PLAN_COMPLETED", "plan_epoch": 计划代次, "waypoints": list.len(路点们), "exec_output": "反应式持续控制已完成全部 " 拼上 转文本(list.len(路点们)) 拼上 " 段微步轨迹并通过物理核验"}
+            设 _审完 为 追加大脑审计("reactive_plan_ok", 完包)
+            设 _记完 为 记录大脑历史(完句, 真, 假, "REACTIVE_PLAN_COMPLETED", 完包)
+            设 _推完 为 bb.publish("control_event", {"kind": "PLAN_COMPLETED", "result": 完包, "ts_ms": 现刻})
           否则
-            设 _存进 为 bb.set("active_plan", {"epoch": 计划代次, "utterance": 活案["utterance"], "idx": 新序, "waypoints": 路点们, "baseline": 基准, "created_ms": 活案["created_ms"]})
+            把 步说明 改为 "PLAN_EPOCH_PREEMPTED"
+            把 禁止写态 改为 真
+        否则
+          设 当前点 为 路点们[步序]
+          设 点型 为 转文本(当前点["kind"])
+          可变 本拍通过(布尔) 为 真
+          可变 推进索引(布尔) 为 假
+          可变 中止重规划(布尔) 为 假
+          可变 错码(文本) 为 ""
+          可变 错因(文本) 为 ""
 
-  如果 新态 不是 旧态 则
-    设 _写态 为 bb.set("control_state", 新态)
-  设 _写序 为 bb.set("last_control_tick_seq", 净序)
-  设 _写时 为 bb.set("last_control_tick_ms", 现刻)
-  // 每 3 拍或状态跃迁时主动通过 SSE 推送精简实时遥测，支撑零轮询毫秒级刷新
-  如果 新态 不是 旧态 或 (净序 取余 3) 等于 0 则
-    设 _推遥 为 bb.publish("telemetry", {"tick_seq": 净序, "control_state": 新态, "decision": 决, "step": 步说明, "plan_epoch": 当前代次, "paused": bb.get("paused") 等于 真, "hand_in_zone": bb.get("hand_in_zone") 等于 真, "online": 实照["online"], "halted": 实照["halted"], "arm": 实照["arm"], "ts_ms": 现刻})
-  返回 {"ok": 真, "tick_seq": 净序, "decision": 决, "control_state": 新态, "step": 步说明, "plan_epoch": 当前代次}
+          如果 点型 等于 "MOVE_MICRO" 则
+            可变 目X(整数) 为 转整数(当前点["x"])
+            可变 目Y(整数) 为 转整数(当前点["y"])
+            可变 目Z(整数) 为 转整数(当前点["z"])
+            设 夹百 为 转整数(当前点["grip"])
+            设 速档 为 转整数(当前点["spd"])
+            设 追标 为 转文本(当前点["track_target_id"])
+            如果 str.len(追标) 超过 0 则
+              设 查追 为 按编号查物体(实照["objects"], 追标)
+              可变 实X(整数) 为 目X
+              可变 实Y(整数) 为 目Y
+              可变 实Z(整数) 为 目Z
+              如果 查追["found"] 等于 真 则
+                把 实X 改为 转整数(查追["obj"]["x"])
+                把 实Y 改为 转整数(查追["obj"]["y"])
+                把 实Z 改为 转整数(查追["obj"]["z"])
+                如果 实Z 低于 45 则
+                  把 实Z 改为 45
+              设 移判 为 具身.判定目标移位策略(查追["found"] 等于 真, 转整数(当前点["orig_x"]), 转整数(当前点["orig_y"]), 转整数(当前点["orig_z"]), 实X, 实Y, 实Z, 45)
+              如果 移判["replan"] 等于 真 则
+                把 中止重规划 改为 真
+                把 错码 改为 转文本(移判["action"])
+                把 错因 改为 "目标物体 " 拼上 追标 拼上 " 发生大幅移位或消失（drift=" 拼上 转文本(移判["drift_mm"]) 拼上 "mm），已中止旧轨迹并触发异步大模型重规划"
+              否则 如果 转文本(移判["action"]) 等于 "TRACK_ADJUST" 则
+                把 目X 改为 实X
+                把 目Y 改为 实Y
+                如果 map.has(当前点, "track_z") 等于 真 且 当前点["track_z"] 等于 真 则
+                  把 目Z 改为 实Z
+                设 _推追 为 bb.publish("control_event", {"kind": "TARGET_TRACKING_ADJUSTED", "target_id": 追标, "x": 目X, "y": 目Y, "z": 目Z, "drift_mm": 移判["drift_mm"], "ts_ms": 现刻})
+            如果 中止重规划 等于 假 则
+              设 臂 为 实照["arm"]
+              设 插点 为 具身.计算微步插值点(转整数(臂["x"]), 转整数(臂["y"]), 转整数(臂["z"]), 目X, 目Y, 目Z, 18)
+              尝试
+                设 _微发 为 宪法.安全微步移动到坐标(设备地址, 转整数(插点["x"]), 转整数(插点["y"]), 转整数(插点["z"]), 夹百, 速档, 计划代次)
+                如果 插点["arrived"] 等于 真 则
+                  把 推进索引 改为 真
+                  把 步说明 改为 "WAYPOINT_ARRIVED"
+                否则
+                  把 步说明 改为 "MICRO_STEP_MOVING"
+              捕获 微错
+                把 本拍通过 改为 假
+                把 错码 改为 转文本(分类宪法拦截错误内部(转文本(微错))["code"])
+                把 错因 改为 "微步移动被安全宪法拦截：" 拼上 转文本(微错)
+          否则 如果 点型 等于 "GRIP" 则
+            尝试
+              设 _夹 为 宪法.安全控制夹爪(设备地址, 转整数(当前点["grip_pct"]), 计划代次)
+              设 验标 为 转文本(当前点["verify_target_id"])
+              如果 str.len(验标) 超过 0 则
+                设 夹照 为 刷新并采集实时快照(设备地址)
+                如果 转整数(夹照["arm"]["grip_pct"]) 低于 65 则
+                  把 本拍通过 改为 假
+                  把 错码 改为 "GRASP_GRIP_NOT_CLOSED"
+                  把 错因 改为 "闭爪后未达闭合阈值，拒绝继续抬升"
+                否则 如果 转文本(夹照["hardware_mode"]) 等于 "SIMULATOR" 且 list.len(夹照["objects"]) 超过 0 则
+                  设 实持 为 查找当前手持物体(夹照["objects"])
+                  如果 实持["found"] 等于 假 则
+                    把 本拍通过 改为 假
+                    把 错码 改为 "GRASP_SLIP_NOT_HELD"
+                    把 错因 改为 "夹爪打滑未抓住目标物体 " 拼上 验标
+                  否则 如果 str.lower(转文本(实持["obj"]["id"])) 不是 str.lower(验标) 则
+                    把 本拍通过 改为 假
+                    把 错码 改为 "WRONG_OBJECT_GRASPED"
+                    把 错因 改为 "实际抓起物体与目标 " 拼上 验标 拼上 " 不一致"
+              如果 本拍通过 等于 真 则
+                把 推进索引 改为 真
+                把 步说明 改为 "GRIP_VERIFIED"
+            捕获 夹错
+              把 本拍通过 改为 假
+              把 错码 改为 转文本(分类宪法拦截错误内部(转文本(夹错))["code"])
+              把 错因 改为 "夹爪控制被拦截：" 拼上 转文本(夹错)
+          否则 如果 点型 等于 "RELEASE" 则
+            设 放X 为 转整数(当前点["x"])
+            设 放Y 为 转整数(当前点["y"])
+            设 支Z 为 转整数(当前点["support_z"])
+            设 允底 为 转文本(当前点["allow_base_id"])
+            设 占检 为 校验落点无异物占用(实照["objects"], 放X, 放Y, 允底)
+            如果 占检["ok"] 等于 假 则
+              把 本拍通过 改为 假
+              把 错码 改为 "STOW_SPOT_OCCUPIED"
+              把 错因 改为 "松爪前检测到落点被物体 " 拼上 转文本(占检["blocker_name"]) 拼上 " 占用，已中止释放"
+            否则
+              尝试
+                设 _松 为 宪法.安全松爪释放(设备地址, 转整数(实照["arm"]["z"]), 支Z, 计划代次)
+                把 推进索引 改为 真
+                把 步说明 改为 "RELEASED"
+              捕获 松错
+                把 本拍通过 改为 假
+                把 错码 改为 转文本(分类宪法拦截错误内部(转文本(松错))["code"])
+                把 错因 改为 "防摔松爪拦截：" 拼上 转文本(松错)
+          否则 如果 点型 等于 "HOME" 则
+            尝试
+              设 _回 为 宪法.机械臂回安全原点(设备地址, 计划代次)
+              把 推进索引 改为 真
+              把 步说明 改为 "HOME_DONE"
+            捕获 回错
+              把 本拍通过 改为 假
+              把 错码 改为 转文本(分类宪法拦截错误内部(转文本(回错))["code"])
+              把 错因 改为 转文本(回错)
+          否则 如果 点型 等于 "OPEN_CLAW" 则
+            尝试
+              设 _开 为 宪法.安全复位空爪(设备地址, 计划代次)
+              把 推进索引 改为 真
+              把 步说明 改为 "OPEN_CLAW_DONE"
+            捕获 开错
+              把 本拍通过 改为 假
+              把 错码 改为 转文本(分类宪法拦截错误内部(转文本(开错))["code"])
+              把 错因 改为 转文本(开错)
+          否则 如果 点型 等于 "MOVE_POSE_6DOF" 则
+            尝试
+              设 _六 为 宪法.安全移动到六轴位姿(设备地址, 转整数(当前点["x"]), 转整数(当前点["y"]), 转整数(当前点["z"]), 转整数(当前点["pitch_deg10"]), 转整数(当前点["roll_deg10"]), 转整数(当前点["grip"]), 22, 计划代次)
+              把 推进索引 改为 真
+              把 步说明 改为 "POSE_6DOF_DONE"
+            捕获 六错
+              把 本拍通过 改为 假
+              把 错码 改为 转文本(分类宪法拦截错误内部(转文本(六错))["code"])
+              把 错因 改为 转文本(六错)
+          否则 如果 点型 等于 "REUSE_SKILL" 则
+            设 技果 为 执行动态技能内部(转文本(当前点["skill_id"]), 当前点["skill_args"], 计划代次)
+            如果 技果["ok"] 等于 真 则
+              把 推进索引 改为 真
+              把 步说明 改为 "SKILL_DONE"
+            否则
+              把 本拍通过 改为 假
+              把 错码 改为 转文本(技果["code"])
+              把 错因 改为 转文本(技果["reason"])
+          否则
+            把 推进索引 改为 真
+            把 步说明 改为 "NO_OP_DONE"
+
+          // 关键并发不变量：执行期间若 plan_epoch 已推进（取消或新任务抢占），旧任务严禁删除新活案、严禁覆写新控制态、严禁写入取消任务长期记忆！
+          如果 读取黑板整数("plan_epoch", 1) 不是 计划代次 则
+            设 _清迟抢 为 按代次安全清理黑板项内部("active_plan", 计划代次)
+            把 步说明 改为 "PLAN_EPOCH_PREEMPTED"
+            把 禁止写态 改为 真
+          否则 如果 中止重规划 等于 真 则
+            设 _清重 为 按代次安全清理黑板项内部("active_plan", 计划代次)
+            设 _报重 为 bb.set("replan_needed", {"epoch": 计划代次, "utterance": 转文本(活案["utterance"]), "reason": 错因, "code": 错码, "ts_ms": 现刻})
+            把 新态 改为 "REPLANNING"
+            把 步说明 改为 错码
+            设 _推重 为 bb.publish("control_event", {"kind": "TARGET_REPLAN_TRIGGERED", "code": 错码, "reason": 错因, "plan_epoch": 计划代次, "ts_ms": 现刻})
+          否则 如果 本拍通过 等于 假 则
+            如果 错码 等于 "USER_PAUSED" 则
+              // 用户在单拍动作中发起暂停：保留 active_plan 等待“继续”，绝不触发故障锁止！
+              如果 bb.get("paused") 等于 真 则
+                把 新态 改为 "PAUSED"
+              否则
+                把 禁止写态 改为 真
+              把 步说明 改为 "USER_PAUSED"
+            否则 如果 错码 等于 "PLAN_EPOCH_PREEMPTED" 则
+              设 _清抢 为 按代次安全清理黑板项内部("active_plan", 计划代次)
+              把 步说明 改为 "PLAN_EPOCH_PREEMPTED"
+              设 现态抢 为 净化(转文本(bb.get("control_state")))
+              如果 现态抢 等于 "EXECUTING" 且 bb.get("pending_utterance") 等于 空 且 bb.get("active_plan") 等于 空 则
+                把 新态 改为 "PREEMPTED"
+              否则
+                把 禁止写态 改为 真
+            否则
+              设 _清败 为 按代次安全清理黑板项内部("active_plan", 计划代次)
+              设 _兜败 为 触发受保故障锁止(设备地址)
+              把 新态 改为 "BLOCKED"
+              把 步说明 改为 错码
+              设 败句 为 转文本(活案["utterance"])
+              设 败包 为 {"ok": 假, "blocked": 真, "utterance": 败句, "code": 错码, "plan_epoch": 计划代次, "exec_output": 错因}
+              设 _审败 为 追加大脑审计("reactive_plan_blocked", 败包)
+              设 _记败 为 记录大脑历史(败句, 假, 真, 错码, 败包)
+              设 _记错情 为 写入长期记忆内部("episode", "err_" 拼上 错码, "任务『" 拼上 败句 拼上 "』被拦截(" 拼上 错码 拼上 ")：" 拼上 错因, {"code": 错码})
+              设 _播败 为 bb.publish("robot_speech", {"text": "任务已安全中止：" 拼上 错码, "priority": "normal", "ts_ms": 现刻})
+              设 _推败 为 bb.publish("control_event", {"kind": "PLAN_BLOCKED", "result": 败包, "ts_ms": 现刻})
+          否则
+            // 仅当 plan_epoch 未变且活案仍属本代次时才推进索引或完成落库！
+            设 现案检 为 bb.get("active_plan")
+            设 仍属本代 为 读取黑板整数("plan_epoch", 1) 等于 计划代次 且 type.of(现案检) 等于 "map" 且 map.has(现案检, "epoch") 等于 真 且 转整数(现案检["epoch"]) 等于 计划代次
+            如果 仍属本代 等于 真 则
+              可变 新序(整数) 为 步序
+              如果 推进索引 等于 真 则
+                把 新序 改为 步序 加上 1
+              如果 新序 至少 list.len(路点们) 则
+                设 _清终 为 按代次安全清理黑板项内部("active_plan", 计划代次)
+                把 新态 改为 "COMPLETED"
+                把 步说明 改为 "PLAN_COMPLETED"
+                设 终句 为 转文本(活案["utterance"])
+                设 终包 为 {"ok": 真, "blocked": 假, "utterance": 终句, "code": "REACTIVE_PLAN_COMPLETED", "plan_epoch": 计划代次, "waypoints": list.len(路点们), "exec_output": "反应式持续控制已完成全部 " 拼上 转文本(list.len(路点们)) 拼上 " 段微步轨迹并通过物理核验"}
+                设 _审终 为 追加大脑审计("reactive_plan_ok", 终包)
+                设 _记终 为 记录大脑历史(终句, 真, 假, "REACTIVE_PLAN_COMPLETED", 终包)
+                设 _记成情 为 写入长期记忆内部("episode", "ok_" 拼上 转文本(计划代次), "成功完成任务：" 拼上 终句, {"epoch": 计划代次})
+                设 _播成 为 bb.publish("robot_speech", {"text": "已完成：" 拼上 终句, "priority": "normal", "ts_ms": 现刻})
+                设 _推终 为 bb.publish("control_event", {"kind": "PLAN_COMPLETED", "result": 终包, "ts_ms": 现刻})
+              否则
+                设 _存进 为 bb.set("active_plan", {"epoch": 计划代次, "utterance": 活案["utterance"], "idx": 新序, "waypoints": 路点们, "baseline": 基准, "created_ms": 活案["created_ms"]})
+            否则
+              把 禁止写态 改为 真
+
+    // 统一受保控制态写回门禁：硬安全态无条件写回；其余态必须确认 plan_epoch 未推进且未抢占新任务态！
+    设 终现态 为 净化(转文本(bb.get("control_state")))
+    设 终现代 为 读取黑板整数("plan_epoch", 1)
+    可变 准写态(布尔) 为 假
+    如果 决 等于 "HALT_HARDWARE" 或 决 等于 "HOLD_SAFETY_INTERLOCK" 或 决 等于 "HOLD_VISION_STALE" 则
+      把 准写态 改为 新态 不是 终现态
+    否则 如果 禁止写态 等于 假 且 新态 不是 终现态 则
+      如果 决 等于 "STEP_EXECUTE" 则
+        如果 终现代 等于 计划代次 且 (新态 不是 "EXECUTING" 或 bb.get("paused") 不是 真) 则
+          把 准写态 改为 真
+      否则 如果 决 等于 "PREEMPT_STALE_PLAN" 则
+        如果 终现态 等于 "EXECUTING" 且 bb.get("pending_utterance") 等于 空 且 bb.get("active_plan") 等于 空 则
+          把 准写态 改为 真
+      否则 如果 决 等于 "HOLD_PAUSED" 则
+        如果 终现代 等于 当前代次 且 bb.get("paused") 等于 真 则
+          把 准写态 改为 真
+      否则 如果 决 等于 "IDLE_WATCH" 则
+        如果 终现代 等于 当前代次 且 bb.get("pending_utterance") 等于 空 且 bb.get("active_plan") 等于 空 且 终现态 不是 "THINKING" 且 终现态 不是 "REPLANNING" 且 终现态 不是 "COMPLETED" 且 终现态 不是 "CANCELLED" 且 终现态 不是 "REFUSED" 且 终现态 不是 "BLOCKED" 且 终现态 不是 "EXECUTING" 且 终现态 不是 "PAUSED" 则
+          把 准写态 改为 真
+    如果 准写态 等于 真 则
+      设 _写态 为 bb.set("control_state", 新态)
+    设 终回态 为 净化(转文本(bb.get("control_state")))
+    设 _写序 为 bb.set("last_control_tick_seq", 净序)
+    设 _写时 为 bb.set("last_control_tick_ms", 现刻)
+    // 每 3 拍或状态跃迁时主动通过 SSE 推送精简实时遥测，支撑零轮询毫秒级刷新
+    如果 准写态 等于 真 或 (净序 取余 3) 等于 0 则
+      设 _推遥 为 bb.publish("telemetry", {"tick_seq": 净序, "control_state": 终回态, "decision": 决, "step": 步说明, "plan_epoch": 终现代, "paused": bb.get("paused") 等于 真, "hand_in_zone": bb.get("hand_in_zone") 等于 真, "online": 实照["online"], "halted": 实照["halted"], "arm": 实照["arm"], "ts_ms": 现刻})
+    把 回果 改为 {"ok": 真, "tick_seq": 净序, "decision": 决, "control_state": 终回态, "step": 步说明, "plan_epoch": 终现代}
+  捕获 _控错
+    把 回果 改为 {"ok": 假, "tick_seq": 净序, "decision": "CONTROL_ERROR", "control_state": 净化(转文本(bb.get("control_state"))), "step": "CONTROL_ERROR", "error": 转文本(_控错), "plan_epoch": 读取黑板整数("plan_epoch", 1)}
+  设 _释控锁 为 bb.set("control_busy", 0)
+  返回 回果
 
 // 25. 1~2Hz 异步持续思考与重规划环（由 `infal serve --tick tick_think:2` 独立调度，绝不卡死 10Hz 控制与急停！）
+//     关键并发不变量：
+//       1) 原子 CAS 互斥锁 thinking_busy（直接依赖 bb.cas_int 空键原子为 0，消除冷启动覆写竞态）；
+//       2) 仅当 plan_epoch 严格等于 期望代次 且 规划/编译全部成功提交时，才允许写入 memory_note 长期记忆与控制态；
+//          任何思考途中被取消或改口抢占的旧任务，0 记忆落库、0 活案提交、0 控制态覆写！
 定义方法 tick_think，公开，接收（tick_seq 为 整数 默认 0，now_ms 为 整数 默认 0），返回 字典<文本, 任意>
-  设 _初 为 具身.初始化具身黑板()
-  如果 bb.get("thinking_busy") 等于 空 则
-    设 _零 为 bb.set("thinking_busy", 0)
+  设 _对齐T 为 确保实时态已对齐内部()
   // 原子 CAS 互斥：防止并发长思考重复调用 LLM
   如果 bb.cas_int("thinking_busy", 0, 1) 等于 假 则
     返回 {"ok": 真, "action": "THINK_BUSY_SKIP"}
   可变 回果(字典<文本, 任意>) 为 {"ok": 真, "action": "THINK_IDLE"}
+  可变 活跃期望代次(整数) 为 -1
   尝试
     设 队列项 为 bb.get("pending_utterance")
     设 重规项 为 bb.get("replan_needed")
@@ -3296,99 +3371,123 @@
     如果 type.of(队列项) 等于 "map" 且 map.has(队列项, "text") 等于 真 则
       把 目标任务 改为 队列项
       把 来源类 改为 "VOICE_STREAM"
-      设 _删队 为 bb.del("pending_utterance")
+      设 _删队 为 按代次安全清理黑板项内部("pending_utterance", 转整数(队列项["epoch"]))
     否则 如果 type.of(重规项) 等于 "map" 且 map.has(重规项, "utterance") 等于 真 则
       把 目标任务 改为 {"epoch": 重规项["epoch"], "text": 转文本(重规项["utterance"]) 拼上 "（注意：上一轨迹因 " 拼上 转文本(重规项["reason"]) 拼上 " 中止，请基于最新桌面坐标重新规划）", "trigger": "replan"}
       把 来源类 改为 "AUTO_REPLAN"
-      设 _删重 为 bb.del("replan_needed")
+      设 _删重 为 按代次安全清理黑板项内部("replan_needed", 转整数(重规项["epoch"]))
 
     如果 str.len(来源类) 超过 0 则
       设 期望代次 为 转整数(目标任务["epoch"])
+      把 活跃期望代次 改为 期望代次
       设 原文 为 净化(str.trim(转文本(目标任务["text"])))
-      设 设备地址 为 获取设备地址()
-      设 实照 为 刷新并采集实时快照(设备地址)
-      设 _更空0 为 节流更新空间物体记忆内部(实照["objects"])
-      设 云配 为 获取云端配置()
-      设 活技们 为 技能工坊.列出全部技能(真)
-      设 记忆摘 为 读取长期记忆摘要内部()
-      设 始时 为 time.now_ms()
-      设 计划 为 大模型规划.调用大模型规划(原文, 实照, 转文本(云配["provider"]), 转文本(云配["model"]), 转文本(云配["base_url"]), 获取能力清单摘要内部(), 活技们, 记忆摘)
-      设 模耗 为 time.now_ms() 减去 始时
-      如果 map.has(计划, "memory_note") 等于 真 且 str.len(转文本(计划["memory_note"])) 超过 0 则
-        设 _存习 为 写入长期记忆内部("preference", "note_" 拼上 转文本(期望代次), 转文本(计划["memory_note"]), {"utterance": 原文})
-      // 关键并发不变量：大模型思考期间若用户又改口/取消/急停（plan_epoch 改变），立刻丢弃陈旧规划！
-      设 现代次 为 读取黑板整数("plan_epoch", 1)
-      如果 现代次 不是 期望代次 则
-        设 _推弃 为 bb.publish("think_result", {"ok": 假, "code": "STALE_THINK_DISCARDED", "utterance": 原文, "expected_epoch": 期望代次, "current_epoch": 现代次, "llm_latency_ms": 模耗})
-        把 回果 改为 {"ok": 真, "action": "STALE_THINK_DISCARDED", "expected_epoch": 期望代次, "current_epoch": 现代次}
-      否则 如果 计划["ok"] 等于 假 则
-        设 _态拒 为 bb.set("control_state", "REFUSED")
-        设 拒包 为 {"ok": 假, "blocked": 真, "utterance": 原文, "decision": 计划["decision"], "code": 计划["code"], "llm_latency_ms": 模耗, "exec_output": 转文本(计划["reason"])}
-        设 _审拒 为 追加大脑审计("think_refused", 拒包)
-        设 _记拒 为 记录大脑历史(原文, 假, 真, 转文本(计划["code"]), 拒包)
-        设 _推拒 为 bb.publish("think_result", 拒包)
-        如果 map.has(计划, "speak_text") 等于 真 且 str.len(转文本(计划["speak_text"])) 超过 0 则
-          设 _播拒 为 bb.publish("robot_speech", {"text": 转文本(计划["speak_text"]), "priority": "normal", "ts_ms": time.now_ms()})
-        把 回果 改为 拒包
+      如果 读取黑板整数("plan_epoch", 1) 不是 期望代次 则
+        设 现代0 为 读取黑板整数("plan_epoch", 1)
+        设 _推弃0 为 bb.publish("think_result", {"ok": 假, "code": "STALE_THINK_DISCARDED", "utterance": 原文, "expected_epoch": 期望代次, "current_epoch": 现代0, "llm_latency_ms": 0})
+        把 回果 改为 {"ok": 真, "action": "STALE_THINK_DISCARDED", "expected_epoch": 期望代次, "current_epoch": 现代0}
       否则
-        设 决 为 转文本(计划["decision"])
-        可变 路点们(列表<字典<文本, 任意>>) 为 []
-        可变 编译成(布尔) 为 真
-        可变 编错码(文本) 为 ""
-        可变 编错因(文本) 为 ""
-        如果 决 等于 "REUSE_SKILL" 则
-          可变 复参(列表<文本>) 为 []
-          如果 map.has(计划, "skill_args") 等于 真 且 type.of(计划["skill_args"]) 等于 "list" 则
-            把 复参 改为 计划["skill_args"]
-          向 路点们 追加 {"kind": "REUSE_SKILL", "skill_id": 转文本(计划["skill_id"]), "skill_args": 复参}
-        否则 如果 决 等于 "SYNTHESIZE_SKILL" 则
-          可变 合参(列表<文本>) 为 []
-          如果 map.has(计划, "skill_args") 等于 真 且 type.of(计划["skill_args"]) 等于 "list" 则
-            把 合参 改为 计划["skill_args"]
-          设 合果 为 synthesize_skill(转文本(计划["skill_task"]), 假, 假, 合参)
-          如果 合果["ok"] 等于 真 则
-            向 路点们 追加 {"kind": "REUSE_SKILL", "skill_id": 转文本(合果["skill_id"]), "skill_args": 合参}
-          否则
-            把 编译成 改为 假
-            把 编错码 改为 转文本(合果["code"])
-            把 编错因 改为 转文本(合果["reason"])
+        设 设备地址 为 获取设备地址()
+        设 实照 为 刷新并采集实时快照(设备地址)
+        如果 读取黑板整数("plan_epoch", 1) 不是 期望代次 则
+          设 现代1 为 读取黑板整数("plan_epoch", 1)
+          设 _推弃1 为 bb.publish("think_result", {"ok": 假, "code": "STALE_THINK_DISCARDED", "utterance": 原文, "expected_epoch": 期望代次, "current_epoch": 现代1, "llm_latency_ms": 0})
+          把 回果 改为 {"ok": 真, "action": "STALE_THINK_DISCARDED", "expected_epoch": 期望代次, "current_epoch": 现代1}
         否则
-          设 编果 为 编译计划为反应式微步队列(计划["steps"], 实照)
-          如果 编果["ok"] 等于 真 则
-            把 路点们 改为 编果["waypoints"]
+          设 _更空0 为 节流更新空间物体记忆内部(实照["objects"])
+          设 云配 为 获取云端配置()
+          设 活技们 为 技能工坊.列出全部技能(真)
+          设 记忆摘 为 读取长期记忆摘要内部()
+          设 始时 为 time.now_ms()
+          设 计划 为 大模型规划.调用大模型规划(原文, 实照, 转文本(云配["provider"]), 转文本(云配["model"]), 转文本(云配["base_url"]), 获取能力清单摘要内部(), 活技们, 记忆摘)
+          设 模耗 为 time.now_ms() 减去 始时
+          // 关键并发不变量：先验 plan_epoch 再做任何长期记忆落库、拒答状态写入或任务编译！已取消/改口任务严禁污染长期记忆！
+          设 现代次 为 读取黑板整数("plan_epoch", 1)
+          如果 现代次 不是 期望代次 则
+            设 _推弃 为 bb.publish("think_result", {"ok": 假, "code": "STALE_THINK_DISCARDED", "utterance": 原文, "expected_epoch": 期望代次, "current_epoch": 现代次, "llm_latency_ms": 模耗})
+            把 回果 改为 {"ok": 真, "action": "STALE_THINK_DISCARDED", "expected_epoch": 期望代次, "current_epoch": 现代次}
+          否则 如果 计划["ok"] 等于 假 则
+            如果 读取黑板整数("plan_epoch", 1) 等于 期望代次 则
+              设 _态拒 为 bb.set("control_state", "REFUSED")
+            设 拒包 为 {"ok": 假, "blocked": 真, "utterance": 原文, "decision": 计划["decision"], "code": 计划["code"], "llm_latency_ms": 模耗, "exec_output": 转文本(计划["reason"])}
+            设 _审拒 为 追加大脑审计("think_refused", 拒包)
+            设 _记拒 为 记录大脑历史(原文, 假, 真, 转文本(计划["code"]), 拒包)
+            设 _推拒 为 bb.publish("think_result", 拒包)
+            如果 map.has(计划, "speak_text") 等于 真 且 str.len(转文本(计划["speak_text"])) 超过 0 且 读取黑板整数("plan_epoch", 1) 等于 期望代次 则
+              设 _播拒 为 bb.publish("robot_speech", {"text": 转文本(计划["speak_text"]), "priority": "normal", "ts_ms": time.now_ms()})
+            把 回果 改为 拒包
           否则
-            把 编译成 改为 假
-            把 编错码 改为 转文本(编果["code"])
-            把 编错因 改为 转文本(编果["reason"])
+            设 决 为 转文本(计划["decision"])
+            可变 路点们(列表<字典<文本, 任意>>) 为 []
+            可变 编译成(布尔) 为 真
+            可变 编错码(文本) 为 ""
+            可变 编错因(文本) 为 ""
+            如果 决 等于 "REUSE_SKILL" 则
+              可变 复参(列表<文本>) 为 []
+              如果 map.has(计划, "skill_args") 等于 真 且 type.of(计划["skill_args"]) 等于 "list" 则
+                把 复参 改为 计划["skill_args"]
+              向 路点们 追加 {"kind": "REUSE_SKILL", "skill_id": 转文本(计划["skill_id"]), "skill_args": 复参}
+            否则 如果 决 等于 "SYNTHESIZE_SKILL" 则
+              可变 合参(列表<文本>) 为 []
+              如果 map.has(计划, "skill_args") 等于 真 且 type.of(计划["skill_args"]) 等于 "list" 则
+                把 合参 改为 计划["skill_args"]
+              设 合果 为 合成动态技能内部(转文本(计划["skill_task"]), 假, 假, 合参, 期望代次)
+              如果 合果["ok"] 等于 真 则
+                向 路点们 追加 {"kind": "REUSE_SKILL", "skill_id": 转文本(合果["skill_id"]), "skill_args": 合参}
+              否则
+                把 编译成 改为 假
+                把 编错码 改为 转文本(合果["code"])
+                把 编错因 改为 转文本(合果["reason"])
+            否则
+              设 编果 为 编译计划为反应式微步队列(计划["steps"], 实照)
+              如果 编果["ok"] 等于 真 则
+                把 路点们 改为 编果["waypoints"]
+              否则
+                把 编译成 改为 假
+                把 编错码 改为 转文本(编果["code"])
+                把 编错因 改为 转文本(编果["reason"])
 
-        // 再次确认 plan_epoch 未在编译/技能合成期间被抢占
-        如果 编译成 等于 假 则
-          设 _态错 为 bb.set("control_state", "REFUSED")
-          设 错包 为 {"ok": 假, "blocked": 真, "utterance": 原文, "code": 编错码, "llm_latency_ms": 模耗, "exec_output": 编错因}
-          设 _审错 为 追加大脑审计("think_compile_blocked", 错包)
-          设 _记错 为 记录大脑历史(原文, 假, 真, 编错码, 错包)
-          设 _推错 为 bb.publish("think_result", 错包)
-          把 回果 改为 错包
-        否则 如果 读取黑板整数("plan_epoch", 1) 不是 期望代次 则
-          设 _推弃2 为 bb.publish("think_result", {"ok": 假, "code": "STALE_THINK_DISCARDED", "utterance": 原文, "expected_epoch": 期望代次})
-          把 回果 改为 {"ok": 真, "action": "STALE_THINK_DISCARDED"}
-        否则 如果 list.len(路点们) 等于 0 则
-          设 _态满 为 bb.set("control_state", "COMPLETED")
-          设 满包 为 {"ok": 真, "blocked": 假, "code": "ALREADY_SATISFIED", "decision": 决, "utterance": 原文, "plan_epoch": 期望代次, "waypoints_count": 0, "llm_latency_ms": 模耗, "exec_output": "目标已处于预期物理状态，无需额外运动"}
-          设 _审满 为 追加大脑审计("reactive_plan_already_satisfied", 满包)
-          设 _记满 为 记录大脑历史(原文, 真, 假, "ALREADY_SATISFIED", 满包)
-          设 _推满 为 bb.publish("think_result", 满包)
-          把 回果 改为 满包
-        否则
-          设 精基线 为 {"online": 实照["online"], "halted": 实照["halted"], "epoch": 实照["epoch"], "crash_total": 实照["crash_total"], "drop_total": 实照["drop_total"]}
-          设 _交案 为 bb.set("active_plan", {"epoch": 期望代次, "utterance": 原文, "idx": 0, "waypoints": 路点们, "baseline": 精基线, "created_ms": time.now_ms()})
-          设 _态执 为 bb.set("control_state", "EXECUTING")
-          设 _更景基 为 bb.set("last_observed_objects", 实照["objects"])
-          设 交包 为 {"ok": 真, "blocked": 假, "code": "PLAN_COMMITTED", "decision": 决, "utterance": 原文, "plan_epoch": 期望代次, "waypoints_count": list.len(路点们), "llm_latency_ms": 模耗, "exec_output": "异步大模型规划完成（" 拼上 转文本(list.len(路点们)) 拼上 " 段微步），已交付 10Hz 反应式控制环执行"}
-          设 _推交 为 bb.publish("think_result", 交包)
-          如果 map.has(计划, "speak_text") 等于 真 且 str.len(转文本(计划["speak_text"])) 超过 0 则
-            设 _播执 为 bb.publish("robot_speech", {"text": 转文本(计划["speak_text"]), "priority": "normal", "ts_ms": time.now_ms()})
-          把 回果 改为 交包
+            // 优先确认 plan_epoch 未在编译/技能合成期间被抢占（绝不让陈旧合成失败覆写新任务控制态，也绝不写入取消任务记忆！）
+            如果 读取黑板整数("plan_epoch", 1) 不是 期望代次 则
+              设 _推弃2 为 bb.publish("think_result", {"ok": 假, "code": "STALE_THINK_DISCARDED", "utterance": 原文, "expected_epoch": 期望代次, "current_epoch": 读取黑板整数("plan_epoch", 1)})
+              把 回果 改为 {"ok": 真, "action": "STALE_THINK_DISCARDED", "expected_epoch": 期望代次, "current_epoch": 读取黑板整数("plan_epoch", 1)}
+            否则 如果 编译成 等于 假 则
+              设 _态错 为 bb.set("control_state", "REFUSED")
+              设 错包 为 {"ok": 假, "blocked": 真, "utterance": 原文, "code": 编错码, "llm_latency_ms": 模耗, "exec_output": 编错因}
+              设 _审错 为 追加大脑审计("think_compile_blocked", 错包)
+              设 _记错 为 记录大脑历史(原文, 假, 真, 编错码, 错包)
+              设 _推错 为 bb.publish("think_result", 错包)
+              把 回果 改为 错包
+            否则 如果 list.len(路点们) 等于 0 则
+              如果 map.has(计划, "memory_note") 等于 真 且 str.len(转文本(计划["memory_note"])) 超过 0 且 读取黑板整数("plan_epoch", 1) 等于 期望代次 则
+                设 _存习满 为 写入长期记忆内部("preference", "note_" 拼上 转文本(期望代次), 转文本(计划["memory_note"]), {"utterance": 原文})
+              如果 读取黑板整数("plan_epoch", 1) 等于 期望代次 则
+                设 _态满 为 bb.set("control_state", "COMPLETED")
+                设 满包 为 {"ok": 真, "blocked": 假, "code": "ALREADY_SATISFIED", "decision": 决, "utterance": 原文, "plan_epoch": 期望代次, "waypoints_count": 0, "llm_latency_ms": 模耗, "exec_output": "目标已处于预期物理状态，无需额外运动"}
+                设 _审满 为 追加大脑审计("reactive_plan_already_satisfied", 满包)
+                设 _记满 为 记录大脑历史(原文, 真, 假, "ALREADY_SATISFIED", 满包)
+                设 _推满 为 bb.publish("think_result", 满包)
+                把 回果 改为 满包
+              否则
+                把 回果 改为 {"ok": 真, "action": "STALE_THINK_DISCARDED", "expected_epoch": 期望代次, "current_epoch": 读取黑板整数("plan_epoch", 1)}
+            否则
+              // 仅在最终提交且 plan_epoch 依然严格匹配时，才允许写入偏好记忆与 active_plan！
+              如果 读取黑板整数("plan_epoch", 1) 等于 期望代次 则
+                如果 map.has(计划, "memory_note") 等于 真 且 str.len(转文本(计划["memory_note"])) 超过 0 则
+                  设 _存习 为 写入长期记忆内部("preference", "note_" 拼上 转文本(期望代次), 转文本(计划["memory_note"]), {"utterance": 原文})
+                如果 读取黑板整数("plan_epoch", 1) 等于 期望代次 则
+                  设 精基线 为 {"online": 实照["online"], "halted": 实照["halted"], "epoch": 实照["epoch"], "crash_total": 实照["crash_total"], "drop_total": 实照["drop_total"]}
+                  设 _交案 为 bb.set("active_plan", {"epoch": 期望代次, "utterance": 原文, "idx": 0, "waypoints": 路点们, "baseline": 精基线, "created_ms": time.now_ms()})
+                  设 _态执 为 bb.set("control_state", "EXECUTING")
+                  设 _更景基 为 bb.set("last_observed_objects", 实照["objects"])
+                  设 交包 为 {"ok": 真, "blocked": 假, "code": "PLAN_COMMITTED", "decision": 决, "utterance": 原文, "plan_epoch": 期望代次, "waypoints_count": list.len(路点们), "llm_latency_ms": 模耗, "exec_output": "异步大模型规划完成（" 拼上 转文本(list.len(路点们)) 拼上 " 段微步），已交付 10Hz 反应式控制环执行"}
+                  设 _推交 为 bb.publish("think_result", 交包)
+                  如果 map.has(计划, "speak_text") 等于 真 且 str.len(转文本(计划["speak_text"])) 超过 0 则
+                    设 _播执 为 bb.publish("robot_speech", {"text": 转文本(计划["speak_text"]), "priority": "normal", "ts_ms": time.now_ms()})
+                  把 回果 改为 交包
+                否则
+                  把 回果 改为 {"ok": 真, "action": "STALE_THINK_DISCARDED", "expected_epoch": 期望代次, "current_epoch": 读取黑板整数("plan_epoch", 1)}
+              否则
+                把 回果 改为 {"ok": 真, "action": "STALE_THINK_DISCARDED", "expected_epoch": 期望代次, "current_epoch": 读取黑板整数("plan_epoch", 1)}
     否则
       // ============================================================
       // 主动持续观察路径（空闲守望 + 确定性视觉场景差分门控 + 严格冷却期防刷调用）
@@ -3396,9 +3495,10 @@
       // ============================================================
       设 主配 为 获取主动观察配置内部()
       如果 主配["enabled"] 等于 真 且 bb.get("active_plan") 等于 空 且 bb.get("paused") 不是 真 且 bb.get("hand_in_zone") 不是 真 且 bb.get("hazard_active") 不是 真 则
+        设 观前代次 为 读取黑板整数("plan_epoch", 1)
         设 设备地址P 为 获取设备地址()
         设 观照 为 刷新并采集实时快照(设备地址P)
-        如果 观照["online"] 等于 真 且 观照["halted"] 等于 假 则
+        如果 观照["online"] 等于 真 且 观照["halted"] 等于 假 且 读取黑板整数("plan_epoch", 1) 等于 观前代次 则
           设 观物们 为 观照["objects"]
           设 _更空P 为 节流更新空间物体记忆内部(观物们)
           设 旧观 为 bb.get("last_observed_objects")
@@ -3421,27 +3521,32 @@
               设 云配P 为 获取云端配置()
               设 记摘P 为 读取长期记忆摘要内部()
               设 主果 为 大模型规划.调用主动观察评估(变摘, 观照, 记摘P, 转文本(云配P["provider"]), 转文本(云配P["model"]), 转文本(云配P["base_url"]))
-              如果 str.len(转文本(主果["memory_note"])) 超过 0 则
-                设 _记观 为 写入长期记忆内部("observation", "obs_" 拼上 转文本(现刻P), 转文本(主果["memory_note"]), {"diff": 变摘})
-              设 主动作 为 转文本(主果["action"])
-              如果 主果["ok"] 等于 真 且 主动作 不是 "SILENT" 则
-                设 播文 为 转文本(主果["speak_text"])
-                设 建令 为 转文本(主果["suggested_command"])
-                如果 主动作 等于 "SUGGEST_TASK" 且 str.len(建令) 超过 0 则
-                  设 _存建 为 bb.set("last_suggested_command", {"command": 建令, "speak_text": 播文, "diff": 变摘, "ts_ms": 现刻P})
-                如果 主动作 等于 "SAFETY_ALERT" 则
-                  设 _悬主 为 执行受保悬停锁止内部(设备地址P)
-                  设 _推险主 为 bb.publish("safety_interlock", {"decision": "PROACTIVE_SAFETY_ALERT", "code": "PROACTIVE_SAFETY_ALERT", "summary": 播文, "ts_ms": 现刻P})
-                设 主包 为 {"ok": 真, "action": 主动作, "code": 主果["code"], "diff": 变摘, "speak_text": 播文, "suggested_command": 建令, "memory_note": 主果["memory_note"], "reason": 主果["reason"], "ts_ms": 现刻P}
-                设 _审主 为 追加大脑审计("proactive_" 拼上 str.lower(主动作), 主包)
-                设 _推主 为 bb.publish("proactive_alert", 主包)
-                设 _播主 为 bb.publish("robot_speech", {"text": 播文, "priority": 主动作 等于 "SAFETY_ALERT", "action": 主动作, "suggested_command": 建令, "ts_ms": 现刻P})
-                把 回果 改为 主包
+              // 主动观察评估期间若有新用户指令抢占，立即丢弃陈旧观察结果（不写观察记忆、不覆盖建议）
+              如果 读取黑板整数("plan_epoch", 1) 不是 观前代次 或 bb.get("active_plan") 不是 空 或 bb.get("pending_utterance") 不是 空 则
+                把 回果 改为 {"ok": 真, "action": "PROACTIVE_STALE_DISCARDED"}
               否则
-                把 回果 改为 {"ok": 真, "action": "PROACTIVE_SILENT", "diff": 变摘}
+                如果 str.len(转文本(主果["memory_note"])) 超过 0 则
+                  设 _记观 为 写入长期记忆内部("observation", "obs_" 拼上 转文本(现刻P), 转文本(主果["memory_note"]), {"diff": 变摘})
+                设 主动作 为 转文本(主果["action"])
+                如果 主果["ok"] 等于 真 且 主动作 不是 "SILENT" 则
+                  设 播文 为 转文本(主果["speak_text"])
+                  设 建令 为 转文本(主果["suggested_command"])
+                  如果 主动作 等于 "SUGGEST_TASK" 且 str.len(建令) 超过 0 则
+                    设 _存建 为 bb.set("last_suggested_command", {"command": 建令, "speak_text": 播文, "diff": 变摘, "ts_ms": 现刻P})
+                  如果 主动作 等于 "SAFETY_ALERT" 则
+                    设 _悬主 为 执行受保悬停锁止内部(设备地址P)
+                    设 _推险主 为 bb.publish("safety_interlock", {"decision": "PROACTIVE_SAFETY_ALERT", "code": "PROACTIVE_SAFETY_ALERT", "summary": 播文, "ts_ms": 现刻P})
+                  设 主包 为 {"ok": 真, "action": 主动作, "code": 主果["code"], "diff": 变摘, "speak_text": 播文, "suggested_command": 建令, "memory_note": 主果["memory_note"], "reason": 主果["reason"], "ts_ms": 现刻P}
+                  设 _审主 为 追加大脑审计("proactive_" 拼上 str.lower(主动作), 主包)
+                  设 _推主 为 bb.publish("proactive_alert", 主包)
+                  设 _播主 为 bb.publish("robot_speech", {"text": 播文, "priority": 主动作 等于 "SAFETY_ALERT", "action": 主动作, "suggested_command": 建令, "ts_ms": 现刻P})
+                  把 回果 改为 主包
+                否则
+                  把 回果 改为 {"ok": 真, "action": "PROACTIVE_SILENT", "diff": 变摘}
   捕获 思错
     设 思错包 为 {"ok": 假, "blocked": 真, "code": "THINK_LOOP_ERROR", "exec_output": 转文本(思错)}
-    设 _态思错 为 bb.set("control_state", "REFUSED")
+    如果 活跃期望代次 超过 0 且 读取黑板整数("plan_epoch", 1) 等于 活跃期望代次 则
+      设 _态思错 为 bb.set("control_state", "REFUSED")
     设 _审思错 为 追加大脑审计("think_loop_error", 思错包)
     设 _记思错 为 记录大脑历史("tick_think", 假, 真, "THINK_LOOP_ERROR", 思错包)
     设 _推思错 为 bb.publish("think_result", 思错包)
