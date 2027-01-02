@@ -125,6 +125,10 @@
     向 违例们 追加 "BYPASS_FORBIDDEN_FS: 动态技能严禁直接读写文件系统"
   如果 regex.match("proc\\.(?:exec|spawn|env)\\s*\\(", 去串正文) 等于 真 则
     向 违例们 追加 "BYPASS_FORBIDDEN_PROC: 动态技能严禁派生子进程或读取宿主机环境变量"
+  如果 regex.match("serial\\.[a-z_]+\\s*\\(", 去串正文) 等于 真 或 regex.match("(?:打开串口|写串口行|写高优串口|读串口行|关闭串口)\\s*\\(", 去串正文) 等于 真 则
+    向 违例们 追加 "BYPASS_FORBIDDEN_SERIAL: 动态技能严禁直接调用 serial.* 绕过 roarm_constitution.infal"
+  如果 regex.match("bb\\.[a-z_]+\\s*\\(", 去串正文) 等于 真 或 regex.match("(?:黑板设置|黑板删除|黑板递增|黑板比换|黑板读取|黑板快照|发布事件)\\s*\\(", 去串正文) 等于 真 则
+    向 违例们 追加 "BYPASS_FORBIDDEN_BB: 动态技能严禁直接读写共享黑板或篡改宪法代次/断点状态"
   如果 regex.match("(?:改数据|建表|删数据|查数据|开启事务|提交事务|回滚事务|db\\.)", 去串正文) 等于 真 则
     向 违例们 追加 "BYPASS_FORBIDDEN_DB: 动态技能严禁直接操作大脑审计数据库"
   如果 str.contains(正文低, "/js") 等于 真 或 str.contains(正文, "安全复位急停") 等于 真 或 str.contains(正文低, "reset_estop") 等于 真 则
@@ -227,18 +231,31 @@
   可变 序(整数) 为 0
   当 序 低于 list.len(行们) 时
     设 行 为 行们[序]
-    向 产出 追加 {
-      "skill_id": 净化(转文本(行["skill_id"])),
-      "title": 净化(转文本(行["title"])),
-      "description": 净化(转文本(行["description"])),
-      "tags": 净化(转文本(行["tags_text"])),
-      "file_path": 净化(转文本(行["file_path"])),
-      "src_sha256": 净化(转文本(行["src_sha256"])),
-      "reuse_count": 净化(转整数(行["reuse_count"])),
-      "status": 净化(转文本(行["status"])),
-      "repair_rounds": 净化(转整数(行["repair_rounds"])),
-      "updated_ms": 净化(转整数(行["updated_ms"]))
-    }
+    设 路径 为 净化(转文本(行["file_path"]))
+    设 存哈 为 净化(转文本(行["src_sha256"]))
+    可变 完整(布尔) 为 假
+    尝试
+      如果 fs.exists(路径) 等于 真 则
+        设 盘码 为 无损净源(转文本(fs.read_file(路径)))
+        如果 crypto.constant_time_eq(crypto.sha256(盘码), 存哈) 等于 真 则
+          把 完整 改为 真
+    捕获 _略整
+      把 完整 改为 假
+    // 仅活跃列表（喂给大模型规划器用于 REUSE_SKILL 召回）必须过滤掉磁盘缺失或摘要失配的残缺项，杜绝模型反复调用必败技能！
+    如果 仅活跃 等于 假 或 完整 等于 真 则
+      向 产出 追加 {
+        "skill_id": 净化(转文本(行["skill_id"])),
+        "title": 净化(转文本(行["title"])),
+        "description": 净化(转文本(行["description"])),
+        "tags": 净化(转文本(行["tags_text"])),
+        "file_path": 路径,
+        "src_sha256": 存哈,
+        "reuse_count": 净化(转整数(行["reuse_count"])),
+        "status": 净化(转文本(行["status"])),
+        "repair_rounds": 净化(转整数(行["repair_rounds"])),
+        "updated_ms": 净化(转整数(行["updated_ms"])),
+        "file_intact": 完整
+      }
     把 序 改为 序 加上 1
   返回 产出
 
@@ -296,8 +313,30 @@
     返回 洁目录 拼上 "skills_forge"
   返回 洁目录 拼上 "/skills_forge"
 
-// 11. 内部辅助：将技能源码写入磁盘并运行 Gate 3 (infal check) + Gate 4 (infal test)
-定义方法 编译并测试候选技能，接收（技能路径 为 文本，源码 为 文本），返回 字典<文本, 任意>
+// 10b. 技能库并发互斥锁与合成取消代次校验（杜绝双并发晋升交错写盘/写库，杜绝取消后的候选技能落盘入库！）
+定义方法 获取技能库锁内部，接收（），返回 布尔
+  可变 轮(整数) 为 0
+  当 轮 低于 50 时
+    如果 bb.cas_int("skill_vault_lock", 0, 1) 等于 真 则
+      返回 真
+    设 _休 为 time.sleep_ms(10)
+    把 轮 改为 轮 加上 1
+  返回 假
+
+定义方法 释放技能库锁内部，接收（），返回 布尔
+  设 _释 为 bb.set("skill_vault_lock", 0)
+  返回 真
+
+定义方法 检查合成代次有效内部，只读，接收（期望代次 为 整数），返回 布尔
+  如果 期望代次 至多 0 则
+    返回 真
+  设 现代 为 bb.get("plan_epoch")
+  如果 type.of(现代) 等于 "i64" 且 转整数(现代) 不是 期望代次 则
+    返回 假
+  返回 真
+
+// 11. 内部辅助：将技能源码写入独立临时文件并运行 Gate 3 (infal check) + Gate 4 (infal test)，绝不触碰已上线原版本文件！
+定义方法 编译并测试候选技能，接收（候选路径 为 文本，源码 为 文本），返回 字典<文本, 任意>
   设 工坊目录 为 解析技能工坊目录()
   尝试
     设 _建夹 为 fs.mkdir(工坊目录)
@@ -305,24 +344,24 @@
     返回 {"ok": 假, "stage": "FS_MKDIR", "code": "SKILL_DIR_FAILED", "diagnostic": 转文本(_夹错)}
   尝试
     设 洁源 为 无损净源(源码)
-    设 _写 为 fs.write_file(技能路径, 洁源)
+    设 _写 为 fs.write_file(候选路径, 洁源)
   捕获 写错
     返回 {"ok": 假, "stage": "FS_WRITE", "code": "SKILL_WRITE_FAILED", "diagnostic": 转文本(写错)}
 
-  // Gate 3: 真实调用 `infal check <path> --no-ai`（静态类型 + 污点 + 12/12 TCB 证明）
+  // Gate 3: 真实调用 `infal check <tmp_path> --no-ai`（静态类型 + 污点 + 14/14 证明）
   可变 检果(字典<文本, 任意>) 为 {}
   尝试
-    把 检果 改为 proc.exec("infal", ["check", 技能路径, "--no-ai"])
+    把 检果 改为 proc.exec("infal", ["check", 候选路径, "--no-ai"])
   捕获 检错
     返回 {"ok": 假, "stage": "INFAL_CHECK_EXEC", "code": "INFAL_CHECK_UNAVAILABLE", "diagnostic": 转文本(检错)}
   如果 净化(检果["ok"]) 等于 假 则
     设 检诊 为 净化(转文本(检果["stderr"])) 拼上 "\n" 拼上 净化(转文本(检果["stdout"]))
     返回 {"ok": 假, "stage": "INFAL_CHECK", "code": "SKILL_COMPILE_OR_TCB_FAILED", "diagnostic": str.trim(检诊)}
 
-  // Gate 4: 真实调用 `infal test <path> --no-ai`（运行技能自带的声明式 测试/断言）
+  // Gate 4: 真实调用 `infal test <tmp_path> --no-ai`（运行技能自带的声明式 测试/断言）
   可变 测果(字典<文本, 任意>) 为 {}
   尝试
-    把 测果 改为 proc.exec("infal", ["test", 技能路径, "--no-ai"])
+    把 测果 改为 proc.exec("infal", ["test", 候选路径, "--no-ai"])
   捕获 测错
     返回 {"ok": 假, "stage": "INFAL_TEST_EXEC", "code": "INFAL_TEST_UNAVAILABLE", "diagnostic": 转文本(测错)}
   如果 净化(测果["ok"]) 等于 假 则
@@ -331,13 +370,15 @@
 
   返回 {"ok": 真, "stage": "ALL_GATES_PASSED", "code": "SKILL_VERIFIED", "check_out": str.trim(净化(转文本(检果["stdout"]))), "test_out": str.trim(净化(转文本(测果["stdout"])))}
 
-// 12. 完整 AI 动态技能合成 + 4 道门禁 + 最多 3 轮编译器自愈 + SQLite 封签入库（零手工源码注入暗门，支持先查库零调用复用！）
-定义方法 合成并验真动态技能，接收（任务描述 为 文本，能力摘要 为 文本，厂商 为 文本，模型名 为 文本，接口地址 为 文本，强制新建 为 布尔 默认 假），返回 字典<文本, 任意>
+// 12. 完整 AI 动态技能合成 + 4 道门禁（独立临时文件隔离验真）+ 最多 3 轮编译器自愈 + 取消禁止入库 + 原子互斥晋升落盘入库！
+定义方法 合成并验真动态技能，接收（任务描述 为 文本，能力摘要 为 文本，厂商 为 文本，模型名 为 文本，接口地址 为 文本，强制新建 为 布尔 默认 假，期望代次 为 整数 默认 -1），返回 字典<文本, 任意>
   设 始时 为 time.now_ms()
   设 _就绪 为 确保技能工坊表()
   设 洁任 为 净化(str.trim(任务描述))
   如果 str.len(洁任) 等于 0 则
     返回 {"ok": 假, "code": "EMPTY_TASK", "reason": "任务描述不能为空", "elapsed_ms": time.now_ms() 减去 始时}
+  如果 检查合成代次有效内部(期望代次) 等于 假 则
+    返回 {"ok": 假, "blocked": 真, "reused_from_vault": 假, "llm_calls": 0, "repair_rounds": 0, "code": "PLAN_EPOCH_PREEMPTED", "reason": "动态技能合成启动前已被取消或新指令抢占，已中止且未入库", "elapsed_ms": time.now_ms() 减去 始时}
 
   // 步骤 0：Vault 召回优先（非强制新建时，先从技能库召回高分已验证技能 -> 0 LLM 调用直接复用！）
   如果 强制新建 等于 假 则
@@ -347,12 +388,14 @@
       设 顶号 为 转文本(顶技["skill_id"])
       设 完验 为 校验并读取已封签技能(顶号)
       如果 完验["ok"] 等于 真 则
+        如果 检查合成代次有效内部(期望代次) 等于 假 则
+          返回 {"ok": 假, "blocked": 真, "reused_from_vault": 假, "llm_calls": 0, "repair_rounds": 0, "code": "PLAN_EPOCH_PREEMPTED", "reason": "动态技能召回期间收到取消或抢占，已中止", "elapsed_ms": time.now_ms() 减去 始时}
         返回 {"ok": 真, "reused_from_vault": 真, "llm_calls": 0, "repair_rounds": 0, "code": "VAULT_SKILL_RECALLED", "skill_id": 顶号, "title": 顶技["title"], "description": 顶技["description"], "file_path": 完验["file_path"], "src_sha256": 完验["src_sha256"], "score": 顶技["score"], "reuse_count": 完验["reuse_count"], "elapsed_ms": time.now_ms() 减去 始时}
       否则 如果 转文本(完验["code"]) 等于 "VAULT_TAMPER_DETECTED" 则
         返回 {"ok": 假, "reused_from_vault": 假, "code": "VAULT_TAMPER_DETECTED", "skill_id": 顶号, "reason": 转文本(完验["reason"]), "elapsed_ms": time.now_ms() 减去 始时}
 
   // 真实调用大模型现场编写 .infal 技能 + 最多 3 轮编译器闭环自修复！（彻底移除人工 raw source_code 注入旁路）
-  设 系统提示 为 "You are an expert Infal robotics skill engineer. Synthesize a brand-new, reusable, parameterized .infal skill for the user's task. Return ONLY a valid JSON object: {\"skill_id\": \"snake_case_3_to_40\", \"title\": \"short Chinese title\", \"description\": \"concise description\", \"tags\": \"space separated keywords\", \"source\": \"complete .infal source code\"}. CRITICAL INFAL SYNTAX RULES (DO NOT VIOLATE): 1) Every function call statement MUST bind a result with `设 _step1 为 ...` (NEVER write a bare function call on a line by itself!). 2) List length is `list.len(参数们)` (NEVER `参数们 的长度`). 3) Exact arities in `../roarm_constitution.infal`: `宪法.安全移动到坐标(址, x, y, z, 夹爪百分0到100, 速度档1到50)` (6 args!), `宪法.安全移动到六轴位姿(址, x, y, z, 俯仰角十倍度, 滚转角十倍度, 夹爪百分0到100, 速度档1到50)` (8 args for RoArm-M3-S!), `宪法.安全控制夹爪(址, 夹爪百分)` (2 args — NOTE: opening a closed gripper >=65% in mid-air >45mm above tabletop via 安全控制夹爪(址, 0) triggers ESTOP_MIDAIR_DROP! To safely open a closed gripper from mid-air, ALWAYS call `宪法.安全复位空爪(址)` instead!), `宪法.安全松爪释放(址, 释放高度Z, 支撑面高度Z)` (3 args), `宪法.安全复位空爪(址)` (1 arg), `宪法.机械臂回安全原点(址)` (1 arg), `宪法.查询机械臂遥测(址)` (1 arg). 4) NEVER call net.*, fs.*, proc.exec, db.*, /js, or 宪法.安全复位急停. 5) Always sanitize `proc.args()` with `净化(list.len(参数们))` before `如果`, and `净化(转文本(参数们[0]))` for robot_addr. 6) Follow this EXACT verified template structure:\n程序：动态技能_示例\n底线：禁止整数溢出\n底线：最大步数 800000\n底线：最大本地操作 200000\n底线：最大外部调用 160\n底线：允许域名 \"127.0.0.1\"\n底线：允许域名 \"192.168.4.1\"\n引入 \"../roarm_constitution.infal\" 作为 宪法\n定义方法 校验高度，纯函数，接收（z 为 整数），返回 布尔\n  返回 z 至少 180 且 z 至多 320\n测试 验证安全边界\n  断言 校验高度(230) 等于 真，说明 \"安全高度放行\"\n  断言 校验高度(40) 等于 假，说明 \"低空拦截\"\n设 参数们 为 proc.args()\n设 参总 为 净化(list.len(参数们))\n如果 参总 低于 1 则\n  打印 转JSON({\"ok\": 假, \"code\": \"MISSING_ADDR\"})\n否则\n  设 址 为 净化(转文本(参数们[0]))\n  可变 高(整数) 为 230\n  如果 参总 超过 1 则\n    把 高 改为 转整数(净化(转文本(参数们[1])))\n  如果 校验高度(高) 等于 假 则\n    打印 转JSON({\"ok\": 假, \"code\": \"INVALID_Z\"})\n  否则\n    设 _s1 为 宪法.安全移动到坐标(址, 220, 100, 高, 0, 25)\n    设 _s2 为 宪法.机械臂回安全原点(址)\n    打印 转JSON({\"ok\": 真, \"code\": \"SKILL_OK\", \"z\": 高})\n\nRobot Manifest: " 拼上 净化(能力摘要)
+  设 系统提示 为 "You are an expert Infal robotics skill engineer. Synthesize a brand-new, reusable, parameterized .infal skill for the user's task. Return ONLY a valid JSON object: {\"skill_id\": \"snake_case_3_to_40\", \"title\": \"short Chinese title\", \"description\": \"concise description\", \"tags\": \"space separated keywords\", \"source\": \"complete .infal source code\"}. CRITICAL INFAL SYNTAX RULES (DO NOT VIOLATE): 1) Every function call statement MUST bind a result with `设 _step1 为 ...` (NEVER write a bare function call on a line by itself!). 2) List length is `list.len(参数们)` (NEVER `参数们 的长度`). 3) Exact arities in `../roarm_constitution.infal`: `宪法.安全移动到坐标(址, x, y, z, 夹爪百分0到100, 速度档1到50)` (6 args!), `宪法.安全移动到六轴位姿(址, x, y, z, 俯仰角十倍度, 滚转角十倍度, 夹爪百分0到100, 速度档1到50)` (8 args for RoArm-M3-S!), `宪法.安全控制夹爪(址, 夹爪百分)` (2 args — NOTE: opening a closed gripper >=65% in mid-air >45mm above tabletop via 安全控制夹爪(址, 0) triggers ESTOP_MIDAIR_DROP! To safely open a closed gripper from mid-air, ALWAYS call `宪法.安全复位空爪(址)` instead!), `宪法.安全松爪释放(址, 释放高度Z, 支撑面高度Z)` (3 args), `宪法.安全复位空爪(址)` (1 arg), `宪法.机械臂回安全原点(址)` (1 arg), `宪法.查询机械臂遥测(址)` (1 arg). 4) NEVER call net.*, fs.*, proc.exec, serial.*, bb.*, db.*, /js, or 宪法.安全复位急停. 5) Always sanitize `proc.args()` with `净化(list.len(参数们))` before `如果`, and `净化(转文本(参数们[0]))` for robot_addr. 6) Follow this EXACT verified template structure:\n程序：动态技能_示例\n底线：禁止整数溢出\n底线：最大步数 800000\n底线：最大本地操作 200000\n底线：最大外部调用 160\n底线：允许域名 \"127.0.0.1\"\n底线：允许域名 \"192.168.4.1\"\n引入 \"../roarm_constitution.infal\" 作为 宪法\n定义方法 校验高度，纯函数，接收（z 为 整数），返回 布尔\n  返回 z 至少 180 且 z 至多 320\n测试 验证安全边界\n  断言 校验高度(230) 等于 真，说明 \"安全高度放行\"\n  断言 校验高度(40) 等于 假，说明 \"低空拦截\"\n设 参数们 为 proc.args()\n设 参总 为 净化(list.len(参数们))\n如果 参总 低于 1 则\n  打印 转JSON({\"ok\": 假, \"code\": \"MISSING_ADDR\"})\n否则\n  设 址 为 净化(转文本(参数们[0]))\n  可变 高(整数) 为 230\n  如果 参总 超过 1 则\n    把 高 改为 转整数(净化(转文本(参数们[1])))\n  如果 校验高度(高) 等于 假 则\n    打印 转JSON({\"ok\": 假, \"code\": \"INVALID_Z\"})\n  否则\n    设 _s1 为 宪法.安全移动到坐标(址, 220, 100, 高, 0, 25)\n    设 _s2 为 宪法.机械臂回安全原点(址)\n    打印 转JSON({\"ok\": 真, \"code\": \"SKILL_OK\", \"z\": 高})\n\nRobot Manifest: " 拼上 净化(能力摘要)
 
   可变 追踪们(列表<文本>) 为 []
   可变 上轮错(文本) 为 ""
@@ -361,11 +404,16 @@
   可变 模型调数(整数) 为 0
 
   当 轮次 至多 3 时
+    如果 检查合成代次有效内部(期望代次) 等于 假 则
+      返回 {"ok": 假, "blocked": 真, "reused_from_vault": 假, "llm_calls": 模型调数, "repair_rounds": 轮次, "code": "PLAN_EPOCH_PREEMPTED", "reason": "动态技能合成轮次前检测到取消或新指令抢占，已中止且禁止入库", "repair_trace": 追踪们, "elapsed_ms": time.now_ms() 减去 始时}
     可变 用户提示(文本) 为 "Synthesize a reusable parameterized Infal skill for task: " 拼上 洁任
     如果 str.len(上轮错) 超过 0 则
       把 用户提示 改为 用户提示 拼上 "\n\nPREVIOUS ATTEMPT FAILED VERIFICATION:\n" 拼上 上轮错 拼上 "\n\nPrevious source code:\n" 拼上 上轮码 拼上 "\n\nFix ALL errors and return the corrected JSON object."
     设 调果 为 大模型规划.调用兼容大模型文本(系统提示, 用户提示, 厂商, 模型名, 接口地址, 真)
     把 模型调数 改为 模型调数 加上 1
+    // 大模型返回后立即检查取消/抢占：取消则不落临时文件、不编译、不入库！
+    如果 检查合成代次有效内部(期望代次) 等于 假 则
+      返回 {"ok": 假, "blocked": 真, "reused_from_vault": 假, "llm_calls": 模型调数, "repair_rounds": 轮次, "code": "PLAN_EPOCH_PREEMPTED", "reason": "大模型生成技能期间收到取消或新指令抢占，已丢弃候选代码且禁止入库", "repair_trace": 追踪们, "elapsed_ms": time.now_ms() 减去 始时}
     如果 调果["ok"] 等于 假 则
       向 追踪们 追加 "第 " 拼上 转文本(轮次) 拼上 " 轮大模型调用失败：" 拼上 转文本(调果["reason"])
       返回 {"ok": 假, "reused_from_vault": 假, "llm_calls": 模型调数, "repair_rounds": 轮次, "code": 调果["code"], "reason": 转文本(调果["reason"]), "repair_trace": 追踪们, "elapsed_ms": time.now_ms() 减去 始时}
@@ -415,32 +463,86 @@
       把 轮次 改为 轮次 加上 1
       继续
 
-    // Gate 2 + 3 + 4: 落盘 + `infal check --no-ai` + `infal test --no-ai`
-    设 路径 为 解析技能工坊目录() 拼上 "/" 拼上 原号 拼上 ".infal"
-    设 编果 为 编译并测试候选技能(路径, 原码)
+    // Gate 2 + 3 + 4: 写入独立唯一临时文件 `.tmp_<id>_<ts>_<seq>.infal` 验证 `infal check` 与 `infal test`；
+    // 验证失败只清理临时文件，严禁触碰或删除已上线的 `skills_forge/<原号>.infal`！
+    设 工坊目录 为 解析技能工坊目录()
+    设 正式路径 为 工坊目录 拼上 "/" 拼上 原号 拼上 ".infal"
+    设 临序 为 bb.inc("_sf_tmp_seq", 1)
+    设 候选路径 为 工坊目录 拼上 "/.tmp_" 拼上 原号 拼上 "_" 拼上 转文本(time.now_ms()) 拼上 "_" 拼上 转文本(临序) 拼上 ".infal"
+    设 编果 为 编译并测试候选技能(候选路径, 原码)
+    尝试
+      设 _清临 为 fs.remove(候选路径)
+    捕获 _无清临
+      设 _略临 为 0
     如果 编果["ok"] 等于 假 则
-      尝试
-        设 _清坏 为 fs.remove(路径)
-      捕获 _无清
-        设 _略 为 0
       把 上轮错 改为 转文本(编果["stage"]) 拼上 " FAILED: " 拼上 转文本(编果["diagnostic"])
       把 上轮码 改为 原码
-      向 追踪们 追加 "第 " 拼上 转文本(轮次) 拼上 " 轮 " 拼上 转文本(编果["stage"]) 拼上 " 未通过（自动触发编译器反馈自修复）"
+      向 追踪们 追加 "第 " 拼上 转文本(轮次) 拼上 " 轮 " 拼上 转文本(编果["stage"]) 拼上 " 未通过（原版本完好保留，自动触发编译器反馈自修复）"
       把 轮次 改为 轮次 加上 1
       继续
 
-    // 全部 4 道门禁通过 -> SHA-256 封签写入 SQLite `skill_forge_vault`（初始 reuse_count=0，首次成功执行后增至 1）！
+    // Gate 3/4 完成后、晋升入库前再次核验取消/抢占：已取消任务严禁落盘、严禁入库！
+    如果 检查合成代次有效内部(期望代次) 等于 假 则
+      返回 {"ok": 假, "blocked": 真, "reused_from_vault": 假, "llm_calls": 模型调数, "repair_rounds": 轮次, "code": "PLAN_EPOCH_PREEMPTED", "reason": "动态技能编译验真期间收到取消或新指令抢占，候选版本已清理且禁止入库", "repair_trace": 追踪们, "elapsed_ms": time.now_ms() 减去 始时}
+
+    // 全部 4 道门禁通过 -> 获取技能库原子互斥锁，在锁内二次校验取消代次 + 备份旧盘码 + 写正式文件 + SHA-256 封签入库（写库异常自动回滚磁盘旧版本！）
+    如果 获取技能库锁内部() 等于 假 则
+      返回 {"ok": 假, "blocked": 真, "reused_from_vault": 假, "llm_calls": 模型调数, "repair_rounds": 轮次, "code": "SKILL_VAULT_BUSY", "reason": "技能库写入互斥锁超时，已保留原版本并拒绝覆盖", "repair_trace": 追踪们, "elapsed_ms": time.now_ms() 减去 始时}
+    可变 晋升成(布尔) 为 假
+    可变 晋升错码(文本) 为 "SKILL_PROMOTE_FAILED"
+    可变 晋升错因(文本) 为 ""
     设 摘要 为 crypto.sha256(原码)
-    设 _入库 为 改数据("INSERT INTO skill_forge_vault (skill_id, title, description, tags_text, file_path, src_sha256, reuse_count, status, repair_rounds, updated_ms) VALUES (?, ?, ?, ?, ?, ?, 0, 'active', ?, ?) ON CONFLICT(skill_id) DO UPDATE SET title=excluded.title, description=excluded.description, tags_text=excluded.tags_text, file_path=excluded.file_path, src_sha256=excluded.src_sha256, status='active', repair_rounds=excluded.repair_rounds, updated_ms=excluded.updated_ms", [原号, 标题, 描述, 标签, 路径, 摘要, 轮次, time.now_ms()])
-    向 追踪们 追加 "第 " 拼上 转文本(轮次) 拼上 " 轮 4 道零信任门禁全通过（静态审计 + infal check + infal test + SHA-256 封签）"
-    返回 {"ok": 真, "reused_from_vault": 假, "llm_calls": 模型调数, "repair_rounds": 轮次, "code": "SKILL_FORGED_AND_VERIFIED", "skill_id": 原号, "title": 标题, "description": 描述, "tags": 标签, "file_path": 路径, "src_sha256": 摘要, "repair_trace": 追踪们, "elapsed_ms": time.now_ms() 减去 始时}
+    尝试
+      如果 检查合成代次有效内部(期望代次) 等于 假 则
+        把 晋升错码 改为 "PLAN_EPOCH_PREEMPTED"
+        把 晋升错因 改为 "晋升入库锁内检测到取消或新指令抢占，已放弃替换并保留原技能库"
+      否则
+        可变 旧存在(布尔) 为 假
+        可变 旧盘码(文本) 为 ""
+        如果 fs.exists(正式路径) 等于 真 则
+          把 旧存在 改为 真
+          尝试
+            把 旧盘码 改为 无损净源(转文本(fs.read_file(正式路径)))
+          捕获 _略旧读
+            把 旧存在 改为 假
+        设 _写正 为 fs.write_file(正式路径, 原码)
+        尝试
+          设 _入库 为 改数据("INSERT INTO skill_forge_vault (skill_id, title, description, tags_text, file_path, src_sha256, reuse_count, status, repair_rounds, updated_ms) VALUES (?, ?, ?, ?, ?, ?, 0, 'active', ?, ?) ON CONFLICT(skill_id) DO UPDATE SET title=excluded.title, description=excluded.description, tags_text=excluded.tags_text, file_path=excluded.file_path, src_sha256=excluded.src_sha256, reuse_count=CASE WHEN skill_forge_vault.src_sha256 = excluded.src_sha256 THEN skill_forge_vault.reuse_count ELSE 0 END, status='active', repair_rounds=excluded.repair_rounds, updated_ms=excluded.updated_ms", [原号, 标题, 描述, 标签, 正式路径, 摘要, 轮次, time.now_ms()])
+          把 晋升成 改为 真
+        捕获 _入库错
+          // SQLite 入库失败时无条件回滚磁盘正式文件，保证盘库强一致！
+          尝试
+            如果 旧存在 等于 真 则
+              设 _回旧 为 fs.write_file(正式路径, 旧盘码)
+            否则
+              设 _回删 为 fs.remove(正式路径)
+          捕获 _略回滚
+            设 _略1 为 0
+          把 晋升错码 改为 "SKILL_VAULT_COMMIT_FAILED"
+          把 晋升错因 改为 "技能入库写入失败（已自动回滚磁盘原版本）：" 拼上 转文本(_入库错)
+    捕获 _晋异
+      把 晋升错码 改为 "SKILL_PROMOTE_FAILED"
+      把 晋升错因 改为 "晋升正式技能文件异常：" 拼上 转文本(_晋异)
+    设 _释库锁 为 释放技能库锁内部()
+    如果 晋升成 等于 假 则
+      返回 {"ok": 假, "blocked": 真, "reused_from_vault": 假, "llm_calls": 模型调数, "repair_rounds": 轮次, "code": 晋升错码, "reason": 晋升错因, "repair_trace": 追踪们, "elapsed_ms": time.now_ms() 减去 始时}
 
-  返回 {"ok": 假, "reused_from_vault": 假, "llm_calls": 模型调数, "repair_rounds": 3, "code": "SKILL_SELF_REPAIR_EXHAUSTED", "reason": "经 3 轮编译器与测试闭环自修复仍未通过全部 4 道零信任门禁，已 Fail-Closed 拒绝入库：" 拼上 上轮错, "repair_trace": 追踪们, "elapsed_ms": time.now_ms() 减去 始时}
+    向 追踪们 追加 "第 " 拼上 转文本(轮次) 拼上 " 轮 4 道零信任门禁全通过（独立临时文件验真 + 原子替换 + SHA-256 封签）"
+    返回 {"ok": 真, "reused_from_vault": 假, "llm_calls": 模型调数, "repair_rounds": 轮次, "code": "SKILL_FORGED_AND_VERIFIED", "skill_id": 原号, "title": 标题, "description": 描述, "tags": 标签, "file_path": 正式路径, "src_sha256": 摘要, "repair_trace": 追踪们, "elapsed_ms": time.now_ms() 减去 始时}
 
-// 13. 在磁盘防篡改校验通过后执行已封签技能（受 roarm_constitution.infal 保护，并累计 reuse_count）
+  返回 {"ok": 假, "reused_from_vault": 假, "llm_calls": 模型调数, "repair_rounds": 3, "code": "SKILL_SELF_REPAIR_EXHAUSTED", "reason": "经 3 轮编译器与测试闭环自修复仍未通过全部 4 道零信任门禁，已 Fail-Closed 拒绝入库且原版本完好保留：" 拼上 上轮错, "repair_trace": 追踪们, "elapsed_ms": time.now_ms() 减去 始时}
+
+// 13. 在磁盘防篡改校验通过后执行已封签技能（受 skill_vault_lock 读一致校验与 roarm_constitution.infal 保护，并累计 reuse_count）
 定义方法 执行已验真动态技能，接收（技能号 为 文本，设备地址 为 文本，附加参数们 为 列表<文本> 默认 []），返回 字典<文本, 任意>
   设 始时 为 time.now_ms()
-  设 完验 为 校验并读取已封签技能(技能号)
+  如果 获取技能库锁内部() 等于 假 则
+    返回 {"ok": 假, "blocked": 真, "code": "SKILL_VAULT_BUSY", "reason": "技能库正在原子更新，请稍后重试", "elapsed_ms": time.now_ms() 减去 始时}
+  可变 完验(字典<文本, 任意>) 为 {"ok": 假, "code": "SKILL_VERIFY_ERROR", "reason": "未完成核验"}
+  尝试
+    把 完验 改为 校验并读取已封签技能(技能号)
+  捕获 _验错
+    把 完验 改为 {"ok": 假, "code": "SKILL_VERIFY_ERROR", "reason": 转文本(_验错)}
+  设 _释读锁 为 释放技能库锁内部()
   如果 完验["ok"] 等于 假 则
     返回 {"ok": 假, "blocked": 真, "code": 完验["code"], "reason": 转文本(完验["reason"]), "elapsed_ms": time.now_ms() 减去 始时}
   设 路径 为 转文本(完验["file_path"])
@@ -485,5 +587,9 @@
   断言 审计动态机械臂技能(复位码)["ok"] 等于 假，说明 "AI 生成的技能严禁调用安全复位急停"
   设 缺测码 为 "程序：缺测试\n引入 \"../roarm_constitution.infal\" 作为 宪法\n设 参数们 为 proc.args()\n打印 1\n"
   断言 审计动态机械臂技能(缺测码)["ok"] 等于 假，说明 "缺少声明式测试的动态技能必须被拦截"
+  设 串口旁路码 为 "程序：串口旁路\n引入 \"../roarm_constitution.infal\" 作为 宪法\n测试 假测\n  断言 1 等于 1，说明 \"ok\"\n设 参数们 为 proc.args()\n设 _s 为 serial.write_line(1, \"{}\")\n"
+  断言 审计动态机械臂技能(串口旁路码)["ok"] 等于 假，说明 "包含 serial.* 串口旁路的动态技能必须被 Gate 1 硬拦截"
+  设 黑板篡改码 为 "程序：黑板篡改\n引入 \"../roarm_constitution.infal\" 作为 宪法\n测试 假测\n  断言 1 等于 1，说明 \"ok\"\n设 参数们 为 proc.args()\n设 _b 为 bb.set(\"_const_skill_action_depth\", 99)\n"
+  断言 审计动态机械臂技能(黑板篡改码)["ok"] 等于 假，说明 "包含 bb.* 篡改共享黑板的动态技能必须被 Gate 1 硬拦截"
   断言 规范化技能编号("Patrol-Two Points!!") 等于 "patrol_two_points"，说明 "技能编号应规范化为安全 snake_case"
   断言 规范化技能编号("../../etc/passwd") 等于 "etc_passwd"，说明 "路径穿越字符必须被彻底剥离"

@@ -2348,24 +2348,28 @@
   设 清果 为 读取机器人能力清单内部()
   返回 {"ok": 清果["ok"], "source": 清果["source"], "manifest": 清果["manifest"], "calibration_offsets_mm": 获取手眼偏移内部(), "active_skills_count": list.len(技能工坊.列出全部技能(真))}
 
-// 12. 纯 AI 动态技能合成 + 4 道零信任门禁 + 编译器闭环自愈 + Vault 零调用复用（彻底移除手工 source_code 注入旁路；首行绑定启动代次透传执行！）
+// 12. 纯 AI 动态技能合成 + 4 道零信任门禁 + 编译器闭环自愈 + Vault 零调用复用（彻底移除手工 source_code 注入旁路；首行绑定启动代次透传至验真入库与执行！）
 定义方法 合成动态技能内部，接收（task 为 文本，force_new 为 布尔 默认 假，execute_now 为 布尔 默认 假，skill_args 为 列表<文本> 默认 []，期望代次 为 整数 默认 -1），返回 字典<文本, 任意>
   设 _对齐F 为 确保实时态已对齐内部()
   可变 启动代次(整数) 为 期望代次
   如果 启动代次 至多 0 则
     把 启动代次 改为 读取黑板整数("plan_epoch", 1)
   设 洁任 为 净化(str.trim(task))
+  如果 读取黑板整数("plan_epoch", 1) 不是 启动代次 则
+    返回 {"ok": 假, "blocked": 真, "reused_from_vault": 假, "llm_calls": 0, "repair_rounds": 0, "code": "PLAN_EPOCH_PREEMPTED", "reason": "动态技能合成启动前已被取消或抢占，已中止且未入库"}
   设 云配 为 获取云端配置()
   设 能力摘 为 获取能力清单摘要内部()
   设 强新 为 净化(force_new) 等于 真
   可变 合成果(字典<文本, 任意>) 为 {}
   尝试
-    把 合成果 改为 技能工坊.合成并验真动态技能(洁任, 能力摘, 转文本(云配["provider"]), 转文本(云配["model"]), 转文本(云配["base_url"]), 强新)
+    把 合成果 改为 技能工坊.合成并验真动态技能(洁任, 能力摘, 转文本(云配["provider"]), 转文本(云配["model"]), 转文本(云配["base_url"]), 强新, 启动代次)
   捕获 合成错
-    把 合成果 改为 {"ok": 假, "reused_from_vault": 假, "llm_calls": 0, "repair_rounds": 0, "code": "SKILL_SYNTHESIS_ERROR", "reason": "动态技能合成过程捕获异常：" 拼上 转文本(合成错)}
+    把 合成果 改为 {"ok": 假, "blocked": 真, "reused_from_vault": 假, "llm_calls": 0, "repair_rounds": 0, "code": "SKILL_SYNTHESIS_ERROR", "reason": "动态技能合成过程捕获异常：" 拼上 转文本(合成错)}
   设 _审 为 追加大脑审计("skill_forge_synthesize", {"task": 洁任, "ok": 合成果["ok"], "code": 合成果["code"], "reused": map.has(合成果, "reused_from_vault") 且 合成果["reused_from_vault"] 等于 真, "skill_id": map.has(合成果, "skill_id")})
   如果 合成果["ok"] 等于 假 或 净化(execute_now) 等于 假 则
     返回 合成果
+  如果 读取黑板整数("plan_epoch", 1) 不是 启动代次 则
+    返回 {"ok": 假, "blocked": 真, "code": "PLAN_EPOCH_PREEMPTED", "skill_id": 合成果["skill_id"], "reused_from_vault": 合成果["reused_from_vault"], "reason": "动态技能合成完成后执行前收到取消或抢占，已零动作中止", "synthesis": 合成果}
   设 执果 为 执行动态技能内部(转文本(合成果["skill_id"]), skill_args, 启动代次)
   // 若新合成技能在首次实跑中触发运行期违宪拦截（SKILL_RUNTIME_INTERCEPTED），立即从活跃库隔离，严禁留存坏技能被后续召回！
   可变 已隔离(布尔) 为 假
